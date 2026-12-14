@@ -367,3 +367,4 @@ Perception (`/Conos_raw`) is **not** used by the SLAM benchmark; use `run_percep
 Re-run `run_slam_benchmark.py` on an existing bag to regenerate reports with `pose_steps.csv` (no re-capture needed).
 
 6. Optional: `python tools/sim_benchmark/generate_report.py` refreshes all `report.html` files and writes a top-level index.
+# ifsbench check
