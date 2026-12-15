@@ -35,6 +35,7 @@ from scoring import compute_scoring, valid_reference
 import bag_recorder as _bag
 import benchmark_control_runner as _benchmark
 import bench_queue as _bench
+import benchweb_link as _benchweb
 import ebs_hold as _ebs_hold
 import mission_catalog as _missions
 import track_creator as _creator
@@ -1755,17 +1756,80 @@ class BenchLaunch(BaseModel):
     target: str = "local"
     name: Optional[str] = None
     requested_by: Optional[str] = None
+    runner: Optional[int] = None       # target "runner": the benchweb runner's id
+    snapshot: Optional[str] = None     # target "runner": the id of the working copy snapshot the host took
+    keep: bool = False                 # target "local": upload the results to the benchweb when it finishes
 
 
 @app.post("/api/bench/launch", dependencies=[Depends(require_api_key)])
 def bench_launch(req: BenchLaunch):
-    """Queue a run spec. Local: a worker on this machine runs it (run_spec.py --work)."""
+    """Queue a run spec. Local: a worker on this machine runs it (run_spec.py --work).
+    Runner: a job on a benchweb runner."""
     try:
-        out = _bench.launch(req.spec, req.target, req.requested_by, req.name)
+        out = _bench.launch(req.spec, req.target, req.requested_by, req.name, req.runner, req.snapshot, req.keep)
     except _bench.LaunchError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e))
     log_event("benchmark", f"queued {out['id']} ({req.target})")
     return out
+
+
+# --- the benchweb (benchweb_link.py) ---
+
+def _benchweb_call(fn, *args, **kw):
+    try:
+        return fn(*args, **kw)
+    except _benchweb.LinkError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e))
+
+
+class BenchwebSignIn(BaseModel):
+    url: str = ""
+
+
+@app.get("/api/bench/benchweb")
+def benchweb_status():
+    """Whether this machine is signed in to the benchweb, as whom, and where."""
+    return _benchweb.status()
+
+
+@app.post("/api/bench/benchweb/signin", dependencies=[Depends(require_api_key)])
+def benchweb_signin(req: BenchwebSignIn):
+    """Start GitHub's device flow through the benchweb: the code to type at GitHub."""
+    return _benchweb_call(_benchweb.sign_in_start, req.url)
+
+
+@app.get("/api/bench/benchweb/signin")
+def benchweb_signin_poll():
+    """pending | signed_in | failed | none: poll until the user has approved the code."""
+    return _benchweb.sign_in_poll()
+
+
+@app.post("/api/bench/benchweb/signout", dependencies=[Depends(require_api_key)])
+def benchweb_signout():
+    return _benchweb.sign_out()
+
+
+@app.get("/api/bench/benchweb/runners")
+def benchweb_runners():
+    """The benchweb's runners with their capabilities as rig parts, for the Target choice."""
+    return _benchweb_call(_benchweb.runners)
+
+
+@app.get("/api/bench/benchweb/snapshot")
+def benchweb_snapshot():
+    """What the host's `run_spec.py --snapshot` last wrote: the working copy's snapshot."""
+    return _benchweb.snapshot_state()
+
+
+@app.post("/api/bench/benchweb/keep/{job_id}", dependencies=[Depends(require_api_key)])
+def benchweb_keep(job_id: str):
+    """Upload a finished local run's results to the benchweb."""
+    if "/" in job_id or job_id.startswith("."):
+        raise HTTPException(status_code=404, detail=f"no queued spec {job_id}")
+    job = _bench.localq().job(_bench.results_root(), job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"no queued spec {job_id}")
+    return _benchweb_call(_benchweb.keep, job_id, job)
 
 
 @app.get("/api/bench/presets")

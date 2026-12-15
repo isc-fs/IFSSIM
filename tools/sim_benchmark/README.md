@@ -367,3 +367,21 @@ Perception (`/Conos_raw`) is **not** used by the SLAM benchmark; use `run_percep
 Re-run `run_slam_benchmark.py` on an existing bag to regenerate reports with `pose_steps.csv` (no re-capture needed).
 
 6. Optional: `python tools/sim_benchmark/generate_report.py` refreshes all `report.html` files and writes a top-level index.
+
+## Running on the benchweb (the Benchmarks page's Target)
+
+The page's Target is *This machine* or any runner the benchweb lists, each with its checks, so the
+component boxes grey out for a runner as they do for this PC. **Sign in to the benchweb** (its
+address, then GitHub's device code) once; the token stays in `results/.bench/benchweb-session.json`
+on this machine (mode 600, git-ignored). Backend: `tools/mission_control/backend/benchweb_link.py`.
+
+- **Code:** what the spec doesn't pin is *your working copy*: on QUEUE the host runs
+  `run_spec.py --snapshot --user <login>` (uncommitted and untracked files too, pushed as
+  `refs/bench/<login>/<id>`, the pipeline submodule included), and the job carries that code.
+- **Queue:** your benchweb jobs are listed with the local ones; *Open in benchweb* opens the job.
+- **Keep in benchweb:** the switch next to *This machine* (or the button on a finished local run)
+  uploads a local run's results as a job of your `local-<login>` runner; it needs a benchweb with
+  `POST /api/imports`.
+- **Foxglove** on a finished job is off until the benchweb's relay is released.
+
+`tools/ifsbench/` is the benchweb's client library, vendored (see its `VENDORED.md`).

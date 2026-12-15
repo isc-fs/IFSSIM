@@ -571,7 +571,15 @@ def main(argv: list[str] | None = None) -> int:
     local.add_argument(
         "--rig", action="store_true", help="what this machine can run now (launch/rig.py)"
     )
-    local.add_argument("--json", action="store_true", help="--status / --rig as JSON")
+    local.add_argument("--json", action="store_true", help="--status / --rig / --snapshot as JSON")
+    local.add_argument(
+        "--snapshot",
+        action="store_true",
+        help="push this working copy (uncommitted files too) as refs/bench/<user>/<id>, for a "
+        "benchweb job (launch/snapshot.py); the result goes to results/.bench/snapshot.json",
+    )
+    local.add_argument("--user", metavar="LOGIN", help="with --snapshot: the GitHub login the ref is under")
+    local.add_argument("--id", metavar="ID", default="manual", help="with --snapshot: what the caller reads it back by")
     a = ap.parse_args(argv)
     # Who started it, recorded in each run's spec.json: "local" by hand, or what the
     # launcher sets (the bench PC's workflow: "runner"; Mission Control: "mission_control").
@@ -602,6 +610,12 @@ def main(argv: list[str] | None = None) -> int:
         lq.write_json(lq.bench_dir(m.results) / "rig.json", status)
         print(json.dumps(status, indent=2)) if a.json else print_rig(status)
         return 0
+    if a.snapshot:
+        from . import snapshot as snapmod
+
+        if not a.user:
+            ap.error("--snapshot needs --user <your GitHub login>")
+        return snapmod.main(m.results, m.root, a.user, a.id, a.json)
     if a.status:
         summary = lq.summary(m.results)
         print(json.dumps(summary, indent=2, default=str)) if a.json else print_status(summary)

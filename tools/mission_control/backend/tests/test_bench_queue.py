@@ -48,8 +48,8 @@ def test_with_a_worker_running_there_is_no_hint(results):
 
 def test_bad_launches_are_refused(results):
     with pytest.raises(bq.LaunchError) as e:
-        bq.launch(SPEC, "runner")
-    assert e.value.status_code == 501
+        bq.launch(SPEC, "runner")  # a runner target needs the benchweb runner's id
+    assert e.value.status_code == 400 and "runner" in str(e.value)
     for bad in ({}, [], {"benchmarks": {}}):
         with pytest.raises(bq.LaunchError):
             bq.launch(bad)
