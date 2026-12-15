@@ -450,6 +450,33 @@ namespace BenchUi
 		FPlatformProcess::CloseProc(H);
 		return true;
 	}
+
+#if PLATFORM_WINDOWS
+	// Starts `python <Args>` with Windows' own Python, detached and hidden, in the repo's
+	// tools/sim_benchmark, its stderr appended to results/.bench/<LogName>.
+	bool LaunchWindowsPython(const FString& Repo, const FString& Args, const TCHAR* LogName, FString& Error)
+	{
+		const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::Combine(Repo, TEXT("tools/sim_benchmark")));
+		IFileManager::Get().MakeDirectory(*FPaths::Combine(Dir, TEXT("results/.bench")), true);
+		FString WinDir = Dir;
+		FPaths::MakePlatformFilename(WinDir);
+		// Backslashes: cmd.exe reads a "/" in its own path as a switch ("the syntax is incorrect").
+		FString Exe = FPaths::Combine(FPlatformMisc::GetEnvironmentVariable(TEXT("SystemRoot")), TEXT("System32/cmd.exe"));
+		FPaths::MakePlatformFilename(Exe);
+		// cmd /s /c "...": the outer quotes go, the inner ones (the folder) stay.
+		const FString CmdArgs = FString::Printf(TEXT("/s /c \"cd /d \"%s\" && python %s > nul 2>> results\\.bench\\%s\""),
+			*WinDir, *Args, LogName);
+		FProcHandle H = FPlatformProcess::CreateProc(*Exe, *CmdArgs,
+			/*bLaunchDetached=*/true, /*bLaunchHidden=*/true, /*bLaunchReallyHidden=*/true, nullptr, 0, nullptr, nullptr);
+		if (!H.IsValid())
+		{
+			Error = FString::Printf(TEXT("Couldn't start %s."), *Exe);
+			return false;
+		}
+		FPlatformProcess::CloseProc(H);
+		return true;
+	}
+#endif
 }
 
 void SFSDSBenchPage::Construct(const FArguments& InArgs)
@@ -2617,9 +2644,19 @@ void SFSDSBenchPage::LaunchOnRunner()
 	}
 	SnapshotId = FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	FString Error;
+#if PLATFORM_WINDOWS
+	// With Windows' own Python and git, not WSL's: WSL's git doesn't see the checkout's
+	// core.autocrlf (every text file looks changed, CRLF went into the snapshot) and has no
+	// Git LFS (every map and asset looked changed and was added whole), nor the credentials.
+	// launch.snapshot needs only the standard library.
+	if (!BenchUi::LaunchWindowsPython(Repo,
+		FString::Printf(TEXT("-m launch.snapshot --user %s --id %s --json"), *BwLogin, *SnapshotId),
+		TEXT("snapshot.out"), Error))
+#else
 	if (!BenchUi::LaunchInRepo(Repo, TEXT("fsds-snap-"),
 		FString::Printf(TEXT("exec python3 tools/sim_benchmark/run_spec.py --snapshot --user %s --id %s --json > /dev/null 2>> tools/sim_benchmark/results/.bench/snapshot.out"),
 			*BwLogin, *SnapshotId), Error))
+#endif
 	{
 		SetNote(FString::Printf(TEXT("Couldn't snapshot your working copy: %s"), *Error), true);
 		return;

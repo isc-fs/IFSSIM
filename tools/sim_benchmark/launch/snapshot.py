@@ -76,3 +76,26 @@ def main(results: Path, repo: Path, login: str, snap_id: str, as_json: bool) -> 
     else:
         print(f"snapshot failed: {doc['error']}", file=sys.stderr)
     return 0 if doc["state"] == "done" else 1
+
+
+def cli(argv: list[str] | None = None) -> int:
+    """``python -m launch.snapshot --user LOGIN [--id ID] [--json]``, from tools/sim_benchmark.
+
+    The same as ``run_spec.py --snapshot`` with the default results folder, but with only the
+    standard library: on Windows the page runs it with Windows' own Python and git (which has the
+    checkout's line-ending settings, Git LFS and the credentials), not WSL's.
+    """
+    import argparse  # noqa: PLC0415
+
+    here = Path(__file__).resolve().parents[1]
+    ap = argparse.ArgumentParser(prog="python -m launch.snapshot", description=cli.__doc__.splitlines()[0])
+    ap.add_argument("--user", required=True, metavar="LOGIN")
+    ap.add_argument("--id", default="manual")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--results", type=Path, default=here / "results")
+    a = ap.parse_args(argv)
+    return main(a.results.resolve(), here.parents[1], a.user, a.id, a.json)
+
+
+if __name__ == "__main__":
+    sys.exit(cli())
