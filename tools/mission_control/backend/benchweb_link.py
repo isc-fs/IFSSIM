@@ -338,7 +338,8 @@ def runners() -> dict[str, Any]:
         rs = _call(c.get, "/api/web/runners")
     finally:
         c.close()
-    out = [runner_view(r) for r in rs]
+    # runners that take no benchmark jobs (the local-<login> ones "keep in benchweb" makes) aren't targets
+    out = [runner_view(r) for r in rs if "benchmark" in (r.get("offers") or [])]
     out.sort(key=lambda r: ("benchmark" not in r["offers"], not r["online"], r["name"]))
     return {"runners": out}
 

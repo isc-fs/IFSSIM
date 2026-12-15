@@ -38,7 +38,7 @@ class FakeBenchweb:
                        "latte_panda": {"status": "absent", "reason": "no LattePanda on this rig"}},
              "job_types": {"benchmark": {"status": "ready", "reason": ""}}, "code": {}},
             {"id": 2, "name": "desk", "owner": "x", "owner_id": 8, "online": False, "paused": False,
-             "may_launch": True, "offers": [], "busy": None, "queued": 0, "caps_at": iso(5000), "parts": {},
+             "may_launch": True, "offers": ["benchmark"], "busy": None, "queued": 0, "caps_at": iso(5000), "parts": {},
              "job_types": {}, "code": {}},
         ]
         self.jobs: list[dict] = []
@@ -167,8 +167,10 @@ def test_runners_come_with_their_capabilities_as_rig_parts(signed_in):
     # the box colours the page draws are the rig's: an offline runner is not trusted
     desk = rs["desk"]
     assert desk["stale"] and not desk["known"] and "offline" in desk["reason"]
-    # runners that take benchmarks come first
     assert [r["name"] for r in bw.runners()["runners"]] == ["aa25labiap07", "desk"]
+    # the runner "keep in benchweb" makes takes no jobs: it's not a target
+    signed_in.runners.append({"id": 3, "name": "local-Alberto-cd", "online": False, "offers": [], "parts": {}})
+    assert "local-Alberto-cd" not in [r["name"] for r in bw.runners()["runners"]]
 
 
 def test_old_capabilities_are_stale_even_when_online():
