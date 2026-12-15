@@ -74,6 +74,8 @@ Content/tracks/*.csv
 # ...and venue tracks, <venue>__<track>.csv: part of their venue (docs/venues.md).
 !Content/tracks/*__*.csv
 Content/tracks/.ifssim_state.json
+# a benchmark's own copies of its tracks (tools/mission_control/backend/track_jobs.py)
+Content/tracks/.bench/
 
 # UE5 editor scratch — *_BuiltData.uasset is regenerated lighting / nav
 # data the editor saves alongside its .umap. We don't track it (its

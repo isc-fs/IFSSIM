@@ -914,6 +914,8 @@ class RunResult:
     load1: float | None = None  # the machine's 1-minute load average at the end of the run
     set_off: float | None = None  # seconds into the run the car first moved (speed above SET_OFF_MPS)
     boards: dict | None = None  # the emulated boards' pace over the run (boards_pace), when they ran
+    track_source: str | None = None  # job: this checkout's track, sent with the load; mission_control: its own file
+    track_sha: str | None = None  # sha256 of the track as sent (CSV, then .env.json), when Mission Control reports it
 
 
 class Progress:
@@ -943,6 +945,28 @@ class Progress:
             pass
 
 
+TRACK_MAX_BYTES = 1 << 20  # a track CSV or its .env.json; the largest in the repo is 26 kB
+
+
+def track_files(name: str, checkout: Path = REPO) -> dict | None:
+    """The track the run asks for, as this checkout has it: ``{"csv": ..., "env": ...}`` for
+    Mission Control's load, so the sim drives the job's cones and not whatever file of that name
+    sits in Mission Control's own tracks folder (on a runner, the PC's main checkout, possibly
+    edited by hand). ``env`` is the ``<stem>.env.json`` beside it, or None. None when this
+    checkout has no such track (one made in the track creator): Mission Control loads its own.
+    Plain text, about 5 kB a track, sent to Mission Control on this machine."""
+    if Path(name).name != name:
+        return None
+    csv = checkout / "Content" / "tracks" / name
+    if not csv.is_file() or csv.stat().st_size > TRACK_MAX_BYTES:
+        return None
+    env = csv.with_name(csv.stem + ".env.json")
+    return {
+        "csv": csv.read_text(),
+        "env": env.read_text() if env.is_file() and env.stat().st_size <= TRACK_MAX_BYTES else None,
+    }
+
+
 def run_one(
     r: PlannedRun,
     sim: Sim,
@@ -951,13 +975,21 @@ def run_one(
     log,
     *,
     poll_s: float = POLL_S,
+    checkout: Path = REPO,
 ) -> RunResult:
     m = r.settings
     where = f"{r.mission} · {Path(r.track).stem} · seed {r.seed}"
     mc.post("/api/pipeline/stop")  # the previous run's autonomy, if any
-    status, body = mc.post(f"/api/track/{r.track}/load", timeout=60)
+    files = track_files(r.track, checkout)
+    status, body = mc.post(f"/api/track/{r.track}/load", files, timeout=60)
     if status != 200:
         raise BenchmarkError(f"loading {r.track}: {status} {body}")
+    # the cones the sim drove: this checkout's (sha256 of the CSV and .env.json as sent), or
+    # Mission Control's own file when this checkout has none or Mission Control is older
+    track_sha = body.get("sha256") if isinstance(body, dict) else None
+    track_source = (body.get("source") if isinstance(body, dict) else None) or "mission_control"
+    if files and track_source != "job":
+        log(f"{where}: Mission Control loaded its own copy of {r.track}, not this checkout's (update its backend)")
     reset = sim.cmd(f"resetScenario {r.seed}")
     if "error" in reset.lower():
         raise BenchmarkError(f"resetScenario {r.seed}: {reset}")
@@ -987,6 +1019,8 @@ def run_one(
             started,
             time.monotonic() - t0,
             error=f"mission didn't start: {status} {err}",
+            track_source=track_source,
+            track_sha=track_sha,
         )
     log(
         f"{where}: running"
@@ -1068,6 +1102,8 @@ def run_one(
         load1=os.getloadavg()[0] if hasattr(os, "getloadavg") else None,
         set_off=set_off,
         boards=boards_pace(started, datetime.now(timezone.utc)),
+        track_source=track_source,
+        track_sha=track_sha,
     )
 
 
@@ -1311,6 +1347,8 @@ def write_run(
             "track": {
                 "name": track,
                 "csv": r.track,
+                "source": res.track_source,
+                "sha256": res.track_sha,
                 "length_m": None,
                 "n_cones": int(ref.get("cones") or 0),
             },
@@ -1455,7 +1493,7 @@ def run(
             )  # now with the latte panda's commit
         for r in runs:
             try:
-                res = run_one(r, sim, mc, progress, log, poll_s=args.poll_s)
+                res = run_one(r, sim, mc, progress, log, poll_s=args.poll_s, checkout=stack.checkout)
             except BenchmarkError as e:
                 res = RunResult(
                     r, "error", datetime.now(timezone.utc), 0.0, error=str(e)

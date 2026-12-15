@@ -111,6 +111,8 @@ def serve_mc(world: FakeWorld) -> str:
                 return self._send(200, {"ok": True})
             if self.path == "/api/pipeline/stop":
                 world.running = False
+            if self.path.endswith("/load") and body.get("csv"):
+                return self._send(200, {"ok": True, "source": "job", "sha256": "f" * 64})
             return self._send(200, {"ok": True})
 
     srv = HTTPServer(("127.0.0.1", 0), H)
@@ -938,3 +940,38 @@ def test_a_sigterm_runs_the_cleanup_and_exits_130(monkeypatch):
     finally:
         signal.signal(signal.SIGTERM, old)
     assert cleaned == ["down"]
+
+
+def test_the_run_sends_its_own_checkouts_track_and_records_it(tmp_path, world):
+    # Mission Control's tracks folder is someone's checkout, maybe edited by hand: the run sends
+    # the track as its own checkout has it, and the manifest says which one the sim drove
+    tracks = _checkout(tmp_path) / "Content" / "tracks"
+    tracks.mkdir(parents=True)
+    (tracks / "t1.csv").write_text("blue,1.0,2.0,0,0,0,0\n")
+    (tracks / "t1.env.json").write_text('{"seed": 1}')
+    rc, _ = _run(tmp_path, world)
+    assert rc == 0
+    [load] = [c for c in world.calls if c.startswith("POST /api/track/t1.csv/load")]
+    assert json.loads(load.split(" ", 2)[2]) == {"csv": "blue,1.0,2.0,0,0,0,0\n", "env": '{"seed": 1}'}
+    [d] = (tmp_path / "results" / "mission").glob("*/*/seed1")
+    track = json.loads((d / "manifest.json").read_text())["scenario"]["track"]
+    assert track["source"] == "job" and track["sha256"] == "f" * 64
+
+
+def test_a_track_the_checkout_lacks_is_mission_controls_own(tmp_path, world):
+    rc, logs = _run(tmp_path, world)
+    assert rc == 0
+    assert "POST /api/track/t1.csv/load" in world.calls  # no body: Mission Control loads its file
+    [d] = (tmp_path / "results" / "mission").glob("*/*/seed1")
+    track = json.loads((d / "manifest.json").read_text())["scenario"]["track"]
+    assert track["source"] == "mission_control" and track["sha256"] is None
+    assert not any("its own copy" in str(x) for x in logs)
+
+
+def test_track_files(tmp_path):
+    tracks = tmp_path / "Content" / "tracks"
+    tracks.mkdir(parents=True)
+    (tracks / "a.csv").write_text("x")
+    assert rmb.track_files("a.csv", tmp_path) == {"csv": "x", "env": None}
+    assert rmb.track_files("b.csv", tmp_path) is None
+    assert rmb.track_files("../a.csv", tmp_path) is None
