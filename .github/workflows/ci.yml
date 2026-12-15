@@ -226,6 +226,7 @@ jobs:
           python3 -m pytest -q tools/sim_benchmark/tests/test_schema.py \
             tools/sim_benchmark/tests/test_launch.py \
             tools/sim_benchmark/tests/test_localq.py \
+            tools/sim_benchmark/tests/test_snapshot_cmd.py \
             tools/sim_benchmark/tests/test_boards.py
 
   # ---------------------------------------------------------------

@@ -13,7 +13,9 @@ runs the worker's own validation on a spec before it is queued, and ``launch`` r
 a spec that fails it. The sim has no YAML reader, so ``presets`` hands it the preset
 specs and the override files as JSON.
 
-Target *Runner* (the bench PC, through GitHub) is not built yet.
+Target *Runner* is a runner of the benchweb (benchweb_link.py): the same spec goes to it as a
+job, with the working copy snapshotted as the code unless the spec pins it. ``queue`` lists the
+user's benchweb jobs next to the local ones.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from types import ModuleType
 from typing import Any
 
 import benchmark_control_runner as _bcr
+import benchweb_link as _bw
 
 TARGETS = ("local", "runner")
 RIG_STALE_S = 180.0  # the worker refreshes rig.json every minute
@@ -436,25 +439,31 @@ def check(spec: Any) -> dict[str, Any]:
 
 
 def launch(
-    spec: Any, target: str = "local", requested_by: str | None = None, name: str | None = None
+    spec: Any,
+    target: str = "local",
+    requested_by: str | None = None,
+    name: str | None = None,
+    runner: int | None = None,
+    snapshot: str | None = None,
+    keep: bool = False,
 ) -> dict[str, Any]:
+    """Queue a spec. Local: the host's worker runs it (``keep``: its results go to the benchweb
+    when it finishes). Runner: a job for benchweb runner ``runner``, with the snapshot the host
+    took (``snapshot``: its id) as the code the spec doesn't pin."""
     if target not in TARGETS:
         raise LaunchError(f"target: one of {', '.join(TARGETS)}")
-    if target == "runner":
-        raise LaunchError("the Runner target (the bench PC through GitHub) isn't built yet", 501)
     if not isinstance(spec, dict) or not isinstance(spec.get("benchmarks"), dict) or not spec["benchmarks"]:
         raise LaunchError("spec: a run spec with at least one benchmark")
-    spec = _for_this_backend(spec)
-    try:
-        m = load_manifest()
-    except SetupError:
-        m = None  # can't check it here: the worker does when it takes it
-    if m is not None:
-        sp = _launch_module("spec")
+    if target == "runner":
+        if not isinstance(runner, int) or isinstance(runner, bool):
+            raise LaunchError("runner: the benchweb runner's id")
+        _check_spec(spec)
         try:
-            sp.validate(spec, m)
-        except sp.SpecError as e:
-            raise LaunchError(f"the spec has problems: {'; '.join(str(e).splitlines())}") from e
+            return _bw.launch(spec, runner, name, snapshot)
+        except _bw.LinkError as e:
+            raise LaunchError(str(e), e.status_code) from e
+    spec = _for_this_backend(spec)
+    _check_spec(spec)
     lq = localq()
     jid = lq.enqueue(
         results_root(),
@@ -463,6 +472,11 @@ def launch(
         trigger="mission_control",
         name=name,
     )
+    if keep:
+        # the worker reads job.json too: one more field, which it ignores
+        path = lq.queue_dir(results_root()) / jid / "job.json"
+        doc = lq.read_json(path) or {}
+        lq.write_json(path, doc | {"keep_in_benchweb": True})
     worker = lq.worker(results_root())
     return {
         "id": jid,
@@ -476,11 +490,49 @@ def launch(
     }
 
 
+def _check_spec(spec: dict[str, Any]) -> None:
+    try:
+        m = load_manifest()
+    except SetupError:
+        return  # can't check it here: the worker does when it takes it
+    sp = _launch_module("spec")
+    try:
+        sp.validate(spec, m)
+    except sp.SpecError as e:
+        raise LaunchError(f"the spec has problems: {'; '.join(str(e).splitlines())}") from e
+
+
 def queue(limit: int = 50) -> dict[str, Any]:
-    return localq().summary(results_root(), limit)
+    """The local worker and jobs, newest first, with the user's benchweb jobs after them (when
+    signed in; ``benchweb`` says how that went). A local job that was kept has ``benchweb_job``
+    and ``url``; one that asked to be (``keep_in_benchweb``) starts its upload once finished."""
+    out = localq().summary(results_root(), limit)
+    st = _bw.status()
+    out["benchweb"] = {"signed_in": st["signed_in"], "login": st["login"], "url": st["url"], "error": None}
+    kept = _bw.sync_kept(out["jobs"])
+    for j in out["jobs"]:
+        j["target"] = "local"
+        if j["id"] in kept:
+            j["benchweb_job"] = kept[j["id"]]["job"]
+            j["url"] = kept[j["id"]]["url"]
+        else:
+            j["keep"] = _bw.keep_state(j["id"])
+    if st["signed_in"]:
+        try:
+            remote = _bw.my_jobs(limit)
+        except _bw.LinkError as e:
+            out["benchweb"]["error"] = str(e)
+            remote = []
+        out["jobs"] = sorted(out["jobs"] + remote, key=lambda j: str(j.get("created") or ""), reverse=True)
+    return out
 
 
 def cancel(job_id: str) -> str | None:
+    if _bw.REMOTE.match(job_id):
+        try:
+            return _bw.cancel(job_id)
+        except _bw.LinkError:
+            return None
     if "/" in job_id or job_id.startswith("."):
         return None
     return localq().cancel(results_root(), job_id)

@@ -6,5 +6,6 @@ scipy>=1.8.0
 shapely>=2.1.2
 gpxpy>=1.6.2
 pyyaml>=6.0  # bench_queue.presets() and launch/rig.py
+httpx>=0.27  # benchweb_link.py: tools/ifsbench's client
 # --- Dev / CI ---
 pytest>=8.0

@@ -6,6 +6,7 @@
 
 class SVerticalBox;
 class SWrapBox;
+class SHorizontalBox;
 class FFSDSMissionControlClient;
 struct FFSDSMcReply;
 
@@ -16,8 +17,12 @@ struct FFSDSMcReply;
  *   GET  /api/bench/presets      starting points (tools/sim_benchmark/specs) and override files
  *   GET  /api/bench/manifest     what a spec can set: benchmarks and their settings, bags, missions, tracks
  *   POST /api/bench/check        the worker's validation: the spec's problems, or its jobs
- *   POST /api/bench/launch       queue it: Local, or Runner (the bench PC; 501 for now)
- *   GET  /api/bench/queue        the worker and the jobs, newest first
+ *   POST /api/bench/launch       queue it: Local, or a benchweb runner (its id, with the working copy's snapshot)
+ *   GET  /api/bench/queue        the worker and the jobs (the benchweb's too), newest first
+ *   GET  /api/bench/benchweb     signed in to the benchweb? (POST .../signin, GET .../signin: GitHub's device flow)
+ *   GET  /api/bench/benchweb/runners   the runners, each with its capabilities as rig parts
+ *   GET  /api/bench/benchweb/snapshot  what `run_spec.py --snapshot` (on the host) did with the working copy
+ *   POST /api/bench/benchweb/keep/{id} upload a finished local run's results to the benchweb
  *   POST /api/bench/cancel/{id}
  *   POST /api/bench/worker/stop  the worker stops once no spec is running
  *   GET  /api/bench/rig          this machine's checks, for the component boxes
@@ -72,13 +77,39 @@ private:
 		FString Id, Name, State, Created, RequestedBy, Current, Waiting, Error;
 		int32 Done = 0, Total = 0;
 		bool bCancelRequested = false;
+		FString Target, Runner, Url, KeepError;   // Target: local | runner; Url: the job in the benchweb
+		bool bKeepUploading = false, bAsksKeep = false;
 	};
 	struct FPart { FString Status, Reason; };
+	/** A benchweb runner: what the Target choice and, when picked, the component boxes read. */
+	struct FRunner
+	{
+		int32 Id = 0;
+		FString Name, Reason;
+		bool bOnline = false, bMayLaunch = true, bKnown = false, bStale = true;
+		double AgeS = 0.0;
+		TMap<FString, FPart> Parts;
+	};
 
 	EActiveTimerReturnType Poll(double Now, float Dt);
 	void FetchPresets();
 	void FetchManifest();
 	void FetchQueue();
+	// --- the benchweb ---------------------------------------------------------
+	void FetchBenchweb();
+	void FetchRunners();
+	void StartSignIn();
+	void PollSignIn();
+	void SignOut();
+	void RebuildTarget();
+	void PickTarget(int32 RunnerId);
+	const FRunner* CurrentRunner() const;
+	/** The working copy goes to a hidden ref (on the host), then the job is queued with it. */
+	void LaunchOnRunner();
+	void PostLaunch(const FString& SnapshotId);
+	void KeepInBenchweb(const FString& Id);
+	/** Whether the spec leaves a repository's code to this working copy. */
+	bool UsesWorkingCopy() const;
 	void FetchRig();
 	void Check();
 	void Launch();
@@ -225,8 +256,22 @@ private:
 	int32 CheckRuns = 0;
 	TArray<FString> CheckErrors, CheckLabels, CheckNeeds, CheckLines;
 
-	bool bRunner = false;
+	bool bRunner = false;       // a benchweb runner is the target (RunnerId)
+	int32 RunnerId = 0;
 	bool bLaunching = false;
+
+	// the benchweb: sign-in, runners
+	bool bBwKnown = false, bBwSignedIn = false, bBwSigning = false, bBwOpen = false;
+	FString BwUrl, BwLogin, BwError, BwUserCode, BwUri, BwUrlText;
+	TArray<FRunner> Runners;
+	bool bRunnersKnown = false;
+	FString RunnersError;
+	TSharedPtr<SHorizontalBox> TargetBox;
+	TSharedPtr<SVerticalBox> BwBox;
+	double NextBw = 0.0, NextRunners = 0.0, NextSignInPoll = 0.0;
+	bool bKeep = false;         // a local run's results go to the benchweb too
+	bool bSnapshotting = false;
+	FString SnapshotId;
 
 	bool bRigKnown = false, bRigStale = true;
 	FString RigReason, RigId;
