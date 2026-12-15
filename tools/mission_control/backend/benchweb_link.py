@@ -204,6 +204,7 @@ def sign_in_start(url: str) -> dict[str, Any]:
             verification_uri=d["verification_uri"],
             interval=float(d.get("interval") or 5),
             deadline=time.monotonic() + float(d.get("expires_in") or 900),
+            next_poll=0.0,
         )
     _write(config_file(), {"url": url})
     return {
@@ -225,6 +226,13 @@ def sign_in_poll() -> dict[str, Any]:
     if time.monotonic() >= p["deadline"]:
         _pending.clear()
         return {"state": "failed", "error": "the code expired before it was approved: sign in again"}
+    # GitHub answers slow_down, even to an approved code, to a client that asks more often than
+    # its interval, and the page asks every few seconds: ask GitHub no faster than that.
+    with _lock:
+        now = time.monotonic()
+        if now < _pending.get("next_poll", 0.0):
+            return {"state": "pending"}
+        _pending["next_poll"] = now + float(_pending.get("interval", 5))
     http = _http(p["url"])
     try:
         r = http.post("/auth/device/token", json={"device_code": p["device_code"], "client": CLIENT_NAME})
@@ -252,6 +260,7 @@ def sign_in_poll() -> dict[str, Any]:
     if err == "slow_down":
         with _lock:
             _pending["interval"] = float(_pending.get("interval", 5)) + 5
+            _pending["next_poll"] = time.monotonic() + _pending["interval"]
         return {"state": "pending"}
     with _lock:
         _pending.clear()
