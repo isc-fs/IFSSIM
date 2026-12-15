@@ -37,6 +37,7 @@ import benchmark_control_runner as _benchmark
 import bench_queue as _bench
 import benchweb_link as _benchweb
 import ebs_hold as _ebs_hold
+import track_jobs as _track_jobs
 import mission_catalog as _missions
 import track_creator as _creator
 from ros_bridge import RosBridge, StartMissionOutcome
@@ -1469,17 +1470,36 @@ def track_preview(name: str):
         return {"image": plot}
     return JSONResponse({"error": "Failed to generate plot"}, status_code=500)
 
+class TrackLoadBody(BaseModel):
+    """The track itself, from a benchmark (track_jobs.py): its CSV and .env.json as the job's
+    checkout has them. Without it the file of that name in TRACKS_DIR is loaded."""
+    csv: Optional[str] = None
+    env: Optional[str] = None
+
+
 @app.post("/api/track/{name}/load", dependencies=[Depends(require_api_key)])
-def track_load(name: str):
+def track_load(name: str, body: Optional[TrackLoadBody] = None):
     global current_event, current_track
     name = _validate_track_name(name)
-    filepath = _resolve_track_path(name)
-    if not os.path.exists(filepath):
-        return JSONResponse({"error": "Track not found"}, status_code=404)
     # `ue5_path` is sent to UE5's loadTrack RPC; the validated name
     # (basename only, no `..`, no slashes) keeps this scoped to the
     # mounted tracks volume on the sim side too.
-    ue5_path = os.path.join(UE5_TRACKS_DIR, name)
+    if body is not None and body.csv:
+        # the benchmark's own copy, under TRACKS_DIR/.bench; the event still goes by the name
+        try:
+            rel, sha = _track_jobs.save(TRACKS_DIR, name, body.csv, body.env)
+        except _track_jobs.TrackCopyError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        filepath = os.path.join(TRACKS_DIR, rel)
+        ue5_path = os.path.join(UE5_TRACKS_DIR, rel)
+        source = "job"
+    else:
+        filepath = _resolve_track_path(name)
+        if not os.path.exists(filepath):
+            return JSONResponse({"error": "Track not found"}, status_code=404)
+        ue5_path = os.path.join(UE5_TRACKS_DIR, name)
+        sha = _track_jobs.file_sha(filepath)  # before any recentring below
+        source = "mission_control"
     event_type = BUILTIN_TRACKS.get(name)
     # Recentre the track on the sim's origin-centred track area before loading,
     # so older gate-at-origin tracks don't spill outside it. We rewrite the
@@ -1522,7 +1542,7 @@ def track_load(name: str):
         except Exception as ex:
             log_event("track_load",
                       f"autonomy teardown failed (track loaded anyway): {ex}")
-    return {"result": result, "track": name, "event_type": event_type}
+    return {"result": result, "track": name, "event_type": event_type, "source": source, "sha256": sha}
 
 
 @app.post("/api/vehicle/capture_home", dependencies=[Depends(require_api_key)])
