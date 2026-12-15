@@ -523,6 +523,10 @@ def queue(limit: int = 50) -> dict[str, Any]:
         except _bw.LinkError as e:
             out["benchweb"]["error"] = str(e)
             remote = []
+        for j in remote:
+            fox = _bw.foxglove_state(j["id"])
+            if fox is not None:
+                j["foxglove"] = fox
         out["jobs"] = sorted(out["jobs"] + remote, key=lambda j: str(j.get("created") or ""), reverse=True)
     return out
 

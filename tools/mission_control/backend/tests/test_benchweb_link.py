@@ -351,3 +351,69 @@ def test_a_run_that_did_not_ask_is_not_uploaded(signed_in, tmp_path):
     bq.localq().set_state(tmp_path, jid, state="done")
     bq.queue()
     assert signed_in.imports == []
+
+
+# ------------------------------------------------------------------ Foxglove on a running job
+class FakeServe:
+    """Stands in for ifsbench's serve_foxglove (tested end to end in IFS-DV-BENCHWEB): listens
+    at once, then blocks until stopped, or fails before listening like a job that ended."""
+
+    def __init__(self, fail=None):
+        self.fail, self.calls = fail, []
+
+    def __call__(self, client, job, port, on_ready, stop, say):
+        self.calls.append((job, port))
+        lib = bw._lib()
+        if self.fail:
+            raise lib.FoxgloveError(self.fail)
+        on_ready(f"ws://localhost:{port}")
+        say("Foxglove connected (foxglove.sdk.v1)")
+        stop.wait(10)
+        return lib.FoxgloveStats(job_state="running")
+
+
+@pytest.fixture
+def fox(signed_in, monkeypatch):
+    serve = FakeServe()
+    monkeypatch.setattr(bw._lib(), "serve_foxglove", serve)
+    yield serve
+    bw.foxglove_stop()
+    bw._fox = None
+
+
+def test_foxglove_serves_the_job_on_8767_and_the_queue_shows_it(fox):
+    bq.launch(SPEC, "runner", runner=1)
+    v = bw.foxglove_start("bw-40")
+    assert v["state"] == "ready" and v["url"] == "ws://localhost:8767" and fox.calls == [(40, 8767)]
+    assert bw.foxglove_start("bw-40")["state"] == "ready" and len(fox.calls) == 1  # the same job: as it is
+    remote = next(j for j in bq.queue()["jobs"] if j["id"] == "bw-40")
+    assert remote["foxglove"]["url"] == "ws://localhost:8767"
+    assert remote["foxglove"]["last"] == "Foxglove connected (foxglove.sdk.v1)"
+    assert bw.foxglove_stop()["state"] == "ended"
+    assert bw.foxglove_stop() == {"state": "none"}
+
+
+def test_foxglove_on_another_job_stops_the_first(fox):
+    bw.foxglove_start("bw-40")
+    first = bw._fox
+    bw.foxglove_start("bw-41")
+    assert first.stop.is_set() and not first.thread.is_alive()
+    assert bw.foxglove_state("bw-41")["state"] == "ready" and bw.foxglove_state("bw-40") is None
+
+
+def test_foxglove_refusals(signed_in, monkeypatch):
+    monkeypatch.setattr(bw._lib(), "serve_foxglove", FakeServe(fail="job 40 is done: Foxglove shows a job while it runs"))
+    with pytest.raises(bw.LinkError) as e:
+        bw.foxglove_start("bw-40")
+    assert e.value.status_code == 409 and "while it runs" in str(e.value)
+    assert bw.foxglove_state("bw-40")["state"] == "error"
+    with pytest.raises(bw.LinkError) as e:
+        bw.foxglove_start("20261215_100000_000000_abcd")  # a local job
+    assert e.value.status_code == 404
+    bw._fox = None
+
+
+def test_foxglove_needs_a_sign_in(web):
+    with pytest.raises(bw.LinkError) as e:
+        bw.foxglove_start("bw-40")
+    assert e.value.status_code == 401

@@ -15,7 +15,10 @@ the pipeline. The page uses it through this module, with ifsbench (tools/ifsbenc
 * "keep in benchweb": a finished local run's results, bundled as a runner would, uploaded as
   a job of the user's own ``local-<login>`` runner;
 
-The Foxglove button is off until the benchweb's relay (`ifsbench foxglove`) is released.
+* Foxglove on a running benchweb job: the backend serves ws://localhost:8767 through the
+  benchweb's relay (``serve_foxglove``, the same as ``ifsbench foxglove``), one job at a time.
+  The sim's own foxglove_bridge keeps 8765 (and run_onboard_replay 8766). The backend runs on
+  the host network, so its 127.0.0.1 is the host's: Foxglove on this machine connects there.
 
 Everything is a call to the benchweb with the user's own token: no other credentials here.
 """
@@ -552,3 +555,95 @@ def _keep_bg(jid: str, job: dict[str, Any]) -> None:
 
 def keep_state(jid: str) -> dict[str, Any]:
     return {"uploading": jid in _uploading, "error": _upload_errors.get(jid)}
+
+
+# ------------------------------------------------------------------ Foxglove on a running job
+FOXGLOVE_PORT = int(os.environ.get("IFSSIM_FOXGLOVE_RELAY_PORT", "8767"))
+FOXGLOVE_LINES = 20
+
+
+class _Foxglove:
+    """The one relay this backend serves: which job, and how it is going."""
+
+    def __init__(self, job: str):
+        self.job = job                  # the queue's id, bw-<n>
+        self.state = "starting"         # starting | ready | error | ended
+        self.url = ""
+        self.error = ""
+        self.lines: list[str] = []
+        self.stop = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def say(self, line: str) -> None:
+        self.lines = (self.lines + [line])[-FOXGLOVE_LINES:]
+
+    def view(self) -> dict[str, Any]:
+        return {"job": self.job, "state": self.state, "url": self.url, "error": self.error or None,
+                "last": self.lines[-1] if self.lines else None}
+
+
+_fox: _Foxglove | None = None
+_fox_lock = threading.Lock()
+
+
+def _fox_run(f: _Foxglove, c: Any, n: int) -> None:
+    lib = _lib()
+
+    def ready(url: str) -> None:
+        f.url, f.state = url, "ready"
+
+    try:
+        stats = lib.serve_foxglove(c, n, port=FOXGLOVE_PORT, on_ready=ready, stop=f.stop, say=f.say)
+        if f.state != "error":
+            f.state = "ended"
+            f.say(f"job {n} {stats.job_state or 'ended'}" if stats.job_state != "running" else "stopped")
+    except lib.NotSignedIn as e:
+        f.state, f.error = "error", e.detail
+    except lib.FoxgloveError as e:
+        f.state, f.error = "error", str(e)
+    except Exception as e:  # noqa: BLE001 - the page shows it
+        f.state, f.error = "error", f"{type(e).__name__}: {e}"
+    finally:
+        c.close()
+
+
+def foxglove_start(jid: str) -> dict[str, Any]:
+    """Serve ws://localhost:<FOXGLOVE_PORT> for this running benchweb job. Another job's relay stops first."""
+    global _fox
+    m = REMOTE.match(jid)
+    if not m:
+        raise LinkError("Foxglove is for jobs on a benchweb runner", 404)
+    with _fox_lock:
+        if _fox is not None and _fox.thread is not None and _fox.thread.is_alive():
+            if _fox.job == jid:
+                return _fox.view()
+            _fox.stop.set()
+            _fox.thread.join(timeout=10)
+        c = client()
+        f = _Foxglove(jid)
+        f.thread = threading.Thread(target=_fox_run, args=(f, c, int(m.group(1))), name="foxglove", daemon=True)
+        _fox = f
+        f.thread.start()
+    for _ in range(50):  # usually ready (listening) in well under a second
+        if f.state != "starting":
+            break
+        time.sleep(0.1)
+    if f.state == "error":
+        raise LinkError(f"Foxglove: {f.error}", 409)
+    return f.view()
+
+
+def foxglove_stop() -> dict[str, Any]:
+    with _fox_lock:
+        f = _fox
+        if f is None or f.thread is None or not f.thread.is_alive():
+            return {"state": "none"}
+        f.stop.set()
+        f.thread.join(timeout=10)
+        return f.view()
+
+
+def foxglove_state(jid: str) -> dict[str, Any] | None:
+    """The relay's state for a queue entry, if it is (or was last) for this job."""
+    f = _fox
+    return f.view() if f is not None and f.job == jid else None
