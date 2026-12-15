@@ -79,6 +79,8 @@ private:
 		bool bCancelRequested = false;
 		FString Target, Runner, Url, KeepError;   // Target: local | runner; Url: the job in the benchweb
 		bool bKeepUploading = false, bAsksKeep = false;
+		// Foxglove on a running benchweb job (the backend serves FoxUrl): starting | ready | error | ended
+		FString FoxState, FoxUrl, FoxError, FoxLast;
 	};
 	struct FPart { FString Status, Reason; };
 	/** A benchweb runner: what the Target choice and, when picked, the component boxes read. */
@@ -108,6 +110,9 @@ private:
 	void LaunchOnRunner();
 	void PostLaunch(const FString& SnapshotId);
 	void KeepInBenchweb(const FString& Id);
+	/** Foxglove on a running runner job: the backend relays it to ws://localhost:8767. */
+	void StartFoxglove(const FString& Id);
+	void StopFoxglove();
 	/** Whether the spec leaves a repository's code to this working copy. */
 	bool UsesWorkingCopy() const;
 	void FetchRig();

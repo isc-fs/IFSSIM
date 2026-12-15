@@ -9,11 +9,14 @@ Benchmarks page (T10)::
     for s in snap.all():
         c.record_snapshot(s)
     job = c.launch(spec, runner="aa25labiap07", code={"pipeline": snap.code})
+    serve_foxglove(c, job["id"], port=8765, on_ready=print)    # Foxglove on it (blocks; foxglove.py)
 """
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 from .client import ApiError, Client, NotSignedIn, Session  # noqa: E402
+from .foxglove import DEFAULT_DROP, FoxgloveError, FoxgloveStats, serve_foxglove  # noqa: E402
 from .snapshot import Snapshot, SnapshotError, take  # noqa: E402
 
-__all__ = ["ApiError", "Client", "NotSignedIn", "Session", "Snapshot", "SnapshotError", "take", "__version__"]
+__all__ = ["ApiError", "Client", "DEFAULT_DROP", "FoxgloveError", "FoxgloveStats", "NotSignedIn", "Session", "Snapshot", "SnapshotError",
+           "serve_foxglove", "take", "__version__"]

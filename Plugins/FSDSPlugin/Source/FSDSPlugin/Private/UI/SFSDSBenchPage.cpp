@@ -5,6 +5,7 @@
 
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -2526,6 +2527,14 @@ void SFSDSBenchPage::FetchQueue()
 				(*Kp)->TryGetBoolField(TEXT("uploading"), J.bKeepUploading);
 				(*Kp)->TryGetStringField(TEXT("error"), J.KeepError);
 			}
+			const TSharedPtr<FJsonObject>* Fx = nullptr;
+			if ((*JO)->TryGetObjectField(TEXT("foxglove"), Fx))
+			{
+				(*Fx)->TryGetStringField(TEXT("state"), J.FoxState);
+				(*Fx)->TryGetStringField(TEXT("url"), J.FoxUrl);
+				(*Fx)->TryGetStringField(TEXT("error"), J.FoxError);
+				(*Fx)->TryGetStringField(TEXT("last"), J.FoxLast);
+			}
 			const TSharedPtr<FJsonObject>* St = nullptr;
 			if ((*JO)->TryGetObjectField(TEXT("status"), St))
 			{
@@ -2542,8 +2551,9 @@ void SFSDSBenchPage::FetchQueue()
 		FString Shown;
 		for (const FJob& J : Jobs)
 		{
-			Shown += FString::Printf(TEXT("%s|%s|%d/%d|%s|%s|%s|%d|%s|%d|%s\n"), *J.Id, *J.State, J.Done, J.Total, *J.Current,
-				*J.Waiting, *J.Error, J.bCancelRequested ? 1 : 0, *J.Url, J.bKeepUploading ? 1 : 0, *J.KeepError);
+			Shown += FString::Printf(TEXT("%s|%s|%d/%d|%s|%s|%s|%d|%s|%d|%s|%s|%s|%s|%s\n"), *J.Id, *J.State, J.Done, J.Total, *J.Current,
+				*J.Waiting, *J.Error, J.bCancelRequested ? 1 : 0, *J.Url, J.bKeepUploading ? 1 : 0, *J.KeepError,
+				*J.FoxState, *J.FoxUrl, *J.FoxError, *J.FoxLast);
 		}
 		Self->Jobs = MoveTemp(Jobs);
 		if (Shown != Self->JobsShown || Self->QueueList->NumSlots() == 0)
@@ -2858,6 +2868,30 @@ void SFSDSBenchPage::KeepInBenchweb(const FString& Id)
 		});
 }
 
+void SFSDSBenchPage::StartFoxglove(const FString& Id)
+{
+	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
+	SetNote(FString::Printf(TEXT("Opening Foxglove on %s through the benchweb..."), *Id), false);
+	Client->Post(FString::Printf(TEXT("/api/bench/benchweb/foxglove/%s"), *FFSDSMissionControlClient::EncodeSegment(Id)),
+		MakeShared<FJsonObject>(), [Weak, Id](const FFSDSMcReply& R)
+		{
+			TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
+			if (!Self.IsValid()) return;
+			if (!R.Ok()) Self->SetNote(Self->Unreachable(FString::Printf(TEXT("Couldn't open Foxglove on %s"), *Id), R), true);
+			else Self->SetNote(TEXT("Foxglove: open a Foxglove WebSocket connection to ws://localhost:8767."), false);
+			Self->FetchQueue();
+		});
+}
+
+void SFSDSBenchPage::StopFoxglove()
+{
+	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
+	Client->Post(TEXT("/api/bench/benchweb/foxglove-stop"), MakeShared<FJsonObject>(), [Weak](const FFSDSMcReply& R)
+		{
+			if (TSharedPtr<SFSDSBenchPage> Self = Weak.Pin()) Self->FetchQueue();
+		});
+}
+
 /** The Target choice (this machine, each runner) and the sign-in card under the QUEUE bar. */
 void SFSDSBenchPage::RebuildTarget()
 {
@@ -3141,6 +3175,17 @@ void SFSDSBenchPage::RebuildQueue()
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
 				[
+					// Foxglove's relay for this job: where to connect, the last thing it said, or why it failed
+					SNew(STextBlock).Text(FText::FromString(
+						J.FoxState == TEXT("error") ? FString::Printf(TEXT("Foxglove: %s"), *J.FoxError)
+						: J.FoxState == TEXT("ready") ? FString::Printf(TEXT("Foxglove: connect to %s (Foxglove WebSocket)%s"), *J.FoxUrl,
+							J.FoxLast.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("  ·  %s"), *J.FoxLast))
+						: J.FoxState == TEXT("starting") ? FString(TEXT("Foxglove: starting...")) : FString()))
+					.Visibility(J.FoxState.IsEmpty() || J.FoxState == TEXT("ended") ? EVisibility::Collapsed : EVisibility::Visible)
+					.Font(BenchUi::Font(9)).ColorAndOpacity(J.FoxState == TEXT("error") ? BenchUi::Bad : BenchUi::Ink).AutoWrapText(true)
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
+				[
 					SNew(STextBlock).Text(FText::FromString(J.Error))
 					.Visibility(J.Error.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
 					.Font(BenchUi::Font(9)).ColorAndOpacity(BenchUi::Bad).AutoWrapText(true)
@@ -3173,11 +3218,21 @@ void SFSDSBenchPage::RebuildQueue()
 					]
 					+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
 					[
-						SNew(SBox).Visibility(J.State == TEXT("done") && J.Target == TEXT("runner") ? EVisibility::Visible : EVisibility::Collapsed)
-						.ToolTipText(LOCTEXT("FoxgloveOff", "Off for now: it plays the job's bag through the benchweb's Foxglove relay, which isn't released yet."))
+						// Foxglove on the running job: the backend serves ws://localhost:8767 through the benchweb's relay
+						// (the sim's own bridge keeps 8765). One job at a time; the relay ends with the job.
+						SNew(SBox).Visibility(J.State == TEXT("running") && J.Target == TEXT("runner") ? EVisibility::Visible : EVisibility::Collapsed)
+						.ToolTipText(LOCTEXT("FoxgloveTip", "Watch this job live in Foxglove: then open a Foxglove WebSocket connection to ws://localhost:8767."))
 						[
-							// The relay (T9-L) isn't released yet: the button stays off until it is.
-							BenchUi::Button(LOCTEXT("Foxglove", "Foxglove"), BenchUi::PlainBtn, []() {}, false)
+							J.FoxState == TEXT("ready") || J.FoxState == TEXT("starting")
+								? BenchUi::Button(LOCTEXT("FoxgloveStop", "Stop Foxglove"), BenchUi::PlainBtn, [this]() { StopFoxglove(); })
+								: BenchUi::Button(LOCTEXT("Foxglove", "Foxglove"), BenchUi::PlainBtn, [this, Id = J.Id]() { StartFoxglove(Id); })
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+					[
+						SNew(SBox).Visibility(J.State == TEXT("running") && J.FoxState == TEXT("ready") ? EVisibility::Visible : EVisibility::Collapsed)
+						[
+							BenchUi::Button(LOCTEXT("FoxgloveCopy", "Copy address"), BenchUi::PlainBtn, [Url = J.FoxUrl]() { FPlatformApplicationMisc::ClipboardCopy(*Url); })
 						]
 					]
 					+ SHorizontalBox::Slot().AutoWidth()
