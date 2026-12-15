@@ -11,7 +11,7 @@ Benchmarks page (T10)::
     job = c.launch(spec, runner="aa25labiap07", code={"pipeline": snap.code})
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 from .client import ApiError, Client, NotSignedIn, Session  # noqa: E402
 from .snapshot import Snapshot, SnapshotError, take  # noqa: E402

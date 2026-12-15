@@ -105,7 +105,7 @@ def runs(results: Path, small: list[Path]) -> dict[str, dict[str, Any]]:
         if rel.name != "results.json" or rel.parent == Path("."):
             continue
         try:
-            doc = json.loads((results / rel).read_text())
+            doc = json.loads((results / rel).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         key = run_key(rel.parent.as_posix())
@@ -114,7 +114,7 @@ def runs(results: Path, small: list[Path]) -> dict[str, dict[str, Any]]:
         man = results / rel.parent / "manifest.json"
         info: dict[str, Any] = {"folder": rel.parent.as_posix(), "results": doc}
         try:
-            m = json.loads(man.read_text())
+            m = json.loads(man.read_text(encoding="utf-8"))
             info["outcome"] = m.get("outcome")
             info["error"] = m.get("error")
             info["code"] = m.get("code")
