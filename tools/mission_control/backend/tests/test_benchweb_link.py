@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import stat
 import tarfile
 import time
@@ -125,10 +126,12 @@ def test_sign_in_by_device_flow_keeps_the_token_in_an_owner_only_file(web, tmp_p
     assert bw.status()["signing_in"] and bw.status()["user_code"] == "ABCD-1234"
     assert bw.sign_in_poll() == {"state": "pending"}
     web.pending = False
+    bw._pending["next_poll"] = 0.0  # the interval has passed
     out = bw.sign_in_poll()
     assert out["state"] == "signed_in" and out["login"] == "Alberto-cd" and out["signed_in"]
     f = tmp_path / ".bench" / "benchweb-session.json"
-    assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no owner-only file modes
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600
     doc = json.loads(f.read_text())
     assert doc["access_token"] == "AT" and doc["url"] == URL
     # the page only ever sees who, never the token
@@ -136,6 +139,18 @@ def test_sign_in_by_device_flow_keeps_the_token_in_an_owner_only_file(web, tmp_p
     # the address is remembered for the next sign-in
     assert bw.saved_url() == URL
     assert not bw.status()["signing_in"]
+
+
+def test_the_page_polling_faster_than_the_interval_does_not_reach_github(web):
+    """GitHub answers slow_down to a client asking too often, even once the code is approved."""
+    bw.sign_in_start(URL)
+    for _ in range(5):  # the page asks every few seconds
+        assert bw.sign_in_poll() == {"state": "pending"}
+    assert [c for c in web.calls if c[1] == "/auth/device/token"].__len__() == 1
+    web.pending = False
+    assert bw.sign_in_poll() == {"state": "pending"}  # still inside the interval
+    bw._pending["next_poll"] = 0.0
+    assert bw.sign_in_poll()["state"] == "signed_in"
 
 
 def test_plain_http_to_another_machine_is_refused(web):

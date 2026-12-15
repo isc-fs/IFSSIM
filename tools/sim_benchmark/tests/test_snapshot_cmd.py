@@ -58,3 +58,14 @@ def test_a_failure_is_written_for_the_page_to_show(repo, tmp_path):
     doc = snap.run(tmp_path / "results", work, "not a login!", "id2")
     assert doc["state"] == "failed" and "GitHub login" in doc["error"]
     assert json.loads((tmp_path / "results" / ".bench" / "snapshot.json").read_text())["state"] == "failed"
+
+
+def test_the_standard_library_entry_takes_the_same_snapshot(repo, tmp_path, monkeypatch):
+    """``python -m launch.snapshot``, what the page runs on Windows (no PyYAML there)."""
+    work, remote = repo
+    seen = {}
+    monkeypatch.setattr(snap, "main", lambda results, root, login, sid, as_json: seen.update(
+        results=results, root=root, login=login, id=sid, json=as_json) or 0)
+    assert snap.cli(["--user", "Alberto-cd", "--id", "abc", "--json", "--results", str(tmp_path / "r")]) == 0
+    assert seen == {"results": (tmp_path / "r").resolve(), "root": TOOLS.parent, "login": "Alberto-cd",
+                    "id": "abc", "json": True}
