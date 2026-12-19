@@ -55,10 +55,24 @@ echo "  UE5 root:   $UE5_ROOT"
 echo "  Host OS:    $HOST_OS"
 [ -n "${LINUX_MULTIARCH_ROOT:-}" ] && echo "  Toolchain:  $LINUX_MULTIARCH_ROOT"
 
+# RunUAT.sh first runs a dependency scan (dotnet msbuild -t:Scan) to see whether
+# AutomationTool needs rebuilding. On some PCs (the bench PC, 2026-11) that scan
+# finishes and then never exits, so the build hangs before it starts. When UE's
+# AutomationTool is already built, skip the scan with -NoCompileUAT. A UE that
+# was never built has no AutomationTool.dll and still gets the scan.
+# UAT_COMPILE=always forces the scan.
+UAT_ARGS=()
+if [ "${UAT_COMPILE:-auto}" != "always" ] \
+   && [ -f "$UE5_ROOT/Engine/Binaries/DotNET/AutomationTool/AutomationTool.dll" ]; then
+    UAT_ARGS+=(-NoCompileUAT)
+    echo "  AutomationTool already built: skipping RunUAT's dependency scan (UAT_COMPILE=always to run it)"
+fi
+
 # 1. BuildCookRun
 echo "[1/3] Building..."
 "$UE5_ROOT/Engine/Build/BatchFiles/RunUAT.sh" \
   BuildCookRun \
+  ${UAT_ARGS[@]+"${UAT_ARGS[@]}"} \
   -project="$SCRIPT_DIR/IFSSIM.uproject" \
   -platform=Linux \
   -configuration=Shipping \
