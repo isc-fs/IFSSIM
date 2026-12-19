@@ -30,6 +30,7 @@ public class FSDSPlugin : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Slate",
 			"SlateCore",
+			"ApplicationCore",   // the Benchmarks page copies the Foxglove address (FPlatformApplicationMisc)
 			// FMU (.fmu) packages are ZIP containers. We read them ourselves
 			// on top of zlib rather than using the engine's FZipArchiveReader,
 			// whose libzip backend is linked only under bBuildEditor — that

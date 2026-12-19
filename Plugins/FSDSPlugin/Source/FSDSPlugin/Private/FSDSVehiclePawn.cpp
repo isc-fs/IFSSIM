@@ -6,6 +6,8 @@
 #include "UI/FSDSHud.h"
 #include "GameFramework/PlayerController.h"
 #include "FSDSRandom.h"
+#include "Environment/FSDSWorldActor.h"
+#include "EngineUtils.h"
 #include "FSDSPacejkaTireModel.h"
 #include "Plant/FSDSChaosPlant.h"
 #include "Plant/FSDSFmuPlant.h"
@@ -13,6 +15,9 @@
 #include "Materials/MaterialInterface.h"
 #include "Components/InputComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "ChaosVehicleWheel.h"
 #include "Components/BoxComponent.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsSettings.h"   // determinism posture log (Stage 0)
@@ -43,30 +48,69 @@ AFSDSVehiclePawn::AFSDSVehiclePawn(const FObjectInitializer& ObjectInitializer)
 	VehicleMovement->SetWheelTraceResponseToChannel(FSDSCollision::PropChannel, ECR_Ignore);
 	VehicleMovement->SetWheelTraceResponseToChannel(FSDSCollision::PropLidarOnlyChannel, ECR_Ignore);
 
-	// Try to load the Formula Student skeletal mesh
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> CarMesh(
+	// The car's art: settings.json Vehicles.<car>.Mesh (FFSDSVehicleMesh), or
+	// the inherited Technion car when none is set or it fails to load. The
+	// Technion car stays a hard reference so it is always there to fall back on.
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> TechnionMesh(
 		TEXT("/Game/Vehicle/TechnionCar/FormulaMesh.FormulaMesh"));
+	static ConstructorHelpers::FObjectFinder<UPhysicsAsset> TechnionPhys(
+		TEXT("/Game/Vehicle/TechnionCar/FormulaMesh_PhysicsAsset.FormulaMesh_PhysicsAsset"));
 
-	if (CarMesh.Succeeded())
+	FFSDSSettings::Get().AutoLoad();
+	const FFSDSVehicleSettings* ArtVehicle = FFSDSSettings::Get().GetDefaultVehicle();
+	USkeletalMesh* BodyMesh = nullptr;
+	UPhysicsAsset* BodyPhys = nullptr;
+	if (ArtVehicle && !ArtVehicle->Mesh.Body.IsEmpty())
 	{
-		GetMesh()->SetSkeletalMesh(CarMesh.Object);
+		const FFSDSVehicleMesh& Art = ArtVehicle->Mesh;
+		BodyMesh = LoadObject<USkeletalMesh>(nullptr, *Art.Body);
+		BodyPhys = Art.PhysicsAsset.IsEmpty() ? nullptr : LoadObject<UPhysicsAsset>(nullptr, *Art.PhysicsAsset);
+		if (BodyMesh)
+		{
+			bCustomVehicleMesh = true;
+			ArtWheelMeshes.Reset();
+			ArtCornerMeshes.Reset();
+			for (int32 i = 0; i < FSDS_NUM_WHEELS; i++)
+			{
+				ArtWheelMeshes.Add(Art.Wheels.IsValidIndex(i) ? LoadObject<UStaticMesh>(nullptr, *Art.Wheels[i]) : nullptr);
+				ArtCornerMeshes.Add(Art.Corners.IsValidIndex(i) ? LoadObject<UStaticMesh>(nullptr, *Art.Corners[i]) : nullptr);
+			}
+			UE_LOG(LogTemp, Log, TEXT("FSDS: car mesh %s (physics asset %s)"),
+				*Art.Body, BodyPhys ? *Art.PhysicsAsset : TEXT("the mesh's own"));
+		}
+		else
+		{
+			UE_LOG(LogTemp, Error, TEXT("FSDS: car mesh %s not found — drawing the Technion car"), *Art.Body);
+		}
+	}
+	if (!BodyMesh && TechnionMesh.Succeeded())
+	{
+		BodyMesh = TechnionMesh.Object;
+		BodyPhys = TechnionPhys.Succeeded() ? TechnionPhys.Object : nullptr;
+	}
+	if (!BodyPhys && BodyMesh)
+	{
+		BodyPhys = BodyMesh->GetPhysicsAsset();
+	}
+
+	if (BodyMesh)
+	{
+		USkeletalMesh* CarMeshObject = BodyMesh;
+		GetMesh()->SetSkeletalMesh(CarMeshObject);
 		GetMesh()->SetSimulatePhysics(true);
 
-		// Load physics asset
-		static ConstructorHelpers::FObjectFinder<UPhysicsAsset> PhysAsset(
-			TEXT("/Game/Vehicle/TechnionCar/FormulaMesh_PhysicsAsset.FormulaMesh_PhysicsAsset"));
-		if (PhysAsset.Succeeded())
+		if (BodyPhys)
 		{
-			GetMesh()->SetPhysicsAsset(PhysAsset.Object);
-			UE_LOG(LogTemp, Log, TEXT("FSDS: PhysicsAsset loaded"));
+			GetMesh()->SetPhysicsAsset(BodyPhys);
+			UE_LOG(LogTemp, Log, TEXT("FSDS: PhysicsAsset %s loaded"), *BodyPhys->GetName());
 		}
 
 		// Note: FormulaAnim was a UE4 PhysX animation BP — removed (incompatible with Chaos)
 		// Wheel animation will come from Chaos vehicle component automatically
 
 		// Check if skeleton has wheel bones AND a valid skeleton
-		if (CarMesh.Object->GetSkeleton() != nullptr &&
-			CarMesh.Object->GetRefSkeleton().FindBoneIndex(FName("WheelFL")) != INDEX_NONE)
+		if (CarMeshObject->GetSkeleton() != nullptr &&
+			CarMeshObject->GetRefSkeleton().FindBoneIndex(FName("WheelFL")) != INDEX_NONE)
 		{
 			// Material assignment is deferred to BeginPlay where we create
 			// a dynamic material instance with a visible color
@@ -78,7 +122,7 @@ AFSDSVehiclePawn::AFSDSVehiclePawn(const FObjectInitializer& ObjectInitializer)
 		{
 			bChaosVehicleActive = false;
 			UE_LOG(LogTemp, Warning, TEXT("FSDS: FormulaMesh loaded but NO wheel bones found. Bones in skeleton:"));
-			const FReferenceSkeleton& RefSkel = CarMesh.Object->GetRefSkeleton();
+			const FReferenceSkeleton& RefSkel = CarMeshObject->GetRefSkeleton();
 			for (int32 i = 0; i < FMath::Min(RefSkel.GetRawBoneNum(), 20); i++)
 			{
 				UE_LOG(LogTemp, Warning, TEXT("  Bone[%d]: %s"), i, *RefSkel.GetBoneName(i).ToString());
@@ -261,6 +305,19 @@ void AFSDSVehiclePawn::ApplyWheelSettingsToSolver(bool bLogInherited)
 	VehicleMovement->ApplyAllWheelConfigsToPhysics(/*bFullReinit=*/false);
 	VehicleMovement->VerifyAllWheelConfigsApplied();
 
+	// The strut as the solver has it: spring rate and damping coefficient
+	// come from the wheel CDOs (SpringRate, SuspensionDampingRatio), so this
+	// is where to see what settings.json's SuspensionDamping became.
+	for (int32 i = 0; i < VehicleMovement->Wheels.Num(); ++i)
+	{
+		float K = 0.f, C = 0.f;
+		FVector Local;
+		if (VehicleMovement->GetSolverSuspension(i, K, C, Local))
+		{
+			UE_LOG(LogTemp, Log, TEXT("FSDS: wheel %d strut in the solver: spring %.0f N/m, damping %.0f N*s/m"), i, K, C);
+		}
+	}
+
 	// Verification above only covers fields this project actually sets.
 	// The complement — what it never set, and therefore inherited from
 	// Chaos — is invisible by construction: you cannot grep for a value
@@ -316,16 +373,59 @@ void AFSDSVehiclePawn::ApplyTireModelToWheelCDOs()
 		UFSDSWheelRear::StaticClass()->GetDefaultObject<UFSDSWheelRear>()
 	};
 
+	// The damping ratio takes the same route: Chaos turns it into the strut's
+	// damping coefficient (ComputeDamping from the spring rate and sprung
+	// mass) only when it builds the vehicle, and the live setters cannot
+	// reach suspension safely (see ApplyWheelConfigToPhysics). Before this,
+	// settings.json's SuspensionDamping was parsed and read by nothing.
+	const float DampingRatio = FMath::Clamp(P.SuspensionDamping, 0.05f, 5.f);
 	for (UChaosVehicleWheel* CDO : CDOs)
 	{
 		if (!CDO) continue;
 		FSDSPacejka::BakeToWheel(CDO, P.Pacejka, P.TireMu);
+		CDO->SuspensionDampingRatio = DampingRatio;
 	}
+	UE_LOG(LogTemp, Log, TEXT("FSDS: suspension damping ratio %.2f into wheel CDOs (settings.json SuspensionDamping)"),
+		DampingRatio);
 
 	UE_LOG(LogTemp, Log,
 		TEXT("FSDS: Pacejka baked into wheel CDOs before CreateVehicle — ")
 		TEXT("lat B=%.2f C=%.2f E=%.2f, peak mu=%.2f. settings.json tire model is now live."),
 		P.Pacejka.LatB, P.Pacejka.LatC, P.Pacejka.LatE, P.TireMu);
+
+	// Springs, damping and wheel spin inertia per axle, by the same route and
+	// for the same reason as the tyre curve: CreateVehicle() reads the CDO,
+	// and a live InitializeSuspension re-seeds solver state.
+	//
+	// UNIT TRAP: settings carry the WHEEL rate in N/m; the Chaos property is
+	// that / 100 (FillSuspensionSetup applies MToCm, and the solver force is
+	// cm x rate in 0.01 N units — see FSDSWheelFront.cpp).
+	//
+	// Droop travel follows the rate: a softer spring sags further at rest, so
+	// SuspensionMaxDrop = (static wheel offset) + (static corner load / rate)
+	// keeps the static wheel position, i.e. the ride height, where it has
+	// always been (offsets 2.53 cm front / 2.05 cm rear: the old 3.5 cm travel
+	// minus the old static compression; see FSDSWheelFront/Rear.cpp). Bump
+	// travel from rest stays SuspensionMaxRaise.
+	struct FAxle { UChaosVehicleWheel* CDO; float RateNpm; float Zeta; float MassKg; float LoadShare; float StaticOffsetCm; const TCHAR* Name; };
+	const FAxle Axles[] = {
+		{ CDOs[0], P.SpringRateFront, P.DampingRatioFront, P.WheelMassFront, P.WeightDistFront,        2.53f, TEXT("front") },
+		{ CDOs[1], P.SpringRateRear,  P.DampingRatioRear,  P.WheelMassRear,  1.f - P.WeightDistFront,  2.05f, TEXT("rear") },
+	};
+	for (const FAxle& A : Axles)
+	{
+		if (!A.CDO || A.RateNpm <= 0.f) continue;
+		const float CornerLoadN = P.Mass * 9.81f * A.LoadShare * 0.5f;
+		A.CDO->SpringRate = A.RateNpm / 100.f;
+		A.CDO->SuspensionMaxDrop = A.StaticOffsetCm + 100.f * CornerLoadN / A.RateNpm;
+		// A per-axle ratio wins over SuspensionDamping (set above) only when
+		// settings.json gives one; 0 means it did not.
+		if (A.Zeta > 0.f) A.CDO->SuspensionDampingRatio = FMath::Clamp(A.Zeta, 0.05f, 5.f);
+		A.CDO->WheelMass = A.MassKg;
+		UE_LOG(LogTemp, Log,
+			TEXT("FSDS: %s wheel CDO — wheel rate %.0f N/m (SpringRate %.1f), static sag %.2f cm, MaxDrop %.2f cm, damping ratio %.3f, wheel mass %.2f kg"),
+			A.Name, A.RateNpm, A.CDO->SpringRate, 100.f * CornerLoadN / A.RateNpm, A.CDO->SuspensionMaxDrop, A.CDO->SuspensionDampingRatio, A.MassKg);
+	}
 }
 
 void AFSDSVehiclePawn::SetupVehicleMovement()
@@ -622,16 +722,17 @@ void AFSDSVehiclePawn::SetupVehicleMovement()
 	VehicleMovement->CenterOfMassOverride = FVector::ZeroVector;
 	VehicleMovement->bEnableCenterOfMassOverride = true;
 
-	// KNOWN GAP, not fixed here: the override also pins the CoG HEIGHT to the
-	// origin's height, while settings.json declares CoGHeight = 0.3 m
-	// and ComputeTireLoadsParametric uses that number for load transfer.
-	// Setting Z changes ride height and load transfer together, so it needs a
-	// validation lap and belongs with the plant work.
+	// The HEIGHT is not the origin's: PlaceCoGHeight sets the override's Z
+	// once the car has settled, so the centre of mass sits CoGHeight above
+	// the ground. Left at 0 it was wherever the mesh's body frame put it:
+	// 0.99 m up on the Technion car, on the ground on the IFS-08 (origin on
+	// the ground), and the load transfer went with it. Only Z moves, so the
+	// static wheel loads do not (ComputeSprungMasses uses the wheels' X/Y).
 	UE_LOG(LogTemp, Log,
-		TEXT("FSDS: mass %.1f kg from settings.json; centre of mass at the body ")
-		TEXT("origin, wheels placed around it from Wheelbase and WeightDistFront. ")
-		TEXT("CoG HEIGHT is NOT the declared %.3f m."),
-		ConfiguredMass, MassVehicle ? MassVehicle->Physics.CoGHeight : 0.344f);
+		TEXT("FSDS: mass %.1f kg from settings.json; centre of mass over the body ")
+		TEXT("origin, wheels placed around it from Wheelbase and WeightDistFront; ")
+		TEXT("its height (%.3f m) is set once the car has settled."),
+		ConfiguredMass, MassVehicle ? MassVehicle->Physics.CoGHeight : 0.3f);
 
 	// Disable Chaos's vehicle-specific aggressive sleep. Chaos's
 	// ProcessSleeping() (ChaosVehicleMovementComponent.cpp:1252) puts
@@ -680,8 +781,31 @@ void AFSDSVehiclePawn::SetupSensorsFromSettings()
 				LidarSensor->HorizontalFOVEnd = SensorPair.Value.HorizontalFOVEnd;
 				LidarSensor->MaxRange = SensorPair.Value.MaxRange * 100.f;     // meters → cm
 				LidarSensor->SensorOffset = SensorPair.Value.Position * 100.f; // meters to cm
-				LidarSensor->RangeNoiseStd = SensorPair.Value.RangeNoiseStd;
+				LidarSensor->MountRotation = SensorPair.Value.Rotation;
+				// settings.json gives metres; the sensor works in cm. The ×100 was
+				// missing, so the 0.03 m σ ran as 0.03 cm (0.3 mm).
+				LidarSensor->RangeNoiseStd = SensorPair.Value.RangeNoiseStd * 100.f;
+				LidarSensor->RangeNoiseRangeCoeffCm = SensorPair.Value.RangeNoiseRangeCoeff * 100.f;
+				LidarSensor->RangeNoiseRefReflectance = SensorPair.Value.RangeNoiseRefReflectance;
+				LidarSensor->RangeNoiseReflectanceExp = SensorPair.Value.RangeNoiseReflectanceExp;
+				LidarSensor->EdgeSwapRate = SensorPair.Value.EdgeSwapRate;
+				LidarSensor->EdgeDropRate = SensorPair.Value.EdgeDropRate;
+				LidarSensor->IntensityNoise = SensorPair.Value.IntensityNoise;
+				LidarSensor->IntensityScale = SensorPair.Value.IntensityScale;
+				LidarSensor->IntensityRangeExp = SensorPair.Value.IntensityRangeExp;
+				LidarSensor->IntensityIncidenceExp = SensorPair.Value.IntensityIncidenceExp;
+				LidarSensor->IntensityMax = SensorPair.Value.IntensityMax;
+				LidarSensor->LuminanceReflectanceGain = SensorPair.Value.LuminanceReflectanceGain;
+				LidarSensor->WorldLuminanceReflectanceGain = SensorPair.Value.WorldLuminanceReflectanceGain;
+				LidarSensor->SweepDurationMs = SensorPair.Value.SweepDurationMs;
+				LidarSensor->bSweepAlternate = SensorPair.Value.bSweepAlternate;
+				LidarSensor->bIntensityRound = SensorPair.Value.bIntensityRound;
 				LidarSensor->DropoutRate = SensorPair.Value.DropoutRate;
+				LidarSensor->DropoutWeakRate = SensorPair.Value.DropoutWeakRate;
+				LidarSensor->DropoutWeakExp = SensorPair.Value.DropoutWeakExp;
+				LidarSensor->DropoutWeakMax = SensorPair.Value.DropoutWeakMax;
+				LidarSensor->DropoutBurstScans = SensorPair.Value.DropoutBurstScans;
+				LidarSensor->DropoutBurstIidShare = SensorPair.Value.DropoutBurstIidShare;
 
 				// Per-channel max-range (#223 tune): convert metres → cm
 				// to match the global MaxRange units the sensor stores.
@@ -692,6 +816,9 @@ void AFSDSVehiclePawn::SetupSensorsFromSettings()
 				{
 					LidarSensor->PerChannelMaxRangeCm.Add(Rm * 100.f);
 				}
+				LidarSensor->ChannelElevationsDeg = SensorPair.Value.ChannelElevationsDeg;
+				LidarSensor->bPointsInSensorFrame = SensorPair.Value.PointFrame.Equals(TEXT("sensor"), ESearchCase::IgnoreCase);
+				LidarSensor->ChannelRingIds = SensorPair.Value.ChannelRingIds;
 
 				// #223: select CPU (legacy ParallelFor + Chaos line traces)
 				// vs GPU (depth render + compute decode). Unknown values
@@ -749,6 +876,30 @@ void AFSDSVehiclePawn::SetupSensorsFromSettings()
 				ImuSensor->GyroNoiseStd = SensorPair.Value.GyroNoiseStd;
 				ImuSensor->AccelBiasStd = SensorPair.Value.AccelBiasStd;
 				ImuSensor->GyroBiasStd = SensorPair.Value.GyroBiasStd;
+				ImuSensor->AccelBiasTau = SensorPair.Value.AccelBiasTau;
+				ImuSensor->GyroBiasTau = SensorPair.Value.GyroBiasTau;
+				// Sample stream and digitisation. The sensor works in cm/s² for
+				// accel (see FSDSImuSensor.cpp), so the m/s² values scale by 100
+				// here; the noise σ are scaled inside the sensor instead.
+				ImuSensor->SampleRateHz = SensorPair.Value.ImuSampleRateHz;
+				ImuSensor->AccelOdrHz = SensorPair.Value.AccelOdrHz;
+				ImuSensor->AccelNoiseStdXYZ = SensorPair.Value.AccelNoiseStdXYZ;
+				ImuSensor->GyroNoiseStdXYZ = SensorPair.Value.GyroNoiseStdXYZ;
+				ImuSensor->AccelTurnOnBiasStd = SensorPair.Value.AccelTurnOnBiasStd * 100.f;
+				ImuSensor->GyroTurnOnBiasStd = SensorPair.Value.GyroTurnOnBiasStd;
+				ImuSensor->AccelLsb = SensorPair.Value.AccelLsb * 100.f;
+				ImuSensor->GyroLsb = SensorPair.Value.GyroLsb;
+				ImuSensor->AccelRange = SensorPair.Value.AccelRange * 100.f;
+				ImuSensor->GyroRange = SensorPair.Value.GyroRange;
+				ImuSensor->VibrationAccelRms = SensorPair.Value.VibrationAccelRms * 100.f;
+				ImuSensor->VibrationAccelHz = SensorPair.Value.VibrationAccelHz;
+				ImuSensor->VibrationAccelQ = SensorPair.Value.VibrationAccelQ;
+				ImuSensor->VibrationGyroRms = SensorPair.Value.VibrationGyroRms;
+				ImuSensor->VibrationGyroHz = SensorPair.Value.VibrationGyroHz;
+				ImuSensor->VibrationGyroQ = SensorPair.Value.VibrationGyroQ;
+				ImuSensor->VibrationRefSpeed = SensorPair.Value.VibrationRefSpeed;
+				ImuSensor->VibrationSpeedExp = SensorPair.Value.VibrationSpeedExp;
+				ImuSensor->VibrationOnSpeed = SensorPair.Value.VibrationOnSpeed;
 				break;
 			}
 		}
@@ -868,6 +1019,15 @@ void AFSDSVehiclePawn::SetupSensorsFromSettings()
 		RollStiffnessRear = P.RollStiffnessRear;
 		HeaveStiffness = P.HeaveStiffness;
 		PitchStiffness = P.PitchStiffness;
+
+		Road.Configure(P.RoadRoughnessGd0, P.RoadRoughnessCutoffWavelength, P.RoadRoughnessFootprint, P.RoadRoughnessCrossWavelength);
+		bRoadOnTrackWorld = P.bRoadRoughnessOnTrackWorld;
+		RoadTyreStiffness = P.RoadRoughnessTyreStiffness;
+		bRoadSeeded = false;
+		UE_LOG(LogTemp, Log, TEXT("FSDS: road roughness Gd0 %.3g m^3 (profile sigma %.2f mm, cutoff %.0f m, left-right below %.1f m, footprint %.2f m, tyre %.0f N/m)%s"),
+			P.RoadRoughnessGd0, Road.GetSigma() * 1000.0, P.RoadRoughnessCutoffWavelength, P.RoadRoughnessCrossWavelength,
+			P.RoadRoughnessFootprint, P.RoadRoughnessTyreStiffness,
+			Road.IsActive() ? (bRoadOnTrackWorld ? TEXT(", also on track worlds") : TEXT(", level floor only")) : TEXT(" - off"));
 
 		// Size the rear-wheel brake torque to the max motor regen
 		// referred to the wheel. Brake input (0-1) then represents a
@@ -1083,6 +1243,14 @@ void AFSDSVehiclePawn::BeginPlay()
 	FFSDSSettings::Get().AutoLoad();
 	SetupSensorsFromSettings();
 
+	// A car mesh from settings.json draws its wheels as separate meshes posed
+	// from the wheel state (PoseWheelsFromChaos / PoseWheelsFromPlant): its
+	// skeleton has the wheel bones Chaos needs, and no wheel geometry on them.
+	if (bCustomVehicleMesh && bChaosVehicleActive)
+	{
+		CreatePlantWheels();
+	}
+
 
 	// Instantiate the EMRAX 228 motor model. We own the powertrain
 	// from here on. Tick below feeds per-wheel
@@ -1111,7 +1279,9 @@ void AFSDSVehiclePawn::BeginPlay()
 	// Materials are loaded from /Game/Vehicle/TechnionCar/Materials/ (cooked in pak).
 	// Some materials reference legacy SuvCar automotive textures that were removed;
 	// those will return null and fall back to mat_british_green.
-	if (GetMesh() && GetMesh()->GetSkeletalMeshAsset())
+	// The Technion car only: its embedded material references are broken. A car
+	// mesh from settings.json (bCustomVehicleMesh) carries its own materials.
+	if (!bCustomVehicleMesh && GetMesh() && GetMesh()->GetSkeletalMeshAsset())
 	{
 		const FString MatPath = TEXT("/Game/Vehicle/TechnionCar/Materials/");
 
@@ -1405,6 +1575,14 @@ void AFSDSVehiclePawn::Tick(float DeltaTime)
 			PoseWheelsFromPlant(DeltaTime);
 		}
 	}
+	if (!bFmuDrivesPawn && bChaosVehicleActive)
+	{
+		PoseWheelsFromChaos();
+		if (!bCoGHeightPlaced)
+		{
+			PlaceCoGHeight();
+		}
+	}
 
 	// Acceleration tracking
 	FVector CurrentVelocity = GetVehicleVelocityUe();
@@ -1419,6 +1597,7 @@ void AFSDSVehiclePawn::Tick(float DeltaTime)
 	{
 		ApplyAeroForces();
 		ApplyRollingResistance();
+		ApplyRoadRoughness(DeltaTime);
 	}
 
 	// Apply controls
@@ -1445,24 +1624,8 @@ void AFSDSVehiclePawn::Tick(float DeltaTime)
 		VehicleMovement->SetBrakeInput(0.f);
 		VehicleMovement->SetHandbrakeInput(CurrentControls.bHandbrake);
 
-		// Lateral grip has to scale with the load on each tyre (#697).
-		// Chaos reads the lateral slip graph as a FORCE: it multiplies the
-		// curve by 10000 when it builds the wheel (ChaosVehicleWheel.h,
-		// FillWheelSetup) and the tyre force is curve(slip) x
-		// LateralSlipGraphMultiplier (WheelSystem.cpp). The Pacejka bake
-		// writes a friction coefficient (peak TireMu), so with the default
-		// multiplier of 1 every tyre topped out at TireMu x 100 N, whatever
-		// its load: about 140 N against ~520 N on a front tyre, which is why
-		// the car could not turn tighter than ~11 m. Multiplying by the
-		// wheel's current load (Chaos units, N x 100) / 10000 makes the
-		// lateral force mu(slip) x Fz, as the Pacejka model means it. The
-		// friction circle Chaos clips to (Fz x surface mu x FrictionMultiplier,
-		// set up in FSDSPacejka::BakeToWheel) already caps it at TireMu x Fz.
-		for (int32 i = 0; i < VehicleMovement->Wheels.Num(); ++i)
-		{
-			const float LoadChaos = VehicleMovement->GetWheelState(i).SpringForce;
-			VehicleMovement->SetWheelSlipGraphMultiplier(i, FMath::Max(LoadChaos, 0.f) / 10000.f);
-		}
+		// Each tyre's grip from its load this tick (#697, and see ApplyTyreLoads).
+		ApplyTyreLoads(DeltaTime);
 
 		// Electric: always in gear 1 (single speed)
 		VehicleMovement->SetTargetGear(1, true);
@@ -1646,6 +1809,89 @@ void AFSDSVehiclePawn::ApplyAeroForces()
 	VehicleMesh->AddForceAtLocation(DownDir * Fdown * (1.f - AeroBalanceFront), RearAxleWorld, NAME_None);
 }
 
+float AFSDSVehiclePawn::AeroDownforceAxle(bool bFront) const
+{
+	const float SpeedMs = GetVehicleVelocityUe().Size() / 100.f;
+	if (SpeedMs < 1.0f) return 0.f;   // as ApplyAeroForces
+	const float Fdown = 0.5f * 1.225f * SpeedMs * SpeedMs * ClA;
+	return Fdown * (bFront ? AeroBalanceFront : 1.f - AeroBalanceFront);
+}
+
+// ────────────────────────────────────────────────────────────────────
+// Tyre loads. Chaos's tyre solver (WheelSystem.cpp) builds its grip circle
+// as ForceIntoSurface x surface mu x FrictionMultiplier and its lateral
+// force as slip curve x LateralSlipGraphMultiplier. ForceIntoSurface used to
+// be the suspension SPRING force (WheelLoadRatio 1), which is not the
+// wheel's load: the car is held up by the suspension constraint, and the
+// spring forces summed to 40 % of the weight at 220 kg and 69 % at 275 kg.
+// The wheel classes now hand the solver the RESTING load (WheelLoadRatio 0,
+// sprung mass x g, see FSDSWheelRear.cpp) and this scales grip from it to
+// the load the wheel carries this tick:
+//
+//   load  = ComputeTireLoadsParametric(ax, ay, roll from ay) + axle downforce / 2
+//   FrictionMultiplier     = baked multiplier x load / resting load
+//   SlipGraphMultiplier    = load / 100  (curve is mu x 10000; force in N x 100)
+//
+// so the circle is TireMu x load and the lateral force mu(slip) x load, as
+// the Pacejka bake means them. Quasi-static: roll is taken steady-state from
+// ay, not the body's measured roll, so the road-roughness bumps and the
+// constraint's own motion do not feed grip. A wheel off the ground still
+// gets nothing: Chaos zeroes its load when the trace finds no contact.
+// ────────────────────────────────────────────────────────────────────
+void AFSDSVehiclePawn::ApplyTyreLoads(float DeltaTime)
+{
+	if (!VehicleMovement || VehicleMovement->Wheels.Num() < 4 || DeltaTime <= 0.f) return;
+
+	// Body-frame acceleration, m/s^2: x forward, y LEFT (ISO 8855, as
+	// ComputeTireLoadsParametric). A teleport or reset shows up as one huge
+	// sample; skip those rather than feed them through the filter.
+	const FTransform T = GetActorTransform();
+	const FVector A = CurrentAcceleration / 100.f;
+	const float Ax = FVector::DotProduct(A, T.GetUnitAxis(EAxis::X));
+	const float Ay = -FVector::DotProduct(A, T.GetUnitAxis(EAxis::Y));
+	if (FMath::Abs(Ax) < 60.f && FMath::Abs(Ay) < 60.f)
+	{
+		// ~0.05 s: the body's load transfer follows the sprung mass (~3 Hz),
+		// and a per-tick finite difference of the velocity is noisy.
+		const float Alpha = FMath::Clamp(DeltaTime / (0.05f + DeltaTime), 0.f, 1.f);
+		TyreLoadAccel.X += Alpha * (FMath::Clamp(Ax, -30.f, 30.f) - TyreLoadAccel.X);
+		TyreLoadAccel.Y += Alpha * (FMath::Clamp(Ay, -30.f, 30.f) - TyreLoadAccel.Y);
+	}
+
+	// Steady-state roll from ay: the sprung mass's moment about the mean
+	// roll axis over the total roll stiffness.
+	const float Krho = RollStiffnessFront + RollStiffnessRear;
+	const float RollArm = CoGHeight - (WeightDistFront * RollCenterFront + (1.f - WeightDistFront) * RollCenterRear);
+	const float Phi = (Krho > 1.f) ? Mass * TyreLoadAccel.Y * RollArm / Krho : 0.f;
+
+	FTireLoads L = ComputeTireLoadsParametric(TyreLoadAccel.X, TyreLoadAccel.Y, Phi, 0.f, 0.f);
+	const float DownF = 0.5f * AeroDownforceAxle(true);
+	const float DownR = 0.5f * AeroDownforceAxle(false);
+	L.FL += DownF; L.FR += DownF; L.RL += DownR; L.RR += DownR;
+	const float Load[4] = { L.FL, L.FR, L.RL, L.RR };   // WheelSetups order: FL, FR, RL, RR
+
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const UChaosVehicleWheel* W = VehicleMovement->Wheels[i];
+		float Resting = 0.f;
+		if (!W || !VehicleMovement->GetSolverRestingLoad(i, Resting)) continue;
+		const float Ratio = FMath::Clamp(Load[i] / Resting, 0.f, 4.f);
+		VehicleMovement->SetWheelFrictionMultiplier(i, W->FrictionForceMultiplier * Ratio);
+		VehicleMovement->SetWheelSlipGraphMultiplier(i, FMath::Max(Load[i], 0.f) / 100.f);
+	}
+
+	// Off the ground means no load, as the solver sees it.
+	float* Reported[4] = { &L.FL, &L.FR, &L.RL, &L.RR };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		if (!VehicleMovement->GetWheelState(i).bInContact)
+		{
+			*Reported[i] = 0.f;
+		}
+	}
+	TyreLoads = L;
+}
+
 void AFSDSVehiclePawn::ApplyRollingResistance()
 {
 	// Chaos has no rolling resistance at all (nothing in ChaosVehicles reads
@@ -1674,6 +1920,78 @@ void AFSDSVehiclePawn::ApplyRollingResistance()
 	const float Frr = RollingResistance * Fz * Ramp;   // N
 
 	VehicleMesh->AddForce(-Velocity.GetSafeNormal() * Frr * 100.f, NAME_None, false);   // N -> UE
+}
+
+void AFSDSVehiclePawn::ApplyRoadRoughness(float DeltaTime)
+{
+	if (!Road.IsActive() || DeltaTime <= 0.f || !VehicleMovement) return;
+	USkeletalMeshComponent* VehicleMesh = GetMesh();
+	if (!VehicleMesh || !VehicleMesh->IsSimulatingPhysics()) return;
+
+	// Off on a track's world (Montmeló) if RoadRoughnessOnTrackWorld is false;
+	// checked once a second.
+	RoadWorldCheckTimer -= DeltaTime;
+	if (RoadWorldCheckTimer <= 0.f)
+	{
+		RoadWorldCheckTimer = 1.f;
+		bool bWorldBuilt = false;
+		if (UWorld* W = GetWorld())
+		{
+			for (TActorIterator<AFSDSWorldActor> It(W); It; ++It)
+			{
+				if (It->IsBuilt()) { bWorldBuilt = true; break; }
+			}
+		}
+		bRoadSuppressedByWorld = bWorldBuilt && !bRoadOnTrackWorld;
+	}
+	if (bRoadSuppressedByWorld) return;
+
+	// A new profile per scenario generation, so a same-seed reset drives the
+	// same road again.
+	const uint32 Gen = FSDSRandom::GetGeneration();
+	if (!bRoadSeeded || RoadGeneration != Gen)
+	{
+		Road.Reset(FSDSRandom::MakeStream(TEXT("Road.profile")));
+		RoadGeneration = Gen;
+		bRoadSeeded = true;
+		bRoadPrevValid = false;
+		RoadDistance = 0.0;
+	}
+
+	FVector Velocity = GetVehicleVelocityUe();   // cm/s
+	Velocity.Z = 0.f;
+	RoadDistance += Velocity.Size() / 100.0 * DeltaTime;
+
+	const FTransform Body = VehicleMesh->GetComponentTransform();
+	const FVector Up = Body.GetUnitAxis(EAxis::Z);
+	const int32 NumWheels = FMath::Min(VehicleMovement->Wheels.Num(), 4);
+	for (int32 i = 0; i < NumWheels; ++i)
+	{
+		float K = 0.f, C = 0.f;
+		FVector Local;
+		if (!VehicleMovement->GetSolverSuspension(i, K, C, Local)) return;
+
+		// Front wheels are ahead of the body origin (the centre of mass); the
+		// rear ones drive over the same track a wheelbase later. UE +Y is right.
+		const int32 Track = (Local.Y < 0.f) ? 0 : 1;
+		const double S = (Local.X > 0.f) ? RoadDistance : RoadDistance - Wheelbase;
+		const double H = Road.Height(Track, S);                       // m
+		if (!bRoadPrevValid)
+		{
+			RoadCorner[i].Reset(H);
+			RoadPrevHeight[i] = H;
+		}
+		const double Ms = Mass * ((Local.X > 0.f) ? WeightDistFront : (1.f - WeightDistFront)) / 2.0;
+		const UChaosVehicleWheel* Wheel = VehicleMovement->Wheels[i];
+		const double Mu = Wheel ? FMath::Max(1.f, Wheel->WheelMass) : 10.0;
+		RoadCorner[i].Advance(RoadPrevHeight[i], H, DeltaTime, Ms, Mu, K, C, RoadTyreStiffness);
+		RoadPrevHeight[i] = H;
+
+		const double F = RoadCorner[i].Force(K, C);                     // N
+		VehicleMesh->AddForceAtLocation(Up * (F * 100.0), Body.TransformPosition(Local), NAME_None);   // N -> UE
+	}
+	bRoadPrevValid = true;
+	Road.TrimBefore(RoadDistance - Wheelbase);
 }
 
 void AFSDSVehiclePawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -1918,14 +2236,21 @@ AFSDSVehiclePawn::ComputeTireLoadsParametric(
 }
 
 // ────────────────────────────────────────────────────────────────────
-// Truth Fz — read from Chaos's per-wheel state. SpringForce is the
-// suspension spring force at the contact patch this tick; it equals
-// the normal contact force at low suspension velocity (which covers
-// effectively all driving-relevant cases). This is the value the wheel
-// solver uses to compute available longitudinal/lateral grip in the
-// same tick, so it's the canonical "what is Chaos seeing" signal.
+// Truth Fz — the load each tyre's grip is built on this tick
+// (ApplyTyreLoads). It USED to be Chaos's suspension spring force, on the
+// belief that it equals the normal force; it does not (see
+// FSDSWheelRear.cpp, WheelLoadRatio), and that is now GetSpringForces.
 // ────────────────────────────────────────────────────────────────────
 AFSDSVehiclePawn::FTireLoads AFSDSVehiclePawn::GetTireLoadsTruth() const
+{
+	if (bFmuDrivesPawn && PlantState.bPlantOk)
+	{
+		return GetSpringForces();   // the plant's own normal force, see there
+	}
+	return TyreLoads;
+}
+
+AFSDSVehiclePawn::FTireLoads AFSDSVehiclePawn::GetSpringForces() const
 {
 	FTireLoads Out;
 	if (!VehicleMovement) return Out;
@@ -2228,18 +2553,16 @@ void AFSDSVehiclePawn::CreatePlantWheels()
 {
 	USkeletalMeshComponent* M = GetMesh();
 	if (!M || !VehicleMovement) return;
+	// Built once: Chaos mode builds them in BeginPlay for a car mesh from
+	// settings.json, and the FMU swap may already have.
+	if (PlantWheels.Num() > 0) return;
 
-	// A cylinder, not the art asset's wheel. Extracting a bone's mesh at
-	// runtime is not something the engine offers, and the point here is that
-	// the wheel is WHERE and HOW FAST the plant says — a correct cylinder
-	// beats a pretty wheel in the wrong place. Swapping in the real mesh later
-	// is a one-line change.
+	// The car mesh's own wheels (FFSDSVehicleMesh::Wheels, pivot at the hub)
+	// when it has them; otherwise a cylinder of the configured wheel size.
+	// Extracting a bone's mesh at runtime is not something the engine offers,
+	// so the Technion car gets cylinders: a correct cylinder beats a pretty
+	// wheel in the wrong place.
 	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	if (!Cyl)
-	{
-		UE_LOG(LogTemp, Error, TEXT("FSDS: no cylinder mesh — wheels will not be drawn"));
-		return;
-	}
 
 	const FFSDSVehiclePhysics& P = FFSDSSettings::Get().GetDefaultVehicle()
 		? FFSDSSettings::Get().GetDefaultVehicle()->Physics : FFSDSVehiclePhysics();
@@ -2249,10 +2572,31 @@ void AFSDSVehiclePawn::CreatePlantWheels()
 
 	PlantWheels.Reset();
 	const int32 N = FMath::Min((int32)FSDS_NUM_WHEELS, VehicleMovement->WheelSetups.Num());
+	ArtCorners.Reset();
 	for (int32 i = 0; i < N; i++)
 	{
+		UStaticMesh* Art = ArtWheelMeshes.IsValidIndex(i) ? ArtWheelMeshes[i].Get() : nullptr;
+		UStaticMesh* CornerArt = ArtCornerMeshes.IsValidIndex(i) ? ArtCornerMeshes[i].Get() : nullptr;
+		UStaticMeshComponent* Corner = nullptr;
+		if (CornerArt)
+		{
+			Corner = NewObject<UStaticMeshComponent>(this);
+			Corner->SetStaticMesh(CornerArt);
+			Corner->SetupAttachment(GetRootComponent());
+			Corner->RegisterComponent();
+			Corner->SetMobility(EComponentMobility::Movable);
+			Corner->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+		ArtCorners.Add(Corner);
+		if (!Art && !Cyl)
+		{
+			UE_LOG(LogTemp, Error, TEXT("FSDS: no cylinder mesh — wheel %d will not be drawn"), i);
+			PlantWheels.Add(nullptr);
+			continue;
+		}
+
 		UStaticMeshComponent* W = NewObject<UStaticMeshComponent>(this);
-		W->SetStaticMesh(Cyl);
+		W->SetStaticMesh(Art ? Art : Cyl);
 		W->SetupAttachment(GetRootComponent());
 		W->RegisterComponent();
 		W->SetMobility(EComponentMobility::Movable);
@@ -2260,8 +2604,13 @@ void AFSDSVehiclePawn::CreatePlantWheels()
 		// resolves the wheels against the road itself through the probe —
 		// giving these collision would have them fight it.
 		W->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		W->SetRelativeScale3D(FVector(DiaScale, DiaScale, WidthScale));
 		W->SetCastShadow(true);
+		if (Art)
+		{
+			PlantWheels.Add(W);
+			continue;
+		}
+		W->SetRelativeScale3D(FVector(DiaScale, DiaScale, WidthScale));
 
 		// A dark rubber-ish material. The engine cylinder ships with a bright
 		// default that reads as white plastic, which makes a correctly placed
@@ -2290,10 +2639,12 @@ void AFSDSVehiclePawn::CreatePlantWheels()
 		M->HideBoneByName(VehicleMovement->WheelSetups[i].BoneName, PBO_None);
 	}
 
+	const bool bArtWheels = ArtWheelMeshes.Num() > 0 && ArtWheelMeshes[0];
 	UE_LOG(LogTemp, Log,
-		TEXT("FSDS: %d wheels now drawn from the plant (%.0f mm diameter, %.0f mm wide); "
-		     "skeletal wheels hidden"),
-		PlantWheels.Num(), P.WheelRadius * 2000.0, P.WheelWidth * 1000.0);
+		TEXT("FSDS: %d wheels drawn as %s (%.0f mm diameter, %.0f mm wide)%s"),
+		PlantWheels.Num(), bArtWheels ? TEXT("the car mesh's wheels") : TEXT("cylinders"),
+		P.WheelRadius * 2000.0, P.WheelWidth * 1000.0,
+		ArtCorners.Num() > 0 && ArtCorners[0] ? TEXT(", with uprights and calipers") : TEXT(""));
 }
 
 void AFSDSVehiclePawn::PoseWheelsFromPlant(float DeltaTime)
@@ -2346,8 +2697,14 @@ void AFSDSVehiclePawn::PoseWheelsFromPlant(float DeltaTime)
 		// axis becomes the axle.
 		const FQuat Align(FVector::ForwardVector, HALF_PI);
 
-		W->SetRelativeLocation(FVector(Geo[i][0], Geo[i][1], RestZCm - TravelCm));
-		W->SetRelativeRotation((Steer * Spin * Align).Rotator());
+		const FVector Loc(Geo[i][0], Geo[i][1], RestZCm - TravelCm);
+		const bool bArt = ArtWheelMeshes.IsValidIndex(i) && ArtWheelMeshes[i];
+		W->SetRelativeLocation(Loc);
+		W->SetRelativeRotation((bArt ? Steer * Spin : Steer * Spin * Align).Rotator());
+		if (ArtCorners.IsValidIndex(i) && ArtCorners[i])
+		{
+			ArtCorners[i]->SetRelativeLocationAndRotation(Loc, Steer.Rotator());
+		}
 	}
 
 	// Report the gap between tyre and road once a second. This is the number
@@ -2373,6 +2730,91 @@ void AFSDSVehiclePawn::PoseWheelsFromPlant(float DeltaTime)
 			i, GapCm, PlantState.WheelOmega[i]);
 	}
 	UE_LOG(LogTemp, Log, TEXT("FSDS wheels:%s"), *Report);
+}
+
+void AFSDSVehiclePawn::PoseWheelsFromChaos()
+{
+	if (PlantWheels.Num() == 0 || !VehicleMovement) return;
+
+	// What the engine's wheel controller anim node does to a wheel bone
+	// (AnimNode_WheelController.cpp, VehicleAnimationInstance.cpp), done to
+	// the car mesh's wheel components: rotation (pitch = spin angle, yaw =
+	// steer angle) on top of the rest pose in component space, and the
+	// suspension offset along the suspension axis. The rest position is the
+	// physics wheel's, bone plus the settings.json placement offset, so the
+	// wheel is drawn where Chaos has it rather than where the art put it.
+	const FQuat Align(FVector::ForwardVector, HALF_PI);   // cylinder on its side
+	const int32 N = FMath::Min(PlantWheels.Num(), VehicleMovement->Wheels.Num());
+	for (int32 i = 0; i < N; i++)
+	{
+		UChaosVehicleWheel* VW = VehicleMovement->Wheels[i];
+		UStaticMeshComponent* W = PlantWheels[i];
+		if (!VW || !W) continue;
+		const FVector Loc = VehicleMovement->GetWheelRestLocation(i)
+			- VW->GetSuspensionAxis() * VW->GetSuspensionOffset();
+		const FQuat Rot = FRotator(VW->GetRotationAngle(), VW->GetSteerAngle(), 0.f).Quaternion();
+		const bool bArt = ArtWheelMeshes.IsValidIndex(i) && ArtWheelMeshes[i];
+		W->SetRelativeLocationAndRotation(Loc, bArt ? Rot : Rot * Align);
+		if (ArtCorners.IsValidIndex(i) && ArtCorners[i])
+		{
+			ArtCorners[i]->SetRelativeLocationAndRotation(Loc, FRotator(0.f, VW->GetSteerAngle(), 0.f));
+		}
+	}
+}
+
+void AFSDSVehiclePawn::PlaceCoGHeight()
+{
+	USkeletalMeshComponent* M = GetMesh();
+	FBodyInstance* Body = M ? M->GetBodyInstance() : nullptr;
+	const FFSDSVehicleSettings* V = FFSDSSettings::Get().GetDefaultVehicle();
+	if (!VehicleMovement || !Body || !V || V->Physics.CoGHeight <= 0.f || VehicleMovement->Wheels.Num() < 4)
+	{
+		return;
+	}
+
+	// Settled: every wheel on the ground and the body still, for half a
+	// second of ticks, so the suspension is at its static compression.
+	bool bSettled = GetVelocity().Size() < 5.f;   // cm/s
+	for (int32 i = 0; i < 4 && bSettled; i++)
+	{
+		bSettled = VehicleMovement->Wheels[i] && !VehicleMovement->Wheels[i]->IsInAir();
+	}
+	CoGSettleTicks = bSettled ? CoGSettleTicks + 1 : 0;
+	if (CoGSettleTicks < 30)
+	{
+		return;
+	}
+	bCoGHeightPlaced = true;
+
+	// The ground in the body frame: under each wheel centre where Chaos has
+	// it (rest position minus the suspension offset, as PoseWheelsFromChaos
+	// draws it), one tyre radius down.
+	double GroundZ = 0.0;
+	for (int32 i = 0; i < 4; i++)
+	{
+		const UChaosVehicleWheel* W = VehicleMovement->Wheels[i];
+		const FVector Centre = VehicleMovement->GetWheelRestLocation(i)
+			- W->GetSuspensionAxis() * W->GetSuspensionOffset();
+		GroundZ += (Centre.Z - W->GetWheelRadius()) / 4.0;
+	}
+	const FTransform Actor = GetActorTransform();
+	const double BeforeCm = Actor.InverseTransformPosition(Body->GetCOMPosition()).Z - GroundZ;
+
+	// The override is in the chassis BODY's frame, which is not always the
+	// actor's (the Technion car's root body sits 0.48 m above its origin), so
+	// move it by the difference rather than set it outright.
+	VehicleMovement->CenterOfMassOverride.Z += V->Physics.CoGHeight * 100.0 - BeforeCm;
+	Body->UpdateMassProperties();   // recalculates; the movement component re-applies the override
+
+	const double AfterCm = Actor.InverseTransformPosition(Body->GetCOMPosition()).Z - GroundZ;
+	UE_LOG(LogTemp, Log,
+		TEXT("FSDS: centre of mass %.3f m above the ground (settings.json CoGHeight %.3f m; was %.3f m); ")
+		TEXT("ground %.1f cm from the body origin, override z %.1f cm"),
+		AfterCm * 0.01, V->Physics.CoGHeight, BeforeCm * 0.01, GroundZ, VehicleMovement->CenterOfMassOverride.Z);
+	if (FMath::Abs(AfterCm - V->Physics.CoGHeight * 100.0) > 1.0)
+	{
+		UE_LOG(LogTemp, Error, TEXT("FSDS: centre of mass NOT at CoGHeight: %.3f m above the ground"), AfterCm * 0.01);
+	}
 }
 
 void AFSDSVehiclePawn::ProbeRoad(FFSDSPlantInput& In) const

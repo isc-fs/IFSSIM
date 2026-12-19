@@ -278,6 +278,37 @@ block with the run, the runner and a link to the logs. Runs with the same code b
 **spec id**, so the viewer doesn't show them as reruns. The format:
 `launch/spec.py`. It came from IFS-DV-BENCHWEB's launcher, whose queue and worker are frozen.
 
+### Code: what runs
+
+`code:` picks, per repository in `bench.yaml` (`ifssim`, `pipeline`), a branch (`dev`), a
+PR (`#88`), a commit (`4f1c2ab`) or a snapshot of someone's working copy that
+`ifsbench snapshot` pushed (`refs/bench/<user>/<id>`); `<any of them>@<commit>` pins a commit
+that must be on it. Unset: this checkout's. `run_spec.py` checks `code.pipeline` out for the
+run; `code.ifssim` is checked out by whoever launches it (the benchweb's runner agent).
+
+### The form's schema (`--print-schema`)
+
+```bash
+python3 tools/sim_benchmark/run_spec.py --print-schema    # JSON Schema + UI hints
+```
+
+prints the run spec as a JSON Schema for this checkout's `bench.yaml`, with the hints a
+form needs: the sim's Benchmarks page's tabs, groups and order, the labels, the presets,
+the lists the backend fills (missions, tracks, bags, override files, branches), which
+fields need a rig part (`latte_panda`, `hil`, `vhil`, as `--rig` names them) and which are
+not on the form. The benchweb generates its launch form from it, so both offer the same
+options (`launch/schema.py` documents the hints and when `x-schema-version` goes up).
+The page registers the fields it sets in
+`Plugins/FSDSPlugin/Source/FSDSPlugin/Private/UI/SFSDSBenchPageFields.inl`, and
+`tests/test_schema.py` fails when the page and the schema disagree: a field on one side
+only, or other words for it. A new field goes into `spec.py` (or `bench.yaml`), its hints
+into `schema.py`, and onto the page with its entry in that file.
+
+`boards.bench` (which HIL bench) and `lattepanda.deploy` (deploy the pipeline on the
+LattePanda with IFS09's scripts) are in the format for the LattePanda and HIL work
+(task T12) but not on the form yet; a spec that asks for `lattepanda.deploy` is refused by
+the rig check until then.
+
 ### The local queue and the rig
 
 Mission Control's Benchmarks tab (target *Local*) doesn't run benchmarks itself: its
@@ -336,3 +367,25 @@ Perception (`/Conos_raw`) is **not** used by the SLAM benchmark; use `run_percep
 Re-run `run_slam_benchmark.py` on an existing bag to regenerate reports with `pose_steps.csv` (no re-capture needed).
 
 6. Optional: `python tools/sim_benchmark/generate_report.py` refreshes all `report.html` files and writes a top-level index.
+
+## Running on the benchweb (the Benchmarks page's Target)
+
+The page's Target is *This machine* or any runner the benchweb lists, each with its checks, so the
+component boxes grey out for a runner as they do for this PC. **Sign in to the benchweb** (its
+address, then GitHub's device code) once; the token stays in `results/.bench/benchweb-session.json`
+on this machine (mode 600, git-ignored). Backend: `tools/mission_control/backend/benchweb_link.py`.
+
+- **Code:** what the spec doesn't pin is *your working copy*: on QUEUE the host runs
+  `run_spec.py --snapshot --user <login>` (uncommitted and untracked files too, pushed as
+  `refs/bench/<login>/<id>`, the pipeline submodule included), and the job carries that code.
+- **Queue:** your benchweb jobs are listed with the local ones; *Open in benchweb* opens the job.
+- **Keep in benchweb:** the switch next to *This machine* (or the button on a finished local run)
+  uploads a local run's results as a job of your `local-<login>` runner; it needs a benchweb with
+  `POST /api/imports`.
+- **Foxglove** on a *running* job: the button makes the backend serve `ws://localhost:8767`
+  (`IFSSIM_FOXGLOVE_RELAY_PORT`) through the benchweb's relay to the runner's `foxglove_bridge`;
+  *Copy address*, then Foxglove/Lichtblick → Open connection → Foxglove WebSocket. One job at a
+  time; it stops with *Stop Foxglove* or when the job ends. Needs a benchweb v0.3.0 and a runner on
+  ifs-runner 0.1.6 or newer. `/lidar_points/ground` is hidden by default (1.8 MB/s on its own).
+
+`tools/ifsbench/` is the benchweb's client library, vendored (see its `VENDORED.md`).

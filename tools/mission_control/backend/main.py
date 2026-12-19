@@ -35,6 +35,9 @@ from scoring import compute_scoring, valid_reference
 import bag_recorder as _bag
 import benchmark_control_runner as _benchmark
 import bench_queue as _bench
+import benchweb_link as _benchweb
+import ebs_hold as _ebs_hold
+import track_jobs as _track_jobs
 import mission_catalog as _missions
 import track_creator as _creator
 from ros_bridge import RosBridge, StartMissionOutcome
@@ -49,12 +52,15 @@ from ros_bridge import RosBridge, StartMissionOutcome
 _EKF_CAL_WAIT_S = 3.5
 
 # Polling interval during the cal wait. Each sample reads the sim's
-# vehicle state so we can prove (in the session log) whether EBS is
-# physically pinning the car. If vx stays at zero through the wait,
-# the calibration window saw stationary IMU. If vx > 0 mid-wait, EBS
-# is letting the chassis roll despite `activateEbs`, and the bring-up
-# reorder alone won't fix yaw drift.
+# speed, so the session log shows whether the car really stood still
+# while the EKF calibrated.
 _EKF_CAL_POLL_S = 0.5
+
+# Any sample at or above this during the cal wait fails the start: the
+# EKF's bias estimate absorbed motion. The car was already held still
+# before activation (ebs_hold.wait_until_held), so this only trips if the
+# EBS lets go or something pushes the car mid-window.
+_EKF_CAL_MAX_SPEED_MPS = 0.05
 
 
 # Built-in tracks that ship with the simulator — not deletable, auto-configure event type
@@ -549,6 +555,14 @@ def event_state():
                 state["bag_error"] = rec["error"]
         else:
             state["bag_state"] = "none"
+    # The AS state machine and the pipeline's status (/assi/state,
+    # /dv/status), so a client following the run (the mission benchmark)
+    # sees AS Emergency without waiting for the referee to time out. Absent
+    # when the ROS bridge isn't up (tests, no rclpy).
+    try:
+        state.update(RosBridge.get().as_snapshot())
+    except Exception:
+        pass
     return state
 
 @app.post("/api/event/set", dependencies=[Depends(require_api_key)])
@@ -581,10 +595,14 @@ def event_start(setup: EventSetup):
          ENGAGED — odometry_filter's on_activate kicks its 3 s
          stationary bias-calibration window with the car physically
          pinned, which is what makes the bias estimate valid.
+      2.5. Wait until the EBS is latched and the car has been still
+         for `ebs_hold.SETTLE_S` (the track load's teleport leaves it
+         bouncing ~0.5 s). Fails the start (409) after
+         `ebs_hold.SETTLE_TIMEOUT_S`.
       3.5. Sleep `_EKF_CAL_WAIT_S` for the EKF calibration window to
          finish, with EBS still holding the car still. Polls the sim
-         every `_EKF_CAL_POLL_S` and logs vx so we can prove (in the
-         session log) whether EBS actually pins the chassis. Without
+         every `_EKF_CAL_POLL_S`, logs the speeds and fails the start
+         (409) if the car moved during the window. Without
          this wait, Phase 4 races the calibration accumulator and
          the EKF absorbs early motion into bias (see #518 post-mortem
          on bag autocross_no-track_20260517_202133 — 22–32° yaw drift).
@@ -766,6 +784,44 @@ def event_start(setup: EventSetup):
                 status_code=503,
             )
 
+        # === Phase 2.5: the car held still under EBS (NO LOCK) ===
+        #
+        # The EKF calibrates from the moment it's activated, so the car
+        # must be still BEFORE Phase 3. The track load just teleported it
+        # onto the start gate and it bounces on its suspension for ~0.5 s
+        # with the EBS on; a warm pipeline configures faster than that, so
+        # a second run right after the first used to calibrate mid-bounce
+        # (session log: max speed 0.102 m/s, EBS_held=False).
+        if _ros_bridge_available:
+            def _relatch():
+                with _state_lock:
+                    sim.res_activate()
+
+            hold = _ebs_hold.wait_until_held(
+                lambda: float(sim.get_vehicle_state().get("speed", float("nan"))),
+                sim.is_ebs_latched,
+                _relatch,
+            )
+            log_event("event_start", f"pre-calibration hold: {hold.describe()}")
+            if not hold.ok:
+                try:
+                    RosBridge.get().stop_mission()
+                except Exception as ex:
+                    log_event("event_start", f"autonomy teardown failed: {ex}")
+                why = ("the EBS isn't latched" if not hold.latched
+                       else f"the car is still moving ({hold.last_speed or 0.0:.3f} m/s)")
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "error": (
+                            f"The car wasn't held still under EBS within "
+                            f"{_ebs_hold.SETTLE_TIMEOUT_S:.0f} s ({why}); the EKF "
+                            f"can't calibrate. Start again once it has stopped."
+                        ),
+                    },
+                    status_code=409,
+                )
+
         # === Phase 3: activate + run via RuntimeControl (NO LOCK) ===
         #
         # ORDER MATTERS. Activate runs BEFORE EBS release so
@@ -801,14 +857,11 @@ def event_start(setup: EventSetup):
 
             # === Phase 3.5: wait for EKF calibration, log vx ===
             #
-            # We poll the sim's vehicle state every _EKF_CAL_POLL_S so
-            # the session log records whether EBS is actually pinning
-            # the chassis during the calibration window. If vx stays
-            # at 0, the EKF calibrated on stationary IMU — Track 1 of
-            # the post-#518 fix is working. If vx rises mid-wait, the
-            # `activateEbs` UE5 plugin call isn't physically stopping
-            # the car (it may just be locking control inputs) and the
-            # fix needs to happen one layer down in the plugin.
+            # We poll the sim's speed every _EKF_CAL_POLL_S so the
+            # session log records whether the car stood still through
+            # the calibration window. Phase 2.5 already held it still,
+            # so motion here (EBS let go, the car pushed) fails the
+            # start rather than driving on a skewed bias.
             log_event(
                 "event_start",
                 f"waiting {_EKF_CAL_WAIT_S:.1f}s for EKF stationary "
@@ -828,13 +881,34 @@ def event_start(setup: EventSetup):
                     _speed_samples.append(float("nan"))
                 time.sleep(_EKF_CAL_POLL_S)
             _max_speed = max((v for v in _speed_samples if v == v), default=0.0)
-            _ebs_held = _max_speed < 0.05  # 5 cm/s threshold for "still"
+            _still = _max_speed < _EKF_CAL_MAX_SPEED_MPS
+            try:
+                _latched = sim.is_ebs_latched()
+            except Exception:
+                _latched = None
             log_event(
                 "event_start",
                 f"EKF cal wait done | max speed during wait = "
-                f"{_max_speed:.3f} m/s | EBS_held={_ebs_held} | "
+                f"{_max_speed:.3f} m/s | still={_still} | EBS_latched={_latched} | "
                 f"samples={[round(v, 3) for v in _speed_samples]}",
             )
+            if not _still:
+                # The bias estimate absorbed motion: don't drive on it.
+                # The EBS is still latched; tear the autonomy down.
+                try:
+                    RosBridge.get().stop_mission()
+                except Exception as ex:
+                    log_event("event_start", f"autonomy teardown failed: {ex}")
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "error": (
+                            f"The car moved during the EKF calibration "
+                            f"(up to {_max_speed:.3f} m/s); start again."
+                        ),
+                    },
+                    status_code=409,
+                )
 
         # === Phase 4: release EBS (under lock) ===
         with _state_lock:
@@ -1396,17 +1470,36 @@ def track_preview(name: str):
         return {"image": plot}
     return JSONResponse({"error": "Failed to generate plot"}, status_code=500)
 
+class TrackLoadBody(BaseModel):
+    """The track itself, from a benchmark (track_jobs.py): its CSV and .env.json as the job's
+    checkout has them. Without it the file of that name in TRACKS_DIR is loaded."""
+    csv: Optional[str] = None
+    env: Optional[str] = None
+
+
 @app.post("/api/track/{name}/load", dependencies=[Depends(require_api_key)])
-def track_load(name: str):
+def track_load(name: str, body: Optional[TrackLoadBody] = None):
     global current_event, current_track
     name = _validate_track_name(name)
-    filepath = _resolve_track_path(name)
-    if not os.path.exists(filepath):
-        return JSONResponse({"error": "Track not found"}, status_code=404)
     # `ue5_path` is sent to UE5's loadTrack RPC; the validated name
     # (basename only, no `..`, no slashes) keeps this scoped to the
     # mounted tracks volume on the sim side too.
-    ue5_path = os.path.join(UE5_TRACKS_DIR, name)
+    if body is not None and body.csv:
+        # the benchmark's own copy, under TRACKS_DIR/.bench; the event still goes by the name
+        try:
+            rel, sha = _track_jobs.save(TRACKS_DIR, name, body.csv, body.env)
+        except _track_jobs.TrackCopyError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        filepath = os.path.join(TRACKS_DIR, rel)
+        ue5_path = os.path.join(UE5_TRACKS_DIR, rel)
+        source = "job"
+    else:
+        filepath = _resolve_track_path(name)
+        if not os.path.exists(filepath):
+            return JSONResponse({"error": "Track not found"}, status_code=404)
+        ue5_path = os.path.join(UE5_TRACKS_DIR, name)
+        sha = _track_jobs.file_sha(filepath)  # before any recentring below
+        source = "mission_control"
     event_type = BUILTIN_TRACKS.get(name)
     # Recentre the track on the sim's origin-centred track area before loading,
     # so older gate-at-origin tracks don't spill outside it. We rewrite the
@@ -1414,12 +1507,17 @@ def track_load(name: str):
     # (UE5_TRACKS_DIR defaults to TRACKS_DIR), so the sim reads the rewritten
     # bytes. Cheap when already centred — one min/max pass, no rewrite — so
     # newly generated tracks pass straight through. See track_centering.
-    try:
-        from track_centering import ensure_centered
-        if ensure_centered(filepath):
-            log_event("track_recenter", f"Recentred {name} on origin before load")
-    except Exception as e:
-        _state_logger.warning("track centering skipped for %s: %s", name, e)
+    # Built-in tracks are left as they are: they ship in the repository, sit
+    # where they are on purpose (acceleration's start line on the Montmeló
+    # world's origin) and fit the floor, and rewriting them changed files
+    # under version control on every load.
+    if name not in BUILTIN_TRACKS:
+        try:
+            from track_centering import ensure_centered
+            if ensure_centered(filepath):
+                log_event("track_recenter", f"Recentred {name} on origin before load")
+        except Exception as e:
+            _state_logger.warning("track centering skipped for %s: %s", name, e)
     with _state_lock:
         result = sim.load_track(ue5_path)
         if event_type:
@@ -1444,7 +1542,7 @@ def track_load(name: str):
         except Exception as ex:
             log_event("track_load",
                       f"autonomy teardown failed (track loaded anyway): {ex}")
-    return {"result": result, "track": name, "event_type": event_type}
+    return {"result": result, "track": name, "event_type": event_type, "source": source, "sha256": sha}
 
 
 @app.post("/api/vehicle/capture_home", dependencies=[Depends(require_api_key)])
@@ -1678,16 +1776,132 @@ class BenchLaunch(BaseModel):
     target: str = "local"
     name: Optional[str] = None
     requested_by: Optional[str] = None
+    runner: Optional[int] = None       # target "runner": the benchweb runner's id
+    snapshot: Optional[str] = None     # target "runner": the id of the working copy snapshot the host took
+    keep: bool = False                 # target "local": upload the results to the benchweb when it finishes
 
 
 @app.post("/api/bench/launch", dependencies=[Depends(require_api_key)])
 def bench_launch(req: BenchLaunch):
-    """Queue a run spec. Local: a worker on this machine runs it (run_spec.py --work)."""
+    """Queue a run spec. Local: a worker on this machine runs it (run_spec.py --work).
+    Runner: a job on a benchweb runner."""
     try:
-        out = _bench.launch(req.spec, req.target, req.requested_by, req.name)
+        out = _bench.launch(req.spec, req.target, req.requested_by, req.name, req.runner, req.snapshot, req.keep)
     except _bench.LaunchError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e))
     log_event("benchmark", f"queued {out['id']} ({req.target})")
+    return out
+
+
+# --- the benchweb (benchweb_link.py) ---
+
+def _benchweb_call(fn, *args, **kw):
+    try:
+        return fn(*args, **kw)
+    except _benchweb.LinkError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e))
+
+
+class BenchwebSignIn(BaseModel):
+    url: str = ""
+
+
+@app.get("/api/bench/benchweb")
+def benchweb_status():
+    """Whether this machine is signed in to the benchweb, as whom, and where."""
+    return _benchweb.status()
+
+
+@app.post("/api/bench/benchweb/signin", dependencies=[Depends(require_api_key)])
+def benchweb_signin(req: BenchwebSignIn):
+    """Start GitHub's device flow through the benchweb: the code to type at GitHub."""
+    return _benchweb_call(_benchweb.sign_in_start, req.url)
+
+
+@app.get("/api/bench/benchweb/signin")
+def benchweb_signin_poll():
+    """pending | signed_in | failed | none: poll until the user has approved the code."""
+    return _benchweb.sign_in_poll()
+
+
+@app.post("/api/bench/benchweb/signout", dependencies=[Depends(require_api_key)])
+def benchweb_signout():
+    return _benchweb.sign_out()
+
+
+@app.get("/api/bench/benchweb/runners")
+def benchweb_runners():
+    """The benchweb's runners with their capabilities as rig parts, for the Target choice."""
+    return _benchweb_call(_benchweb.runners)
+
+
+@app.get("/api/bench/benchweb/snapshot")
+def benchweb_snapshot():
+    """What the host's `run_spec.py --snapshot` last wrote: the working copy's snapshot."""
+    return _benchweb.snapshot_state()
+
+
+@app.post("/api/bench/benchweb/keep/{job_id}", dependencies=[Depends(require_api_key)])
+def benchweb_keep(job_id: str):
+    """Upload a finished local run's results to the benchweb."""
+    if "/" in job_id or job_id.startswith("."):
+        raise HTTPException(status_code=404, detail=f"no queued spec {job_id}")
+    job = _bench.localq().job(_bench.results_root(), job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"no queued spec {job_id}")
+    return _benchweb_call(_benchweb.keep, job_id, job)
+
+
+@app.post("/api/bench/benchweb/foxglove/{job_id}", dependencies=[Depends(require_api_key)])
+def benchweb_foxglove(job_id: str):
+    """Foxglove on a running benchweb job: serves ws://localhost:8767 through the benchweb's relay
+    (one job at a time; the sim's own bridge keeps 8765). The queue entry's ``foxglove`` follows it."""
+    return _benchweb_call(_benchweb.foxglove_start, job_id)
+
+
+@app.post("/api/bench/benchweb/foxglove-stop", dependencies=[Depends(require_api_key)])
+def benchweb_foxglove_stop():
+    return _benchweb.foxglove_stop()
+
+
+@app.get("/api/bench/presets")
+def bench_presets():
+    """The run spec presets (tools/sim_benchmark/specs) and the override files
+    (specs/overrides), as JSON, each preset with the rig parts it needs."""
+    return _bench.presets()
+
+
+@app.get("/api/bench/manifest")
+def bench_manifest():
+    """What a custom run can set: each benchmark's settings (bench.yaml), bags, missions, tracks."""
+    return _bench.manifest()
+
+
+@app.get("/api/bench/refs")
+def bench_refs(
+    repo: str = Query(..., description="owner/name, one bench.yaml names"),
+    branch: Optional[str] = Query(None, description="a branch or #PR: its latest commits instead"),
+):
+    """A repository's branches and open PRs, or a branch's latest commits, for the Setup
+    tab's version pickers."""
+    return _bench.commits(repo, branch) if branch else _bench.refs(repo)
+
+
+class BenchCheck(BaseModel):
+    spec: dict
+
+
+@app.post("/api/bench/check")
+def bench_check(req: BenchCheck):
+    """The worker's validation of a spec, before it is queued: its problems, or its jobs."""
+    return _bench.check(req.spec)
+
+
+@app.post("/api/bench/worker/stop", dependencies=[Depends(require_api_key)])
+def bench_worker_stop():
+    """Ask the local worker to stop once no spec is running."""
+    out = _bench.stop_worker()
+    log_event("benchmark", "asked the worker to stop")
     return out
 
 

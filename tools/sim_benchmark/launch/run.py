@@ -4,6 +4,7 @@
     python3 tools/sim_benchmark/run_spec.py my.yaml --set pipeline.slam_node.motion_model=imu
     python3 tools/sim_benchmark/run_spec.py sim-bag extra.yaml --dry-run   # merged spec + commands
     python3 tools/sim_benchmark/run_spec.py --list           # benchmarks, settings, bags, presets
+    python3 tools/sim_benchmark/run_spec.py --print-schema   # the spec's JSON Schema, for the benchweb's form
 
 The same command runs a spec on a laptop, on the bench PC's runner and from
 Mission Control. It runs the checkout it is started in, as it is: the
@@ -34,6 +35,7 @@ from typing import Any, Callable
 
 import yaml
 
+from . import boards as bd
 from . import manifest as mf
 from . import spec as sp
 
@@ -101,7 +103,16 @@ def execute(
     cmd = command(m, rec, workdir)
     full_env = {**os.environ, **(env or {}), ENV_SPEC: str(workdir / "spec.json")}
     out = log.open("a") if log else None
+    emulated = None
     try:
+        board_spec = (rec.get("spec") or {}).get("boards") or {}
+        if board_spec.get("mode") == "vhil":
+            # emulated boards (IFS-vHIL) in place of the sim's fake uDV, for this job only
+            emulated = bd.start(
+                m.root, board_spec, log_path=workdir / "boards.log", manifest_boards=m.boards,
+                log=lambda t: out.write(f"[boards] {t}\n") if out else print(t, file=sys.stderr),
+            )
+            full_env.update(emulated.env)
         if out:
             out.write(f"$ {shlex.join(cmd)}\n")
             out.flush()
@@ -114,7 +125,14 @@ def execute(
             stderr=subprocess.STDOUT if out else None,
         )
         return _wait(proc, timeout_of(m, rec), should_stop)
+    except bd.BoardsError as e:
+        if out:
+            out.write(f"[boards] {e}\n")
+        print(f"emulated boards: {e}", file=sys.stderr)
+        return 3
     finally:
+        if emulated is not None:
+            emulated.stop()
         if out:
             out.close()
 
@@ -189,6 +207,61 @@ def where_and_who() -> dict[str, Any]:
 
 
 ENV_PROGRESS = "BENCH_PROGRESS_FILE"
+# where the benchmarks take the pipeline from (run_provenance.ENV_PIPELINE): a worktree of
+# the spec's code.pipeline, or this checkout's pipeline/ when it's unset
+ENV_PIPELINE = "BENCH_PIPELINE_DIR"
+
+
+def pipeline_worktree(m: mf.Manifest, ref: str, where: Path) -> str:
+    """Check the spec's code.pipeline out at ``where`` (a git worktree of the pipeline
+    submodule, so provenance reads it like any checkout); returns its commit. A branch,
+    a PR (#88), a commit or a snapshot (refs/bench/<user>/<id>, spec.parse_ref);
+    ``<ref>@commit`` pins a commit and checks it's on the ref.
+    The person's own pipeline/ checkout (its branch, its changes) is never touched."""
+    repo = m.repos.get("pipeline")
+    if repo is None:
+        raise sp.SpecError("code.pipeline: the manifest has no pipeline repository")
+    r_ = sp.parse_ref(ref, "code.pipeline")
+    what = r_.label.removesuffix(f" at {r_.pin}") if r_.pin else r_.label
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+
+    def first(r: subprocess.CompletedProcess) -> str:
+        lines = (r.stderr or r.stdout or "").strip().splitlines()
+        return lines[-1] if lines else f"exit {r.returncode}"
+
+    if r_.kind == "commit":
+        r = git("rev-parse", "--verify", "--quiet", f"{r_.value}^{{commit}}")
+        if r.returncode != 0:
+            git("fetch", "--quiet", "origin")
+            r = git("rev-parse", "--verify", "--quiet", f"{r_.value}^{{commit}}")
+        if r.returncode != 0:
+            raise sp.SpecError(f"code.pipeline: no {what} in the pipeline repository")
+    else:
+        r = git("fetch", "--quiet", "origin", r_.refspec)
+        if r.returncode != 0:
+            raise sp.SpecError(f"code.pipeline: couldn't fetch {what}: {first(r)}")
+        r = git("rev-parse", "FETCH_HEAD")
+        if r_.pin:  # that commit, which must be on the branch, PR or snapshot
+            tip = r.stdout.strip()
+            r = git("rev-parse", "--verify", "--quiet", f"{r_.pin}^{{commit}}")
+            if r.returncode != 0 or git("merge-base", "--is-ancestor", r.stdout.strip(), tip).returncode != 0:
+                raise sp.SpecError(f"code.pipeline: commit {r_.pin} isn't on {what}")
+    sha = r.stdout.strip()
+    where.parent.mkdir(parents=True, exist_ok=True)
+    r = git("worktree", "add", "--detach", "--force", str(where), sha)
+    if r.returncode != 0:
+        raise sp.SpecError(f"code.pipeline: couldn't check out {r_.pin or what}: {first(r)}")
+    return sha
+
+
+def remove_pipeline_worktree(m: mf.Manifest, where: Path) -> None:
+    repo = m.repos.get("pipeline")
+    if repo is None:
+        return
+    subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(where)], capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "worktree", "prune"], capture_output=True)
 
 
 def run_queued(
@@ -205,6 +278,32 @@ def run_queued(
     except sp.SpecError as e:
         lq.set_state(m.results, jid, state="failed", ended=lq.now(), error=str(e))
         return "failed"
+    env: dict[str, str] = {}
+    ref = (spec.get("code") or {}).get("pipeline")
+    tree = d / "pipeline" if ref else None
+    if tree is not None:
+        lq.set_state(m.results, jid, current=f"getting pipeline {ref}")
+        try:
+            sha = pipeline_worktree(m, str(ref), tree)
+        except sp.SpecError as e:
+            lq.set_state(m.results, jid, state="failed", ended=lq.now(), error=str(e), current=None)
+            return "failed"
+        env[ENV_PIPELINE] = str(tree)
+        lq.set_state(m.results, jid, pipeline={"ref": ref, "sha": sha})
+    try:
+        return _run_jobs(m, j, spec, jobs, d, env, on_tick)
+    finally:
+        if tree is not None:
+            remove_pipeline_worktree(m, tree)
+
+
+def _run_jobs(
+    m: mf.Manifest, j: dict[str, Any], spec: dict[str, Any], jobs: list[Any], d: Path,
+    env: dict[str, str], on_tick: Callable[[], None],
+) -> str:
+    from . import localq as lq
+
+    jid = j["id"]
     lq.set_state(
         m.results, jid, state="running", started=lq.now(), total=len(jobs), done=0,
         waiting=None,
@@ -231,7 +330,7 @@ def run_queued(
 
         rc = execute(
             m, rec, d / str(i), log=d / "worker.log", should_stop=stop,
-            env={ENV_PROGRESS: str(progress)},
+            env={**env, ENV_PROGRESS: str(progress)},
         )
         last = lq.read_json(progress)  # a job may end before its first check
         if rc == 130 and lq.cancel_requested(m.results, jid):
@@ -278,14 +377,22 @@ def work(
     def tick(current: str | None = None) -> None:
         nonlocal status, last_rig
         if time.monotonic() - last_rig > rig_every_s:
-            status = check_rig()
+            status = rig_status(m, check_rig)
             lq.write_json(bd / "rig.json", status)
             last_rig = time.monotonic()
         lq.heartbeat(m.results, job=current)
 
+    # A stop asked for before this worker started was for an earlier one.
+    lq.clear_stop(m.results)
     print(f"worker for {m.results}: waiting for queued specs", flush=True)
     while True:
         tick()
+        if lq.stop_requested(m.results):
+            # between specs: a running one has finished (Mission Control's Stop worker)
+            lq.clear_stop(m.results)
+            (bd / "worker.json").unlink(missing_ok=True)  # not running: at once, not in 30 s
+            print("asked to stop: stopping", flush=True)
+            return 0
         picked = None
         for j in reversed([j for j in lq.jobs(m.results) if j["state"] == "queued"]):
             probs = rg.problems(j["spec"], status)
@@ -309,6 +416,55 @@ def work(
         print(f"=== {picked['id']} {picked.get('name') or ''}", flush=True)
         state = run_queued(m, picked, on_tick=lambda: tick(picked["id"]))
         print(f"    {state}", flush=True)
+
+
+def _run_direct(
+    m: mf.Manifest, jobs: list[Any], records: list[dict[str, Any]], batch_dir: Path,
+    env: dict[str, str], stop_on_error: bool,
+) -> list[tuple[Any, int, float]]:
+    """Run the jobs one by one, here (run_spec.py <spec>): (job, exit, seconds) each."""
+    results = []
+    for i, (job, rec) in enumerate(zip(jobs, records, strict=True), 1):
+        print(f"\n=== [{i}/{len(jobs)}] {job.label()}", flush=True)
+        t0 = time.time()
+        rc = execute(m, rec, batch_dir / str(i), env=env)
+        results.append((job, rc, time.time() - t0))
+        if rc != 0:
+            print(f"!!! job {i} failed (exit {rc})", file=sys.stderr)
+            if stop_on_error:
+                break
+    return results
+
+
+def code_versions(m: mf.Manifest) -> dict[str, dict[str, Any]]:
+    """What code a local run uses: each repository in the manifest as it is checked out
+    (a local run runs the checkout as it is). Mission Control shows it on its boxes."""
+    out: dict[str, dict[str, Any]] = {}
+    for name, path in m.repos.items():
+        def git(*args: str) -> str | None:
+            try:
+                r = subprocess.run(
+                    ["git", "-C", str(path), *args], capture_output=True, text=True, timeout=10
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                return None
+            return r.stdout.strip() if r.returncode == 0 else None
+
+        commit = git("rev-parse", "--short", "HEAD")
+        if not commit:
+            continue
+        branch = git("rev-parse", "--abbrev-ref", "HEAD")
+        out[name] = {
+            "commit": commit,
+            "branch": None if branch in (None, "HEAD") else branch,  # HEAD: a pinned submodule
+            "dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
+        }
+    return out
+
+
+def rig_status(m: mf.Manifest, check_rig: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """The rig's checks and the code a run would use, as rig.json holds them."""
+    return check_rig() | {"code": code_versions(m)}
 
 
 def print_status(summary: dict[str, Any]) -> None:
@@ -376,9 +532,26 @@ def main(argv: list[str] | None = None) -> int:
         "--repo", help="repository with bench.yaml (default: this checkout)"
     )
     ap.add_argument(
+        "--results",
+        metavar="DIR",
+        help="write the runs here instead of bench.yaml's results folder (the runner: "
+        "one folder per workflow run)",
+    )
+    ap.add_argument(
+        "--print-spec",
+        action="store_true",
+        help="print the merged, checked spec as JSON and run nothing",
+    )
+    ap.add_argument(
         "--dry-run", action="store_true", help="print the jobs, run nothing"
     )
     ap.add_argument("--list", action="store_true", help="what the manifest offers")
+    ap.add_argument(
+        "--print-schema",
+        action="store_true",
+        help="print the run spec's JSON Schema with the form's UI hints (launch/schema.py) and "
+        "run nothing: what the benchweb's form is generated from",
+    )
     ap.add_argument("--stop-on-error", action="store_true")
     local = ap.add_argument_group(
         "the local queue",
@@ -398,7 +571,15 @@ def main(argv: list[str] | None = None) -> int:
     local.add_argument(
         "--rig", action="store_true", help="what this machine can run now (launch/rig.py)"
     )
-    local.add_argument("--json", action="store_true", help="--status / --rig as JSON")
+    local.add_argument("--json", action="store_true", help="--status / --rig / --snapshot as JSON")
+    local.add_argument(
+        "--snapshot",
+        action="store_true",
+        help="push this working copy (uncommitted files too) as refs/bench/<user>/<id>, for a "
+        "benchweb job (launch/snapshot.py); the result goes to results/.bench/snapshot.json",
+    )
+    local.add_argument("--user", metavar="LOGIN", help="with --snapshot: the GitHub login the ref is under")
+    local.add_argument("--id", metavar="ID", default="manual", help="with --snapshot: what the caller reads it back by")
     a = ap.parse_args(argv)
     # Who started it, recorded in each run's spec.json: "local" by hand, or what the
     # launcher sets (the bench PC's workflow: "runner"; Mission Control: "mission_control").
@@ -409,16 +590,32 @@ def main(argv: list[str] | None = None) -> int:
     except mf.ManifestError as e:
         print(e, file=sys.stderr)
         return 2
+    if a.results:
+        m = m.with_paths(results=Path(a.results).resolve())
     if a.list:
         print_list(m)
+        return 0
+    if a.print_schema:
+        from . import schema as sc
+
+        print(sc.write(m), end="")
         return 0
     from . import localq as lq
     from . import rig as rg
 
     if a.rig:
-        status = rg.check()
+        # saved for Mission Control too: its page runs this to check the machine
+        # when no worker is running
+        status = rig_status(m, rg.check)
+        lq.write_json(lq.bench_dir(m.results) / "rig.json", status)
         print(json.dumps(status, indent=2)) if a.json else print_rig(status)
         return 0
+    if a.snapshot:
+        from . import snapshot as snapmod
+
+        if not a.user:
+            ap.error("--snapshot needs --user <your GitHub login>")
+        return snapmod.main(m.results, m.root, a.user, a.id, a.json)
     if a.status:
         summary = lq.summary(m.results)
         print(json.dumps(summary, indent=2, default=str)) if a.json else print_status(summary)
@@ -441,6 +638,9 @@ def main(argv: list[str] | None = None) -> int:
     except sp.SpecError as e:
         print(f"The spec has problems:\n{e}", file=sys.stderr)
         return 2
+    if a.print_spec:
+        print(json.dumps(spec, indent=2, default=str))
+        return 0
 
     if a.queue:
         probs = rg.problems(spec, rg.check())
@@ -457,11 +657,14 @@ def main(argv: list[str] | None = None) -> int:
     print("--- spec (merged) ---")
     print(yaml.safe_dump(spec, sort_keys=False).rstrip())
     print(f"--- {len(jobs)} job(s) ---")
-    if spec.get("code"):
+    others = {k: v for k, v in (spec.get("code") or {}).items() if k != "pipeline"}
+    if others:
         print(
-            f"note: code {spec['code']} is checked out by whoever launches the spec; "
+            f"note: code {others} is checked out by whoever launches the spec; "
             f"this runs the checkout in {m.root} as it is"
         )
+    if (spec.get("code") or {}).get("pipeline"):
+        print(f"pipeline: {spec['code']['pipeline']}, checked out for this run (not this checkout's pipeline/)")
     records = []
     origin = where_and_who()
     for i, job in enumerate(jobs, 1):
@@ -477,16 +680,22 @@ def main(argv: list[str] | None = None) -> int:
     if a.dry_run:
         return 0
 
-    results = []
-    for i, (job, rec) in enumerate(zip(jobs, records, strict=True), 1):
-        print(f"\n=== [{i}/{len(jobs)}] {job.label()}", flush=True)
-        t0 = time.time()
-        rc = execute(m, rec, batch_dir / str(i))
-        results.append((job, rc, time.time() - t0))
-        if rc != 0:
-            print(f"!!! job {i} failed (exit {rc})", file=sys.stderr)
-            if a.stop_on_error:
-                break
+    env: dict[str, str] = {}
+    tree = None
+    if (spec.get("code") or {}).get("pipeline"):
+        tree = batch_dir / "pipeline"
+        try:
+            sha = pipeline_worktree(m, str(spec["code"]["pipeline"]), tree)
+        except sp.SpecError as e:
+            print(e, file=sys.stderr)
+            return 2
+        print(f"pipeline at {sha[:7]} in {tree}")
+        env[ENV_PIPELINE] = str(tree)
+    try:
+        results = _run_direct(m, jobs, records, batch_dir, env, a.stop_on_error)
+    finally:
+        if tree is not None:
+            remove_pipeline_worktree(m, tree)
 
     print("\nDone:")
     for job, rc, dt in results:

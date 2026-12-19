@@ -15,7 +15,7 @@ the rig is this machine with no LattePanda and no HIL bench. Example::
     latte_panda: {host: 192.168.50.2, user: isc}   # checked over SSH
     hil: {bench: bench-01}                         # IFS_HIL's descriptor id
 
-The bench PC's descriptor will live in the repository (``rigs/``) once it exists.
+The bench PC's descriptor is ``rigs/bench-pc.yaml`` (its runner sets ``IFSSIM_RIG`` to it).
 """
 
 from __future__ import annotations
@@ -29,9 +29,14 @@ from typing import Any, Callable
 
 import yaml
 
+from . import boards as vhil_boards
+
 ENV = "IFSSIM_RIG"
 USER_FILE = Path("~/.config/ifssim/rig.yaml")
 READY, UNAVAILABLE, ABSENT = "ready", "unavailable", "absent"
+# The repository this file is in (tools/sim_benchmark/launch/rig.py), where the emulated
+# boards' server lives (launch/boards.py).
+ROOT = Path(__file__).resolve().parents[3]
 
 Runner = Callable[[list[str], float], subprocess.CompletedProcess]
 
@@ -90,10 +95,13 @@ def check(rig: dict[str, Any] | None = None, run: Runner = _run) -> dict[str, An
     )
 
     r = run(["docker", "info", "--format", "{{.ServerVersion}}"], 15)
+    version = r.stdout.strip() if r.returncode == 0 else ""
+    # `docker info --format` exits 0 even when it can't reach the daemon (no access to
+    # its socket): only a server version means Docker answered.
     parts["docker"] = (
-        _part(READY, version=r.stdout.strip())
-        if r.returncode == 0
-        else _part(UNAVAILABLE, f"Docker: {_first_line(r)}")
+        _part(READY, version=version)
+        if version
+        else _part(UNAVAILABLE, f"Docker: {_first_line(r) if (r.stderr or r.returncode) else 'no answer from the daemon'}")
     )
     # the pipeline on this machine runs in the stack's container
     parts["pipeline_bench_pc"] = (
@@ -117,12 +125,23 @@ def check(rig: dict[str, Any] | None = None, run: Runner = _run) -> dict[str, An
             else _part(UNAVAILABLE, f"LattePanda {host} not answering: {_first_line(r)}", host=host)
         )
 
+    # lattepanda.deploy in a spec: IFS09's deploy/bench scripts on the LattePanda (plan B8, T12)
+    parts["latte_panda_deploy"] = _part(ABSENT, "deploying the pipeline on the LattePanda isn't wired yet")
+
     hil = rig.get("hil")
     parts["hil"] = (
         _part(ABSENT, "no HIL bench on this rig")
         if not hil
         else _part(ABSENT, "car-in-the-loop not wired yet", bench=hil.get("bench"))
     )
+    # Emulated boards (IFS-vHIL) run in Docker in place of the sim's fake uDV (launch/boards.py):
+    # a rig has them when Docker answers, the IFS-vHIL checkout is there and its image is pulled.
+    # Real boards (HIL) still wait for car-in-the-loop on the bench.
+    if parts["docker"]["status"] != READY:
+        parts["vhil"] = _part(UNAVAILABLE, "needs Docker")
+    else:
+        ok, why = vhil_boards.availability(ROOT, run)
+        parts["vhil"] = _part(READY) if ok else _part(ABSENT, why)
 
     return {
         "id": rig["id"],
@@ -140,6 +159,12 @@ def needs(spec: dict[str, Any]) -> list[str]:
         settings = (b or {}).get("settings") or {}
         where = settings.get("pipeline_on", "bench_pc")
         out.append("latte_panda" if where == "latte_panda" else "pipeline_bench_pc")
+    panda = spec.get("lattepanda")
+    if isinstance(panda, dict) and panda.get("deploy"):
+        out.append("latte_panda_deploy")
+    mode = (spec.get("boards") or {}).get("mode") if isinstance(spec.get("boards"), dict) else None
+    if mode in ("hil", "vhil"):
+        out.append(mode)
     return list(dict.fromkeys(out))
 
 

@@ -31,27 +31,45 @@ UFSDSWheelRear::UFSDSWheelRear()
 	// fudged wheel physics that the real car would inherit.
 	WheelMass = 10.f;
 
-	// IFS-08: 35mm ride height, 300 lbs/in rear springs
-	SuspensionMaxRaise = 3.5f;
-	SuspensionMaxDrop = 3.5f;
-	SuspensionDampingRatio = 1.5f;
+	// Travel: MaxDrop keeps the static wheel position (ride height) of the
+	// old 52.5 kN/m rate. Static compression 758.1 N / 20184 N/m = 3.76 cm,
+	// was 1.44 cm, so MaxDrop 3.5 + 2.31 = 5.81 cm. See FSDSWheelFront.cpp.
+	SuspensionMaxRaise = 3.5f;  // cm
+	SuspensionMaxDrop = 5.81f;  // cm
+	SuspensionDampingRatio = 1.5f;   // overwritten from settings.json SuspensionDamping (AFSDSVehiclePawn::ApplyTireModelToWheelCDOs)
 
-	// Wheel rate: 300 lb/in = 52538 N/m -> property 525.4 (the property is
-	// scaled x100 into N/m; see FSDSWheelFront.cpp for the full unit
-	// derivation and the cross-check against HeaveStiffness). Previously
-	// unset, so Chaos used its 250 default = 25 kN/m.
-	SpringRate = 525.4f;
+	// FALLBACK ONLY. SpringRate, SuspensionDampingRatio, WheelMass and
+	// SuspensionMaxDrop are overwritten from settings.json (SpringRate*,
+	// DampingRatio*, WheelMass*) by AFSDSVehiclePawn::ApplyTireModelToWheelCDOs
+	// before CreateVehicle(); MaxDrop is recomputed there from the rate so the
+	// static ride height stays put. These literals equal the FSDSSettings.h defaults.
+	// Wheel rate 20184 N/m -> property 201.84 (x100 into N/m), the same as
+	// the front. Was 300 lb/in = 52538 N/m, the workbook's spring rate taken
+	// as a wheel rate. See FSDSWheelFront.cpp for the units and the
+	// measurement against the car.
+	SpringRate = 201.84f;
 
-	// Use the actual per-wheel vertical load (Fz) for grip calculation
-	// instead of Chaos's default 50/50 blend with the resting load.
-	// Chaos's ChaosWheeledVehicleMovementComponent.cpp:653 does:
-	//   ForceMagnitude = WheelLoadRatio * ActualFz + (1-WheelLoadRatio) * RestingForce
-	// At 0.5 (default), each wheel sees half its real Fz averaged with
-	// the static one-quarter-mass restingForce. That's a Chaos arcade-
-	// handling helper — at 1.0 it uses the true dynamic Fz, which is
-	// what we want for a physics-truthful FS simulation. Load transfer
-	// during launch then properly increases rear-axle grip.
-	WheelLoadRatio = 1.0f;
+	// No anti-roll bar: see FSDSWheelFront.cpp.
+	RollbarScaling = 0.f;
+
+	// The tyre solver reads its load from the RESTING force, not the spring.
+	// Chaos's ChaosWheeledVehicleMovementComponent.cpp:665 does:
+	//   ForceMagnitude = WheelLoadRatio * SpringForce + (1-WheelLoadRatio) * RestingForce
+	// and the tyre's grip circle and (via SetWheelSlipGraphMultiplier) its
+	// lateral force are built on ForceMagnitude. SpringForce is the "simple"
+	// suspension's spring rate x compression, but the car is physically held
+	// up by the suspension CONSTRAINT (stiffness 0.25 x rate, its own travel
+	// limits), so the two disagree: at rest the four spring forces summed to
+	// 9 / 40 / 69 / 93 % of the weight at 150 / 220 / 275 / 350 kg (measured
+	// 2026-11-24, road roughness off, either car body). The 220 kg car's
+	// tyres got 40 % of their load and spun up from half throttle.
+	//
+	// At 0 the solver gets RestingForce (sprung mass x g, right at rest), and
+	// AFSDSVehiclePawn::ApplyTyreLoads scales grip every tick by the load
+	// transfer, aero included (see there). WAS 1.0, on the reasoning that it
+	// is "the true dynamic Fz"; it is the dynamic number of a spring that is
+	// not the one carrying the car.
+	WheelLoadRatio = 0.0f;
 
 	// Hoosier R20 slick friction — peak μ ≈ 1.45 on dry tarmac, 1.4 is
 	// the conservative default we run against. Reverted from the 1.0

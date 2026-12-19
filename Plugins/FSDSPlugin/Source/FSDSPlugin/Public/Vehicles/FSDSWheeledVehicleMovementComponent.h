@@ -62,6 +62,13 @@ class FSDSPLUGIN_API UFSDSWheeledVehicleMovementComponent : public UChaosWheeled
 	GENERATED_BODY()
 
 public:
+	/** Wheel i's rest position in the mesh's component space: its bone plus
+	 *  the settings.json placement offset (GetWheelRestingPosition is protected). */
+	FVector GetWheelRestLocation(int32 Index)
+	{
+		return WheelSetups.IsValidIndex(Index) ? GetWheelRestingPosition(WheelSetups[Index]) : FVector::ZeroVector;
+	}
+
 	/**
 	 * Tier 1: push every field that has a public per-field setter from
 	 * Wheels[WheelIndex] into the solver. Safe, public API only.
@@ -97,6 +104,23 @@ public:
 	bool VerifyAllWheelConfigsApplied(float Tolerance = 0.5f) const;
 
 	/**
+	 * The suspension the solver actually runs for one wheel: spring rate in
+	 * N/m, compression damping in N*s/m (Chaos derives it from the damping
+	 * ratio and the sprung mass, SetupSuspension), and the wheel's resting
+	 * position in the body frame (cm). False until the vehicle exists.
+	 */
+	bool GetSolverSuspension(int32 WheelIndex, float& OutSpringRate, float& OutDamping, FVector& OutLocalPosition) const;
+
+	/**
+	 * The static load Chaos gives one wheel, in N: its sprung mass (from the
+	 * wheel positions and the vehicle mass, SetupSuspension) times g. With
+	 * the wheel classes' WheelLoadRatio at 0 this is the load the tyre solver
+	 * reads every tick (ForceIntoSurface), so per-tick grip is scaled from it.
+	 * False until the vehicle exists.
+	 */
+	bool GetSolverRestingLoad(int32 WheelIndex, float& OutNewtons) const;
+
+	/**
 	 * Log every wheel parameter this project never explicitly chose.
 	 *
 	 * Chaos's wheel class ships twelve tuning fields that FSDSWheelFront/Rear
@@ -106,7 +130,8 @@ public:
 	 * cannot grep for a value that is never written.
 	 *
 	 * Two of them are physically significant and neither was a decision:
-	 *   RollbarScaling      0.15  — a live anti-roll bar
+	 *   RollbarScaling      0.15  — a live anti-roll bar (now set to 0 in
+	 *                       FSDSWheelFront/Rear, from the car's measured roll)
 	 *   MaxHandBrakeTorque  3000 N.m/wheel — and the handbrake channel IS the
 	 *                       EBS on this car, so this is the number the entire
 	 *                       emergency-braking case rests on
@@ -132,6 +157,17 @@ public:
 	 */
 	virtual void OnCreatePhysicsState() override;
 
+	/**
+	 * Body inertia from settings.json (VehiclePhysics.Inertia, kg*m^2) when it
+	 * is set. Chaos otherwise scales whatever the physics asset's shapes give
+	 * at Mass by InertiaTensorScale, so changing the car mesh changed the
+	 * handling: the IFS-08's chassis box gave a yaw inertia of 231 kg*m^2
+	 * against the Technion car's hull's 130. This picks the InertiaTensorScale
+	 * that lands on the configured values, so Chaos's own UpdateMassProperties
+	 * (also re-run on every mass recalculation) produces them.
+	 */
+	virtual void SetupVehicleMass() override;
+
 private:
 	/**
 	 * Sets each wheel's AdditionalOffset in X and Y so the wheel sits where
@@ -149,4 +185,14 @@ private:
 
 	/** Offsets from the last placement, so a rebuild only logs when they change. */
 	TArray<FVector> LastPlacedOffsets;
+
+	/** Set once SetupVehicleMass has derived InertiaTensorScale from the
+	 *  physics asset's own tensor. Later calls can find the body already at
+	 *  the scaled tensor, so the scale is not derived again. */
+	bool bInertiaScaleFromSettings = false;
+
+	/** settings.json Inertia was applied (the physics asset's principal axes
+	 *  lie along the car's), and the principal moments it should give, kg*cm^2. */
+	bool bInertiaFromSettingsApplied = false;
+	FVector InertiaExpected = FVector::ZeroVector;
 };

@@ -18,6 +18,7 @@
 #include "Plant/FSDSPlant.h"
 #include "Vehicles/FSDSWheelRear.h"
 #include "EmraxMotor.h"
+#include "Vehicles/FSDSRoadRoughness.h"
 #include "FSDSVehiclePawn.generated.h"
 
 /**
@@ -134,12 +135,20 @@ public:
 	FTireLoads ComputeTireLoadsParametric(float ax, float ay, float phi, float theta, float z) const;
 
 	/**
-	 * Read the truth Fz per wheel as Chaos's solver currently has it
-	 * (the same value being used to compute longitudinal/lateral grip
-	 * this tick). Reads UChaosWheeledVehicleMovementComponent's
-	 * per-wheel state — no parametric model, just the live signal.
+	 * The load each tyre's grip is built on this tick, in N (ApplyTyreLoads):
+	 * the quasi-static transfer from ComputeTireLoadsParametric plus aero
+	 * downforce, zero for a wheel off the ground. This is what the tyre
+	 * solver uses, so it is the "truth" the RPC reports.
 	 */
 	FTireLoads GetTireLoadsTruth() const;
+
+	/**
+	 * Chaos's suspension spring force per wheel, in N (spring rate x
+	 * compression of its "simple" suspension). NOT the wheel's normal load:
+	 * the car is held up by the suspension constraint, and these summed to
+	 * 40-70 % of the weight at rest. Kept for diagnosis (RPC getTireLoads springs).
+	 */
+	FTireLoads GetSpringForces() const;
 
 	// EBS analog: clamps the handbrake and locks all input channels (API +
 	// keyboard) until explicitly released. The real IFS-08 EBS is a
@@ -198,8 +207,40 @@ public:
 	 *  ground. The plant knows where its wheels are; this puts them there. */
 	void PoseWheelsFromPlant(float DeltaTime);
 
-	/** Build the plant-driven wheel meshes and hide the skeletal ones. */
+	/** Build the wheel meshes (the car mesh's own, or cylinders) and hide the skeletal ones. */
 	void CreatePlantWheels();
+
+	/** Pose the wheel meshes from Chaos's wheels: what the engine's wheel
+	 *  controller anim node does to wheel bones. Only for a car mesh from
+	 *  settings.json, which has no anim blueprint and no wheel geometry. */
+	void PoseWheelsFromChaos();
+
+	/** The car mesh comes from settings.json (FFSDSVehicleMesh), not the Technion fallback. */
+	bool bCustomVehicleMesh = false;
+
+	/** Raise or lower the centre of mass to settings.json CoGHeight above the
+	 *  ground, once the car has settled on its wheels (Chaos mode). Where the
+	 *  ground is in the body frame depends on the car mesh (the IFS-08's origin
+	 *  is on the ground, the Technion car's CoM sat 0.99 m up), so it is
+	 *  measured from Chaos's own wheels rather than assumed. */
+	void PlaceCoGHeight();
+
+	/** PlaceCoGHeight has run (it runs once; the override then persists
+	 *  through physics-state rebuilds and resets). */
+	bool bCoGHeightPlaced = false;
+
+	/** Consecutive ticks the car has been at rest on all four wheels. */
+	int32 CoGSettleTicks = 0;
+
+	/** The car mesh's wheel and corner meshes, FL/FR/RL/RR; null = none. */
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMesh>> ArtWheelMeshes;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMesh>> ArtCornerMeshes;
+
+	/** Uprights and calipers: steer and travel with the wheel, do not spin. */
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> ArtCorners;
 
 	/** Wheels drawn from the plant, in FL/FR/RL/RR order.
 	 *
@@ -491,13 +532,31 @@ private:
 	float TrackRear = 1.190f;            // m
 	float RollCenterFront = 0.040f;      // m
 	float RollCenterRear = 0.060f;       // m
-	float RollStiffnessFront = 27000.f;  // Nm/rad
-	float RollStiffnessRear = 22000.f;   // Nm/rad
-	float HeaveStiffness = 227600.f;     // N/m
-	float PitchStiffness = 155600.f;     // Nm/rad
+	float RollStiffnessFront = 15021.f;  // Nm/rad, springs only (no bar)
+	float RollStiffnessRear = 14291.f;   // Nm/rad, springs only (no bar)
+	float HeaveStiffness = 80736.f;      // N/m
+	float PitchStiffness = 54250.f;      // Nm/rad, 2 x wheel rate x (lf^2 + lr^2)
 
 	FVector PreviousVelocity = FVector::ZeroVector;
 	FVector CurrentAcceleration = FVector::ZeroVector;
+
+	/**
+	 * Sets each tyre's load for the tyre solver this tick. Chaos's own spring
+	 * force is not the wheel's load (see FSDSWheelRear.cpp, WheelLoadRatio),
+	 * so the wheel classes hand the solver the static resting load and this
+	 * scales it: grip circle via SetWheelFrictionMultiplier (base x load /
+	 * resting load), lateral force via SetWheelSlipGraphMultiplier (load).
+	 * The load is ComputeTireLoadsParametric at the body's filtered
+	 * acceleration (roll taken quasi-static from ay) plus aero downforce per
+	 * axle, the same downforce ApplyAeroForces puts on the body.
+	 */
+	void ApplyTyreLoads(float DeltaTime);
+
+	/** Aero downforce on one axle, N (0 below 1 m/s, as ApplyAeroForces). */
+	float AeroDownforceAxle(bool bFront) const;
+
+	FTireLoads TyreLoads;                 // last ApplyTyreLoads result, N
+	FVector2D TyreLoadAccel = FVector2D::ZeroVector;   // filtered (ax forward, ay left), m/s^2
 
 	// IFS-08 Aerodynamics
 	float CdA = 0.95f;               // Drag coefficient * frontal area (m²)
@@ -505,4 +564,26 @@ private:
 	float AeroBalanceFront = 0.45f;   // 45% downforce on front axle
 	void ApplyAeroForces();
 	void ApplyRollingResistance();
+
+	/**
+	 * Road roughness on the level floor: each wheel pushes the body with the
+	 * force its strut would pass on from the road, K*Zu + C*dZu/dt, where Zu
+	 * is the wheel's motion from a per-corner quarter car (road -> tyre
+	 * spring -> wheel), using the solver's own spring and damper. The tyres'
+	 * grip load does not see it. Off on a track's world. See
+	 * FFSDSRoadRoughness and FFSDSRoadCorner.
+	 */
+	void ApplyRoadRoughness(float DeltaTime);
+
+	FFSDSRoadRoughness Road;
+	uint32 RoadGeneration = 0;
+	bool bRoadSeeded = false;
+	bool bRoadPrevValid = false;
+	bool bRoadOnTrackWorld = true;
+	bool bRoadSuppressedByWorld = false;
+	float RoadWorldCheckTimer = 0.f;
+	double RoadDistance = 0.0;             // m driven on this profile
+	double RoadPrevHeight[4] = {0.0, 0.0, 0.0, 0.0};
+	FFSDSRoadCorner RoadCorner[4];
+	float RoadTyreStiffness = 100000.f;   // N/m
 };
