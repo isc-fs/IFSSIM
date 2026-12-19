@@ -12,6 +12,12 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`package_linux.sh` no longer hangs on PCs where RunUAT's dependency scan never exits.** When UE's
+  AutomationTool is already built it passes `-NoCompileUAT` (`UAT_COMPILE=always` runs the scan). Found
+  building a release on the bench PC, where `dotnet msbuild -t:Scan` finished and then waited forever.
+
 ### Added
 
 - **A local benchmark queue for Mission Control's Benchmarks tab.** `POST /api/bench/launch`
