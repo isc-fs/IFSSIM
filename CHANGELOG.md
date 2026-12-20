@@ -17,6 +17,12 @@ shipping pipeline, documentation.
 - **`package_linux.sh` no longer hangs on PCs where RunUAT's dependency scan never exits.** When UE's
   AutomationTool is already built it passes `-NoCompileUAT` (`UAT_COMPILE=always` runs the scan). Found
   building a release on the bench PC, where `dotnet msbuild -t:Scan` finished and then waited forever.
+- **`tools/publish_build.sh` checks everything before it builds, and runs from PowerShell.** A missing or
+  wrong UE (it needs 5.8: `UE_ROOT`, else the launcher's folder), `gh` not installed, not logged in or
+  without write access, assets left as Git LFS pointers, and under 25 GB free (`PUBLISH_MIN_FREE_GB`) are
+  all listed at once, each with what to do, before the hour-long build. `--check` stops after the checks.
+  On Windows `tools\publish_build.cmd` runs it from PowerShell or cmd with Git Bash (plain `bash` there is
+  WSL's), whatever the script execution policy.
 
 ### Added
 - **Foxglove on a running benchweb job from the Benchmarks page.** The Foxglove button on a running runner job makes the Mission Control backend serve `ws://localhost:8767` through the benchweb's relay (IFS-DV-BENCHWEB v0.3.0, runner agent 0.1.6 or newer); *Copy address* puts it on the clipboard for Foxglove or Lichtblick. `tools/ifsbench/` is re-vendored from v0.3.0 (ifsbench 0.1.2, adds `foxglove.py`).

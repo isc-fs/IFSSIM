@@ -123,7 +123,17 @@ tools/publish_build.sh latest   # the last build of dev, on `latest-dev`
 tools/publish_build.sh stable   # a release: v<ProjectVersion>
 ```
 
-From a clean tree, with `gh` logged in (Git Bash on Windows).
+On Windows, from Git Bash the same, or from PowerShell or cmd:
+
+```powershell
+tools\publish_build.cmd latest
+```
+
+It needs a clean tree, `gh` logged in with write access, UE 5.8 (`UE_ROOT`,
+else the launcher's default folder), the assets (`git lfs pull`) and about
+25 GB free. All of it is checked before the build starts, and each error
+says what to do. `--check` runs those checks and says what it would publish,
+without building.
 
 - **A new release:** bump `ProjectVersion` in `Config/DefaultGame.ini`
   above the newest release, merge it to `dev`, then tag it
