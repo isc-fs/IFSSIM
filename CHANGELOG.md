@@ -14,6 +14,8 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **Old benchmark snapshots are listed.** Every Monday `bench-snapshots.yml` lists the `refs/bench/*` refs
+  (`ifsbench snapshot`) over 30 days old; it deletes them only when started by hand with "delete" ticked.
 - **Benchmark reports.** `tools/sim_benchmark/run_reports.py <results folder>` turns finished runs into
   charts and numbers to look at, as a page here and on the benchweb's job page, where the runner makes them
   at the end of each benchmark job. The first one, `perception-sanity`, draws the perception sanity scan:
