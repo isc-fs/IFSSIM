@@ -76,15 +76,15 @@ def _topic_classes(reader) -> dict[str, object]:
 
 
 def _pointcloud_to_xyz(msg):
-    """Decode exactly as the car does, with cone_detection_node's own reader.
+    """Decode exactly as the car does, with the cone detection node's own reader.
 
     It reads x/y/z at their declared byte offsets, so the Hesai ATX's packed
     26-byte point decodes as well as the sim's layout. The previous local copy
     reshaped by ``point_step // 4`` and could not read real-car bags.
     """
-    from cone_detection.cone_detection_node import ConeDetectionNode
+    from detector_api import pointcloud2_to_xyz
 
-    return ConeDetectionNode.pointcloud2_to_xyz(msg)
+    return pointcloud2_to_xyz(msg)
 
 
 DEFAULT_STOP_LATCH_MIN_TRAVEL_M = 30.0
@@ -164,9 +164,9 @@ def _cluster_centroids(xyz, cfg) -> list[Cone2D]:
     cluster here?".
     """
     import numpy as np
-    from cone_detection.cone_detection import clustering_separation_rt
+    from detector_api import segment
 
-    labels, clean_data, _ = clustering_separation_rt(xyz, cfg)
+    labels, clean_data = segment(xyz, cfg)
     if len(labels) == 0:
         return []
     out: list[Cone2D] = []
@@ -334,7 +334,7 @@ def main() -> None:
     overrides = pipeline_overrides.load(args.pipeline_overrides)
     pipeline_overrides.only(overrides, "cone_detection")
 
-    from cone_detection.cone_detection import ConeDetectionConfig
+    from detector_api import ConeDetectionConfig, detect_cones_timed
     from cone_detection.strategies.base_cone_detection import BaseConeDetection
 
     detection_overrides = overrides.get("cone_detection", {})
@@ -424,9 +424,7 @@ def main() -> None:
         if args.profile and len(profile_rows) < profile_limit:
             stage: dict[str, float] = {}
             t0 = time.perf_counter()
-            res = strategy.detect_cones(
-                xyz, stage_timings=stage, ransac_iter_subsample_max=5000
-            )
+            res = detect_cones_timed(strategy, xyz, stage)
             detect_ms = (time.perf_counter() - t0) * 1000.0
             row = {
                 "n_points": float(xyz.shape[0]),
@@ -561,7 +559,7 @@ def main() -> None:
     if args.profile and profile_rows:
         # Drop first profile frame (Numba/scipy cold-start on the hot path).
         profile_for_stats = profile_rows[1:] if len(profile_rows) > 1 else profile_rows
-        from cone_detection.cone_detection import ConeDetectionConfig
+        from detector_api import ConeDetectionConfig
 
         cfg_prof = strategy.CONE_DETECTION_CONFIG or ConeDetectionConfig()
         profile_summary: dict = {
@@ -576,8 +574,7 @@ def main() -> None:
         }
         if args.ransac_ablation:
             import numpy as np
-            from cone_detection.cone_detection import ConeDetectionConfig
-            from cone_detection.ransac import ransac2
+            from detector_api import ConeDetectionConfig, ransac2, ransac_threshold
 
             cfg = strategy.CONE_DETECTION_CONFIG or ConeDetectionConfig()
             n_ab = min(args.ransac_ablation_frames, len(lidar_msgs))
@@ -586,17 +583,18 @@ def main() -> None:
                 indices = list(range(0, len(lidar_msgs), step))[:n_ab]
                 # JIT-compile both ransac2 code paths before timing.
                 _, warm_cloud = lidar_msgs[indices[0]]
-                warm_a = np.c_[np.ones(1), _pointcloud_to_xyz(warm_cloud)[:1]]
+                warm_xyz = _pointcloud_to_xyz(warm_cloud)[:100]  # one point never yields the 3 it samples
+                warm_a = np.c_[np.ones(len(warm_xyz)), warm_xyz]
                 ransac2(
                     warm_a,
                     prob=cfg.ransac_prob,
-                    threshold=cfg.ransac_threshold,
+                    threshold=ransac_threshold(cfg),
                     iter_subsample_max=5000,
                 )
                 ransac2(
                     warm_a,
                     prob=cfg.ransac_prob,
-                    threshold=cfg.ransac_threshold,
+                    threshold=ransac_threshold(cfg),
                     iter_subsample_max=0,
                 )
                 sub_ms: list[float] = []
@@ -609,7 +607,7 @@ def main() -> None:
                     ransac2(
                         A,
                         prob=cfg.ransac_prob,
-                        threshold=cfg.ransac_threshold,
+                        threshold=ransac_threshold(cfg),
                         iter_subsample_max=5000,
                     )
                     sub_ms.append((time.perf_counter() - t0) * 1000.0)
@@ -617,7 +615,7 @@ def main() -> None:
                     ransac2(
                         A,
                         prob=cfg.ransac_prob,
-                        threshold=cfg.ransac_threshold,
+                        threshold=ransac_threshold(cfg),
                         iter_subsample_max=0,
                     )
                     full_ms.append((time.perf_counter() - t0) * 1000.0)
@@ -673,7 +671,7 @@ def main() -> None:
             )
 
     if frame_metrics and args.bev_samples > 0:
-        from cone_detection.cone_detection import ConeDetectionConfig
+        from detector_api import ConeDetectionConfig
 
         cfg_bev = strategy.CONE_DETECTION_CONFIG or ConeDetectionConfig()
         with_gt_idx = [i for i, f in enumerate(frame_metrics) if f.n_gt > 0]

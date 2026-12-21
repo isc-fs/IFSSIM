@@ -17,12 +17,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
     import numpy as np
 
-    from cone_detection.cone_detection import ConeDetectionConfig
-    from cone_detection.cone_fit import _CONE_SMALL_C, _CONE_SMALL_D
-
     import perception_sanity as ps
+    from detector_api import CONE_SMALL_C, CONE_SMALL_D, STAGED, ConeDetectionConfig, segment
 except ImportError:  # host without the pipeline stack
-    ps = None
+    ps, STAGED = None, False
 
 SENSOR_H = 1.07
 CONE = (7.0, 1.5)
@@ -36,7 +34,7 @@ def _scan(n_ground: int = 6000, seed: int = 7) -> "np.ndarray":
         rng.normal(-SENSOR_H, 0.005, n_ground),
     ])
     h = rng.uniform(0.06, 0.30, 60)
-    r = (_CONE_SMALL_D - h) / _CONE_SMALL_C
+    r = (CONE_SMALL_D - h) / CONE_SMALL_C
     ux, uy = np.array(CONE) / np.hypot(*CONE)
     psi = rng.uniform(-1.0, 1.0, 60)
     cone = np.column_stack([
@@ -95,6 +93,13 @@ class PerceptionSanityTest(unittest.TestCase):
         self.assertEqual(rec["points"]["role"].count("flat"), 400)
         self.assertEqual(s["n_accepted"], 1)  # the cone is a spike, not a flat cell
 
+    def test_segment_gives_the_clusters_the_cones_came_from(self) -> None:
+        labels, points = segment(_scan(), ConeDetectionConfig())
+        self.assertEqual(len(labels), len(points))
+        (cone,) = [points[labels == n] for n in np.unique(labels) if n != -1 and (labels == n).sum() > 30]
+        self.assertLess(np.hypot(*(cone[:, :2].mean(axis=0) - CONE)), 0.15)
+
+    @unittest.skipIf(STAGED, "nothing is wrapped: the detector reports to an observer")
     def test_detector_state_is_restored(self) -> None:
         import cone_detection.cone_detection as cd
 
