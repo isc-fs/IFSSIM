@@ -55,10 +55,24 @@ echo "  UE5 root:   $UE5_ROOT"
 echo "  Host OS:    $HOST_OS"
 [ -n "${LINUX_MULTIARCH_ROOT:-}" ] && echo "  Toolchain:  $LINUX_MULTIARCH_ROOT"
 
+# RunUAT.sh first runs a dependency scan (dotnet msbuild -t:Scan) to see whether
+# AutomationTool needs rebuilding. On some PCs (the bench PC, 2026-11) that scan
+# finishes and then never exits, so the build hangs before it starts. When UE's
+# AutomationTool is already built, skip the scan with -NoCompileUAT. A UE that
+# was never built has no AutomationTool.dll and still gets the scan.
+# UAT_COMPILE=always forces the scan.
+UAT_ARGS=()
+if [ "${UAT_COMPILE:-auto}" != "always" ] \
+   && [ -f "$UE5_ROOT/Engine/Binaries/DotNET/AutomationTool/AutomationTool.dll" ]; then
+    UAT_ARGS+=(-NoCompileUAT)
+    echo "  AutomationTool already built: skipping RunUAT's dependency scan (UAT_COMPILE=always to run it)"
+fi
+
 # 1. BuildCookRun
 echo "[1/3] Building..."
 "$UE5_ROOT/Engine/Build/BatchFiles/RunUAT.sh" \
   BuildCookRun \
+  ${UAT_ARGS[@]+"${UAT_ARGS[@]}"} \
   -project="$SCRIPT_DIR/IFSSIM.uproject" \
   -platform=Linux \
   -configuration=Shipping \
@@ -96,6 +110,25 @@ USER_SETTINGS_DIR="$HOME/.config/Epic/IFSSIM"
 mkdir -p "$USER_SETTINGS_DIR"
 cp "$SCRIPT_DIR/settings.json" "$USER_SETTINGS_DIR/settings.json"
 echo "  settings.json staged → $USER_SETTINGS_DIR/settings.json"
+
+# 3b. build.json: what this build is, for the sim's updater (Settings,
+#     Updates), as package_windows.sh writes it.
+STAGED_DIR="$SCRIPT_DIR/Saved/StagedBuilds/Linux"
+PROJECT_VERSION="$(grep -E '^ProjectVersion=' "$SCRIPT_DIR/Config/DefaultGame.ini" | head -1 | cut -d= -f2 | tr -d '\r\n ')"
+BUILD_COMMIT="$(git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+BUILD_COMMIT_TIME="$(TZ=UTC git -C "$SCRIPT_DIR" log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd 2>/dev/null || echo "")"
+BUILD_DIRTY=false
+if [ -n "$(git -C "$SCRIPT_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]; then BUILD_DIRTY=true; fi
+cat > "$STAGED_DIR/build.json" <<EOF2
+{
+  "version": "$PROJECT_VERSION",
+  "commit": "$BUILD_COMMIT",
+  "commit_time": "$BUILD_COMMIT_TIME",
+  "built": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "dirty": $BUILD_DIRTY
+}
+EOF2
+echo "  build.json: $PROJECT_VERSION $BUILD_COMMIT ($BUILD_COMMIT_TIME, dirty=$BUILD_DIRTY)"
 
 # 4. Force windowed mode + 60 FPS cap in UECommandLine.txt
 #    (BuildCookRun overwrites this file). Same idea as package_mac.sh —
