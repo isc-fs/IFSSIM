@@ -47,6 +47,12 @@ def _scan(n_ground: int = 6000, seed: int = 7) -> "np.ndarray":
 
 @unittest.skipIf(ps is None, "needs the pipeline's cone_detection (run in dv_pipeline_stack)")
 class PerceptionSanityTest(unittest.TestCase):
+    def setUp(self) -> None:
+        # RANSAC samples with numba's own generator, which only compiled code can seed
+        from numba import njit
+
+        njit(lambda: np.random.seed(0))()
+
     def test_record_describes_every_stage(self) -> None:
         cfg = ConeDetectionConfig()
         rec = ps.to_record(ps.capture(_scan(), cfg), cfg, meta={"index": 0}, max_ground_points=1000)
