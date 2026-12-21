@@ -166,8 +166,9 @@ the push-time CI still catches it. After a rebase:
 Builds reach the GitHub Release, where the sim's updater finds them, through
 one script, `tools/publish_build.sh stable|latest`. A person runs it by hand
 (docs/TEAM_SETUP.md, "Publishing a build"), and `package.yml` runs it on a
-runner that offered to build: on `v*` tags (Stable) and merges to `dev`
-(Latest). Linux runs first, on the bench PC, and creates the release, so
+runner that offered to build on `v*` tags (Stable), or when started by hand
+(Actions, Run workflow). Latest is built on demand, not on each merge to
+`dev`: from the benchweb's Releases page, or by hand. Linux runs first, on the bench PC, and creates the release, so
 every release has Linux; Windows and macOS are added after it.
 
 | OS | Runner label | Requirements | Packaging script |
