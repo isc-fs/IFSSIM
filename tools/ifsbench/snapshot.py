@@ -13,8 +13,12 @@ How (decision B5 of the Benchweb v1 plan):
 2. A submodule with changes (or whose HEAD isn't on any remote branch) is snapshotted first in
    its own repository and pushed there; the parent's commit points at that snapshot.
 3. ``git push <remote> <commit>:refs/bench/<user>/<id>``, with the user's own git credentials.
-   ``<id>`` is the commit's first 10 hex digits. A working copy with no changes pushes HEAD
+   ``<id>`` is the day and the commit's first 10 hex digits (``20261221-1a2b3c4d5e``): the day is how
+   old ones are found (IFSSIM's and the pipeline's bench-snapshots.yml). A working copy with no changes pushes HEAD
    itself, so the runner can still fetch it even when it was never pushed.
+
+The repositories are public, so whatever is pushed is too: ``take()`` refuses new files that look like
+keys or passwords, and ``untracked()`` lists what a caller may want to ask about first.
 
 Nothing here needs the benchweb: ``take()`` returns a ``Snapshot`` that the caller records
 (``Client.record_snapshot``). The sim's Benchmarks page (T10) imports this module as it is.
@@ -27,12 +31,22 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
 REF_USER = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
 MAX_FILE_BYTES = 50 * 1024 * 1024  # GitHub refuses 100 MB, and a runner doesn't want 50
+# new files with these names are refused, whatever is in them ...
+SECRET_NAMES = re.compile(r"""(^|/)(
+    \.env(\.(?!example$|sample$|template$|dist$)[^/]+)? | \.netrc | _netrc | \.pypirc | \.git-credentials | \.htpasswd
+  | id_(rsa|dsa|ecdsa|ed25519)(_sk)? | [^/]+\.(pem|key|p12|pfx|jks|kdbx|ppk)
+  | (client_secret|credentials?|secrets?|service[-_]account)[^/]*\.(json|ya?ml|toml|ini|txt|env)
+)$""", re.I | re.X)
+# ... and any changed file that adds (or drops) a line with one of these
+SECRET_TEXT = (r"-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40}"
+               r"|AKIA[0-9A-Z]{16}|xox[abpr]-[A-Za-z0-9-]{10}|hooks\.slack\.com/services/T|discord(app)?\.com/api/webhooks/[0-9]")
 MAX_FILES = 5000  # more than this is almost always a build folder .gitignore misses
 
 
@@ -226,6 +240,32 @@ def _changed_files(g: Git, base: str, commit: str) -> list[dict[str, str]]:
     return files
 
 
+def _secrets(g: Git, base: str, tree: str, files: list[dict[str, str]]) -> list[str]:
+    """New files named like a key or password file, and changed ones whose changes hold one."""
+    new = {f["path"] for f in files if f["status"] != "D"}
+    found = {f["path"] for f in files if f["status"] in ("A", "R", "C") and SECRET_NAMES.search(f["path"])}
+    out = g.run("diff-tree", "-r", "-z", "--no-commit-id", "--name-only", "--no-renames", "--diff-filter=AM", "-G",
+                SECRET_TEXT, base, tree).stdout
+    return sorted(found | (new & set(out.split("\0"))))
+
+
+def untracked(path: Path | str = ".") -> dict[str, list[str]]:
+    """Files git doesn't track that a snapshot of ``path`` would push, per repository (its submodules
+    too): the ones their owner may not know they are publishing."""
+    top = toplevel(Path(path))
+    g = Git(top)
+    url = g.out("remote", "get-url", push_remote(g), check=False)
+    out: dict[str, list[str]] = {}
+    mine = [p for p in g.run("ls-files", "-z", "--others", "--exclude-standard").stdout.split("\0") if p]
+    if mine:
+        out[repo_slug(url)] = mine
+    for sub in _submodules(g):
+        if (top / sub.path / ".git").exists():
+            for slug, files in untracked(top / sub.path).items():
+                out.setdefault(slug, []).extend(files)
+    return out
+
+
 def _too_big(g: Git, tree: str, files: list[dict[str, str]], max_bytes: int) -> list[str]:
     paths = [f["path"] for f in files if f["status"] != "D"]
     if not paths:
@@ -268,7 +308,7 @@ Log = Callable[[str], None]
 
 def take(path: Path | str = ".", user: str = "", push: bool = True, remote: str | None = None,
          kind: str | None = None, max_file_bytes: int = MAX_FILE_BYTES, max_files: int = MAX_FILES,
-         log: Log = lambda _m: None) -> Snapshot:
+         log: Log = lambda _m: None, allow_secrets: bool = False) -> Snapshot:
     """Snapshot the working copy at ``path`` (and dirty submodules) and push it under
     ``refs/bench/<user>/``. ``push=False`` builds the commits only (a dry run)."""
     if not REF_USER.fullmatch(user or ""):
@@ -301,7 +341,7 @@ def take(path: Path | str = ".", user: str = "", push: bool = True, remote: str 
             log(f"{sub.path}: snapshotting the submodule in its own repository first")
             try:
                 subs[sub.path] = take(top / sub.path, user=user, push=push, kind=None,
-                                      max_file_bytes=max_file_bytes, max_files=max_files, log=log)
+                                      max_file_bytes=max_file_bytes, max_files=max_files, log=log, allow_secrets=allow_secrets)
             except SnapshotError as e:
                 raise SnapshotError(f"submodule {sub.path}: {e}")
 
@@ -335,6 +375,11 @@ def take(path: Path | str = ".", user: str = "", push: bool = True, remote: str 
         if big:
             raise SnapshotError(f"files over {max_file_bytes // 1048576} MiB in {top}: {', '.join(big[:5])}. "
                                 "Add them to .gitignore (or track them with Git LFS), or raise the limit")
+        secret = [] if allow_secrets else _secrets(g, base, tree, files)
+        if secret:
+            raise SnapshotError(f"these look like keys or passwords, and everyone who can see {slug} on GitHub could read "
+                                f"them: {', '.join(secret[:5])}{' ...' if len(secret) > 5 else ''}. Add them to .gitignore "
+                                "or move them out of the repository (ifsbench: --allow-secrets if they are harmless)")
         msg = _message(branch, base, files, subs)
         commit = g.out("commit-tree", tree, "-p", base, input=msg, env=_identity(g, user))
 
@@ -343,7 +388,7 @@ def take(path: Path | str = ".", user: str = "", push: bool = True, remote: str 
     if upstream:
         n = g.run("rev-list", "--count", f"{upstream}..{base}", check=False).stdout.strip()
         ahead = int(n) if n.isdigit() else 0
-    snap = Snapshot(repo=slug, kind=kind, path=str(top), remote=rem, ref=f"refs/bench/{user}/{commit[:10]}",
+    snap = Snapshot(repo=slug, kind=kind, path=str(top), remote=rem, ref=f"refs/bench/{user}/{time.strftime('%Y%m%d', time.gmtime())}-{commit[:10]}",
                     commit=commit, base=base, branch=branch, files=files, submodules=subs,
                     upstream=upstream, ahead=ahead)
     if push:
@@ -356,7 +401,7 @@ def take(path: Path | str = ".", user: str = "", push: bool = True, remote: str 
 
 
 def delete(path: Path | str, ref: str, remote: str | None = None) -> None:
-    """Delete a snapshot ref from the remote (the benchweb also prunes them after 30 days)."""
+    """Delete a snapshot ref from the remote (old ones are also cleaned up, bench-snapshots.yml in each repository)."""
     if not ref.startswith("refs/bench/"):
         raise SnapshotError(f"{ref} isn't a snapshot ref")
     g = Git(toplevel(Path(path)))
