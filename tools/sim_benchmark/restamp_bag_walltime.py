@@ -4,7 +4,7 @@ sim-time stamp clumping (IMU dt-median=0, 52% of preintegration steps at
 dt<1e-5) is what's corrupting SLAM's IMU prior.
 
 Only the topics the SLAM benchmark reads as *headered* are restamped
-(/imu, /odom, /testing_only/odom, /lidar/Lidar1); everything else is passed
+(/imu, /odom, /testing_only/odom, the LiDAR); everything else is passed
 through byte-for-byte. The write timestamp is kept = original bag_t.
 
     python restamp_bag_walltime.py results/capture/<bag>  [--out <name>]
@@ -16,7 +16,7 @@ import argparse
 from common import maybe_reexec_in_docker, resolve_benchmark_path
 
 # Headered topics the slam benchmark integrates on.
-RESTAMP = {"/imu", "/odom", "/testing_only/odom", "/lidar/Lidar1"}
+RESTAMP = {"/imu", "/odom", "/testing_only/odom", "/lidar/Lidar1", "/lidar_points"}
 
 
 def main() -> None:
