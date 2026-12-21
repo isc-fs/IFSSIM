@@ -8,6 +8,7 @@ from pathlib import Path
 from statistics import mean, median
 
 from common import (
+    bag_lidar_topic,
     bag_storage_id,
     default_results_root,
     make_run_dir,
@@ -207,7 +208,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Offline perception benchmark runner.")
     ap.add_argument("bag")
     ap.add_argument("--strategy", default="base", choices=["base"])
-    ap.add_argument("--lidar-topic", default="/lidar/Lidar1")
+    ap.add_argument(
+        "--lidar-topic",
+        help="default: /lidar/Lidar1 if the bag has it (older bags), else /lidar_points",
+    )
     ap.add_argument("--odom-topic", default="/testing_only/odom")
     ap.add_argument("--track-topic", default="/testing_only/track")
     ap.add_argument("--match-gate-m", type=float, default=1.5)
@@ -331,6 +335,7 @@ def main() -> None:
     )
     args = ap.parse_args()
     bag_path = resolve_benchmark_path(args.bag)
+    args.lidar_topic = args.lidar_topic or bag_lidar_topic(bag_path)
     overrides = pipeline_overrides.load(args.pipeline_overrides)
     pipeline_overrides.only(overrides, "cone_detection")
 

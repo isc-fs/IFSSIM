@@ -58,6 +58,17 @@ def bag_topic_names(bag_uri: str | Path) -> set[str]:
     return names
 
 
+# The LiDAR topic of a bag, in order of preference: the sim bridge's name until July 2026, then the
+# one it shares with the car's Hesai driver since.
+LIDAR_TOPICS = ("/lidar/Lidar1", "/lidar_points")
+
+
+def bag_lidar_topic(bag_uri: str | Path) -> str:
+    """The first of ``LIDAR_TOPICS`` the bag has (the first of all when it has none)."""
+    have = bag_topic_names(bag_uri)
+    return next((t for t in LIDAR_TOPICS if t in have), LIDAR_TOPICS[0])
+
+
 def dv_pipeline_ros_setup_shell() -> str:
     """Shell snippet matching dv_pipeline_stack entrypoint ROS env (includes fs_msgs)."""
     return (

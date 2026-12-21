@@ -13,7 +13,7 @@ from common import bag_topic_names, dv_pipeline_ros_setup_shell
 
 
 DEFAULT_TOPICS = [
-    "/lidar/Lidar1",
+    "/lidar_points",
     "/imu",
     "/motor_rpm",
     "/odom",  # optional: SLAM benchmark can synthesize from IMU/RPM if omitted
