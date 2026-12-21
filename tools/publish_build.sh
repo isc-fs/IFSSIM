@@ -224,10 +224,12 @@ ZIP="$ROOT/dist/$NAME"
 case "$OS" in
     windows) SRC="$ROOT/dist/IFSSIM-v${VERSION}-Windows-x64.zip" ;;
     mac)     SRC="$ROOT/dist/IFSSIM-v${VERSION}-Mac.zip" ;;
-    linux)   # package_linux.sh leaves the staged tree; zip it here.
+    linux)   # package_linux.sh leaves the staged tree; zip it here, without the
+             # debugger's symbols (.debug, over half the zip). The .sym stays:
+             # it is small, and what UE looks function names up in after a crash.
              [ -d "$ROOT/Saved/StagedBuilds/Linux" ] || { echo "ERROR: no Saved/StagedBuilds/Linux." >&2; exit 1; }
              rm -f "$ZIP"
-             ( cd "$ROOT/Saved/StagedBuilds/Linux" && zip -ryq "$ZIP" . ) ;;
+             ( cd "$ROOT/Saved/StagedBuilds/Linux" && zip -ryq "$ZIP" . -x '*.debug' ) ;;
 esac
 if [ "$OS" != "linux" ] && [ "$SRC" != "$ZIP" ]; then
     [ -f "$SRC" ] || { echo "ERROR: $SRC not found." >&2; exit 1; }

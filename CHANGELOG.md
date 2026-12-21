@@ -23,6 +23,8 @@ shipping pipeline, documentation.
 
 ### Changed
 
+- **The Linux build to download is less than half the size**: about 600 MB instead of 1.3 GB. The zip leaves out the
+  debugger's symbols (`.debug`), which running the sim doesn't need.
 - **`tools/ifsbench` is ifsbench 0.1.3.** Signing out of the benchweb on the Benchmarks page now ends the session
   there too. A "my working copy" snapshot is refused when it holds files that look like keys or passwords, since
   the repositories are public, and its name starts with the day (`refs/bench/<you>/20261221-1a2b3c4d5e`).
