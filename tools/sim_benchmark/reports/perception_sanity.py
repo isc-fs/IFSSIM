@@ -33,7 +33,7 @@ ID = "perception-sanity"
 INPUT = "perception_sanity.json"
 VERSION = 1
 ROLES = (  # (role, legend name, colour, marker size, marker shape: roles don't rely on colour alone)
-    ("ground", "ground (RANSAC inliers)", "$edge", 1.3, "circle"),
+    ("ground", "ground", "$edge", 1.3, "circle"),  # and which method: ground_name()
     ("above", "sent to clustering", "$s1", 2.0, "circle"),
     ("flat", "removed: flat-cell filter", "$s4", 2.2, "square"),
     ("veto", "removed: tall-column veto", "$s5", 2.2, "diamond"),
@@ -65,6 +65,12 @@ def _pick(pts: dict[str, list], keep: list[int]) -> dict[str, list]:
     return {k: [pts[k][i] for i in keep] for k in ("x", "y", "z")}
 
 
+def ground_name(scan: dict) -> str:
+    """How the scan's ground was found (records from before ``ground_method`` was kept: RANSAC)."""
+    method = str(scan.get("ground_method") or "ransac")
+    return "RANSAC" if method == "ransac" else method
+
+
 # ---------------------------------------------------------------- charts
 def ground_removal(rec: dict) -> tuple[list, dict]:
     pts, scan = rec["points"], rec["scan"]
@@ -75,6 +81,8 @@ def ground_removal(rec: dict) -> tuple[list, dict]:
             continue
         # the ground is thinned for drawing; its legend counts all of it
         n = int(scan.get("n_ground", len(keep))) if role == "ground" else len(keep)
+        if role == "ground":
+            name += f" ({ground_name(scan)}{' inliers' if ground_name(scan) == 'RANSAC' else ''})"
         data.append({
             "type": "scatter3d", "mode": "markers", **_pick(pts, keep), "name": f"{name} ({n:,})",
             "marker": {"size": size, "color": colour, "symbol": symbol},
@@ -228,7 +236,7 @@ def build(run: Path, out: Path) -> Path:
     r = Report(out, ID, f"{n_accepted} of {n_clusters} clusters became cones", subject(run, scan))
     for label, key, unit, note in (
         ("Points in the scan", "n_input", "", "after the range crop"),
-        ("Ground points", "n_ground", "", "removed by RANSAC"),
+        ("Ground points", "n_ground", "", f"removed by {ground_name(scan)}"),
         ("Points clustered", "n_clustered", "", "sent to DBSCAN"),
         ("Cone fits", "n_fitted", "", "clusters that reached the fit"),
         ("Cones accepted", "n_accepted", "", "passed the residual gate"),

@@ -11,6 +11,9 @@ computed it (nothing is re-implemented):
 * ``clustering_separation_rt`` -> DBSCAN labels, and the ground plane
 * ``_fit_cluster``           -> every cone fit, with the points it used
 
+A pipeline since IFS09-DV-PIPELINE #44 reports all of that itself, to a ``ScanObserver``: nothing is
+wrapped there, and its own verdict on each cluster is recorded.
+
 The per-cluster gates of ``detect`` are replayed to say why each cluster was kept
 or dropped; if the replay ever disagrees with ``detect`` it raises instead of
 drawing something wrong. Every point is expressed in the frame the fit runs in:
@@ -87,6 +90,11 @@ def capture(xyz, config=None) -> StageCapture:
     """Run ``detect`` on ``xyz`` with ``config`` (default: the pipeline defaults), recording every stage."""
     import numpy as np
 
+    import detector_api
+
+    if detector_api.STAGED:
+        return _capture_observed(xyz, config or detector_api.ConeDetectionConfig())
+
     import cone_detection.cone_detection as cd
 
     cfg = config or cd.ConeDetectionConfig()
@@ -162,6 +170,57 @@ def capture(xyz, config=None) -> StageCapture:
     return cap
 
 
+def _capture_observed(xyz, cfg) -> StageCapture:
+    """:func:`capture` for a pipeline whose detector takes a ``ScanObserver``."""
+    import numpy as np
+
+    from cone_detection.detector import RealtimeConeDetector
+    from cone_detection.ground.alignment import ground_rotation_matrix, plane_floor_z
+    from cone_detection.instrumentation import ScanObserver
+
+    cap = StageCapture(n_raw=len(xyz), n_nonfinite=int((~np.isfinite(xyz).all(axis=1)).sum()))
+    dropped: dict = {}
+
+    class Recorder(ScanObserver):
+        def ground_removed(self, scan, non_ground_mask, plane):
+            cap.cropped = np.array(scan)
+            cap.ground_mask = ~np.asarray(non_ground_mask, dtype=bool)
+            cap.plane = np.array(plane)
+
+        def points_filtered(self, name, points, keep_mask):
+            dropped[name] = points[:0] if keep_mask is None else points[~keep_mask]
+
+        def points_capped(self, before, after):
+            cap.guard_dropped = rows_not_in(before, after)
+
+        def clustered(self, labels, points, plane):
+            cap.labels, cap.clustered = np.array(labels), np.array(points)
+
+        def cluster_judged(self, cluster, rejected_by, reason, fit, fit_points):
+            info = ClusterInfo(label=int(cluster.label), points=np.array(cluster.points), fate=reason,
+                               accepted=rejected_by is None)
+            if fit is not None:
+                cap.fits.append((np.array(fit_points), tuple(fit)))
+                info.fit = {**fit._asdict(), "clean": cap.fits[-1][0], "range": cluster.range_m,
+                            "height": cluster.height_m}
+            cap.clusters.append(info)
+
+    cap.cones = RealtimeConeDetector(cfg).detect(xyz, observer=Recorder()).cones
+    if cap.cropped is None:
+        return cap  # nothing left after the range crop
+    unknown = set(dropped) - {"flat_cell", "column_veto"}
+    if unknown:
+        raise RuntimeError(f"the detector has filters this capture doesn't know: {sorted(unknown)}")
+    cap.rotation = ground_rotation_matrix(cap.plane)
+    cap.floor_z = plane_floor_z(cap.plane)
+    none = np.zeros((0, 3))
+    cap.flat_dropped = dropped.get("flat_cell", none)
+    cap.vetoed = dropped.get("column_veto", none)
+    if cap.guard_dropped is None:
+        cap.guard_dropped = none
+    return cap
+
+
 def classify_clusters(cap: StageCapture, cfg) -> None:
     """Replay detect()'s per-cluster gates to label each cluster's fate.
 
@@ -218,14 +277,14 @@ def classify_clusters(cap: StageCapture, cfg) -> None:
 
 def template_fits(clean, config=None) -> list[dict]:
     """Fit BOTH FSAE templates to ``clean`` with the pipeline's solver settings (for display)."""
-    import cone_detection.cone_fit as cf
-    from cone_detection.cone_detection import ConeDetectionConfig
+    import detector_api as cf
+    from detector_api import ConeDetectionConfig
 
     cfg = config or ConeDetectionConfig()
     out = []
     for kind, c_fix, d_fix in (
-        ("small", cf._CONE_SMALL_C, cf._CONE_SMALL_D),
-        ("big", cf._CONE_BIG_C, cf._CONE_BIG_D),
+        ("small", cf.CONE_SMALL_C, cf.CONE_SMALL_D),
+        ("big", cf.CONE_BIG_C, cf.CONE_BIG_D),
     ):
         a, b, c, d, mse = cf.cone_fit_template(
             clean, c_fix, d_fix, solver=cfg.cone_fit_solver, maxiter=cfg.template_fit_maxiter
@@ -264,7 +323,7 @@ def to_record(cap: StageCapture, config=None, *, meta: dict | None = None,
     """JSON-ready record: one row per point (role, cluster, used by the fit) and one per cluster."""
     import numpy as np
 
-    from cone_detection.cone_detection import ConeDetectionConfig
+    from detector_api import ConeDetectionConfig
 
     cfg = config or ConeDetectionConfig()
     rec: dict = {"version": FORMAT_VERSION, "scan": dict(meta or {})}
@@ -322,6 +381,7 @@ def to_record(cap: StageCapture, config=None, *, meta: dict | None = None,
         n_nonfinite=cap.n_nonfinite,
         n_input=int(len(cap.cropped)),
         n_ground=int(cap.ground_mask.sum()),
+        ground_method=cfg.ground_method,
         ground_stride=stride,
         n_clustered=int(len(cap.clustered)) if cap.clustered is not None else 0,
         n_flat_dropped=int(len(cap.flat_dropped)),

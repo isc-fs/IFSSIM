@@ -51,6 +51,10 @@ shipping pipeline, documentation.
   all listed at once, each with what to do, before the hour-long build. `--check` stops after the checks.
   On Windows `tools\publish_build.cmd` runs it from PowerShell or cmd with Git Bash (plain `bash` there is
   WSL's), whatever the script execution policy.
+- **The perception benchmark runs on the pipeline's current `dev`.** Since cone detection was split into
+  stage packages, the benchmark could not import it. It now runs on that layout and the earlier one, with the
+  same numbers on the earlier one, and the report names the ground removal method the scan used (`mrf` is the
+  new default). `--ransac-ablation` no longer hangs: it warmed up RANSAC with a single point.
 
 ### Added
 - **Foxglove on a running benchweb job from the Benchmarks page.** The Foxglove button on a running runner job makes the Mission Control backend serve `ws://localhost:8767` through the benchweb's relay (IFS-DV-BENCHWEB v0.3.0, runner agent 0.1.6 or newer); *Copy address* puts it on the clipboard for Foxglove or Lichtblick. `tools/ifsbench/` is re-vendored from v0.3.0 (ifsbench 0.1.2, adds `foxglove.py`).

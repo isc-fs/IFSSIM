@@ -8,6 +8,7 @@ from statistics import mean, median
 STAGE_KEYS = (
     "decode_ms",
     "ransac_ms",
+    "ground_ms",  # its name since the pipeline has other ground methods than RANSAC
     "rotate_ms",
     "dbscan_ms",
     "cluster_prep_ms",
@@ -21,6 +22,7 @@ PIPELINE_STAGE_KEYS = (
     "fit_ms",
     "dbscan_ms",
     "ransac_ms",
+    "ground_ms",
     "rotate_ms",
     "cluster_prep_ms",
 )
@@ -29,6 +31,7 @@ STAGE_COLORS = {
     "fit_ms": "#c62828",
     "dbscan_ms": "#ef6c00",
     "ransac_ms": "#1565c0",
+    "ground_ms": "#1565c0",
     "rotate_ms": "#7b1fa2",
     "cluster_prep_ms": "#546e7a",
 }

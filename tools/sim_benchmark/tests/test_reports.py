@@ -84,6 +84,16 @@ def test_ground_chart_draws_every_role_and_counts_all_the_ground(tmp_path):
     assert sum(len(t["x"]) for t in g["data"]) == 8  # no point of the record is left out
 
 
+def test_the_report_names_the_ground_method_the_run_used(tmp_path):
+    run = run_folder(tmp_path)
+    rec = json.loads((run / ps.INPUT).read_text())
+    rec["scan"]["ground_method"] = "mrf"
+    (run / ps.INPUT).write_text(json.dumps(rec))
+    doc = json.loads(ps.build(run, tmp_path / "out").read_text())
+    assert next(m["note"] for m in doc["metrics"] if m["label"] == "Ground points") == "removed by mrf"
+    assert figure(tmp_path / "out", "ground")["data"][0]["name"] == "ground (mrf) (40)"
+
+
 def test_cluster_chart_has_each_fate_and_marks_accepted_cones(tmp_path):
     ps.build(run_folder(tmp_path), tmp_path / "out")
     c = figure(tmp_path / "out", "clusters")

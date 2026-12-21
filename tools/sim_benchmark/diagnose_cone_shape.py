@@ -75,8 +75,7 @@ def main() -> None:
 
     import numpy as np
 
-    from cone_detection.cone_detection import ConeDetectionConfig, clustering_separation_rt
-    from cone_detection.cone_fit import cone_fit_varpro
+    from detector_api import ConeDetectionConfig, cone_fit_varpro, segment
 
     bag_path = resolve_benchmark_path(args.bag)
     buckets = _read_bag_by_topic(str(bag_path), {args.lidar_topic, args.odom_topic, args.track_topic})
@@ -106,7 +105,7 @@ def main() -> None:
         xyz = _pointcloud_to_xyz(cloud)
         r2 = xyz[:, 0] ** 2 + xyz[:, 1] ** 2
         xyz = xyz[r2 <= cfg.input_range_crop_m ** 2]
-        labels, pts, _ = clustering_separation_rt(xyz, cfg)
+        labels, pts = segment(xyz, cfg)
         n_scans += 1
         if len(labels) == 0:
             continue

@@ -121,8 +121,8 @@ def read_scan(bag: str, topic_override: str | None, scan_index: int):
     from rosbag2_py import ConverterOptions, SequentialReader, StorageFilter, StorageOptions
     from rosidl_runtime_py.utilities import get_message
 
-    from cone_detection.cone_detection_node import ConeDetectionNode
     from common import bag_storage_id
+    from detector_api import pointcloud2_to_xyz
 
     reader = SequentialReader()
     reader.open(
@@ -146,7 +146,7 @@ def read_scan(bag: str, topic_override: str | None, scan_index: int):
         if seen == scan_index:
             msg = deserialize_message(raw, msg_cls)
             # Same decoder as the live node (handles the packed 26-byte Hesai layout).
-            return ConeDetectionNode.pointcloud2_to_xyz(msg), topic, t_ns
+            return pointcloud2_to_xyz(msg), topic, t_ns
         seen += 1
     raise SystemExit(f"{bag}: only {seen} scans on {topic}, asked for index {scan_index}")
 
