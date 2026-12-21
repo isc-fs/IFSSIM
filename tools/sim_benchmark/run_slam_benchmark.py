@@ -4,6 +4,8 @@ import argparse
 from pathlib import Path
 
 from common import (
+    LIDAR_TOPICS,
+    bag_lidar_topic,
     bag_storage_id,
     default_results_root,
     make_run_dir,
@@ -22,9 +24,9 @@ from report_html import write_run_report
 from odom_from_bag import ODOM_SENSOR_TOPICS, synthesize_supervisor_odom
 from slam_metrics import (
     BASE_TOPICS,
-    GT_CONE_TRIGGER_TOPIC,
     aggregate_pose_steps,
     aggregate_slam,
+    gt_cone_trigger,
     infer_steering_angle_units,
     map_stats_to_dict,
     map_to_rows,
@@ -62,7 +64,7 @@ def _load_bag_events(bag: str) -> tuple[list[tuple[int, str, object]], dict[str,
     classes = _topic_classes(reader)
     topics = (
         BASE_TOPICS
-        | {"/testing_only/track", GT_CONE_TRIGGER_TOPIC}
+        | {"/testing_only/track", bag_lidar_topic(bag)}
         | set(ODOM_SENSOR_TOPICS)
     )
     buckets: dict[str, list[tuple[int, object]]] = {t: [] for t in topics}
@@ -259,6 +261,7 @@ def main() -> None:
         err_field="supervisor_err_m",
     )
 
+    cone_trigger = gt_cone_trigger({t for t, msgs in buckets.items() if msgs})
     summary: dict = {
         "module": "slam",
         "strategy": args.strategy,
@@ -266,9 +269,7 @@ def main() -> None:
         "motion_model": motion_model,
         "has_supervisor_odom": has_supervisor_odom,
         "odom_source": odom_source,
-        "cone_trigger": GT_CONE_TRIGGER_TOPIC
-        if buckets.get(GT_CONE_TRIGGER_TOPIC)
-        else "/testing_only/track",
+        "cone_trigger": cone_trigger,
         "gt_track_cones": len(world_track),
         "gt_range_m": args.gt_range_m,
         "gt_min_range_m": args.gt_min_range_m,
@@ -304,9 +305,9 @@ def main() -> None:
             "WARNING: no /odom in bag and could not synthesize it "
             "(need /imu and /motor_rpm at minimum). SLAM runs without pose prior (#545)."
         )
-    if not buckets.get(GT_CONE_TRIGGER_TOPIC):
+    if cone_trigger not in LIDAR_TOPICS:
         print(
-            f"Note: no {GT_CONE_TRIGGER_TOPIC} in bag — GT cones injected on "
+            f"Note: no {' or '.join(LIDAR_TOPICS)} in bag — GT cones injected on "
             "/testing_only/track only (sparse)."
         )
 

@@ -34,7 +34,8 @@ shipping pipeline, documentation.
 - **Simulator bags recorded today can be benchmarked.** The sim's LiDAR topic has been `/lidar_points` since
   July, but `capture_benchmark_bag.py` still recorded `/lidar/Lidar1`, so new bags had no LiDAR, and the
   perception benchmark read only that name. New bags record `/lidar_points`; the benchmark reads whichever
-  the bag has, `/lidar/Lidar1` first, so older bags score as before.
+  the bag has, `/lidar/Lidar1` first, so older bags score as before. So does the SLAM benchmark, which times
+  its ground-truth cones by the LiDAR: on new bags it got a handful of them and its errors were meaningless.
 
 - **A sim on Latest sees every new dev build.** `latest-dev` kept its first publish date, and the updater
   takes a build only if it was published after its own commit, so a sim built from a later commit said "Up

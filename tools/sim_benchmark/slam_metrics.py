@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from statistics import median
 from typing import Any
 
+from common import LIDAR_TOPICS
 from perception_metrics import (
     Cone2D,
     WorldCone,
@@ -20,7 +21,12 @@ from perception_metrics import (
 )
 
 BASE_TOPICS = {"/imu", "/motor_rpm", "/odom", "/testing_only/odom"}
-GT_CONE_TRIGGER_TOPIC = "/lidar/Lidar1"
+
+
+def gt_cone_trigger(topics) -> str:
+    """The topic whose messages time the ground-truth cones: the bag's LiDAR (one injection per scan),
+    or the latched track, a few messages per bag, when it has none."""
+    return next((t for t in LIDAR_TOPICS if t in topics), "/testing_only/track")
 
 
 @dataclass
@@ -823,7 +829,7 @@ def replay_slam(
     # wall-vs-sim clock-stretch to undo. (estimate_imu_time_scale is kept as a
     # standalone diagnostic: run it on a fresh bag to confirm scale ~ 1.0.)
     out = ReplayResult(wheel_steer_units=steer_units, params=params)
-    use_lidar_trigger = any(t == GT_CONE_TRIGGER_TOPIC for _, t, _ in events)
+    cone_trigger = gt_cone_trigger({t for _, t, _ in events})
     imu_idx = 0
     prev_filter_err: float | None = None
     prev_imu_only_err: float | None = None
@@ -1014,14 +1020,12 @@ def replay_slam(
                 pt = _record_traj(node, t_s)
                 if pt is not None:
                     out.trajectory.append(pt)
-            elif topic == GT_CONE_TRIGGER_TOPIC and use_lidar_trigger:
+            elif topic == cone_trigger:
                 pass  # fall through to GT cone injection below
-            elif not use_lidar_trigger and topic == "/testing_only/track":
-                pass
             else:
                 continue
-            if topic in (GT_CONE_TRIGGER_TOPIC, "/testing_only/track"):
-                if topic == GT_CONE_TRIGGER_TOPIC:
+            if topic == cone_trigger:
+                if topic in LIDAR_TOPICS:
                     odom = odom_for_lidar_scan(
                         odom_msgs,
                         event_t_ns,

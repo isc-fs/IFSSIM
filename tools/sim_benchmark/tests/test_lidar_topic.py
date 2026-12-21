@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import capture_benchmark_bag  # noqa: E402
 import common  # noqa: E402
+import slam_metrics  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -30,3 +31,16 @@ def test_bag_lidar_topic(tmp_path: Path, topics: list[str], want: str) -> None:
 
 def test_a_new_bag_records_the_topic_the_bridge_publishes() -> None:
     assert "/lidar_points" in capture_benchmark_bag.DEFAULT_TOPICS
+
+
+@pytest.mark.parametrize(
+    ("topics", "want"),
+    [
+        ({"/imu", "/testing_only/track", "/lidar/Lidar1"}, "/lidar/Lidar1"),
+        ({"/imu", "/testing_only/track", "/lidar_points"}, "/lidar_points"),
+        ({"/lidar_points", "/lidar/Lidar1"}, "/lidar/Lidar1"),  # never both: one injection per scan
+        ({"/imu", "/testing_only/track"}, "/testing_only/track"),
+    ],
+)
+def test_the_slam_benchmark_times_ground_truth_cones_by_the_bags_lidar(topics: set[str], want: str) -> None:
+    assert slam_metrics.gt_cone_trigger(topics) == want
