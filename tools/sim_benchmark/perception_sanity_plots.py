@@ -47,7 +47,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from common import _in_ros_env, dv_pipeline_ros_setup_shell, repo_root, results_dir
+from common import LIDAR_TOPICS, _in_ros_env, dv_pipeline_ros_setup_shell, repo_root, results_dir
 from perception_sanity import StageCapture
 from perception_sanity import capture as run_instrumented
 from perception_sanity import pipeline_path as _pipeline_path
@@ -56,9 +56,6 @@ from perception_sanity import template_fits as _template_fits
 from perception_sanity import to_ground_frame as _to_ground_frame
 
 PLOTLY_JS = "https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.0/plotly.min.js"
-
-# Preferred LiDAR topics: sim bridge, then the Hesai driver on the car.
-LIDAR_TOPICS = ("/lidar/Lidar1", "/lidar_points")
 
 CLUSTER_COLORS = (
     "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
