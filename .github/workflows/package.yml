@@ -3,7 +3,11 @@ name: Package builds
 # Builds the sim and adds each OS's zip to the GitHub Release the sim's
 # updater reads, with tools/publish_build.sh: the same script a person runs
 # by hand (docs/TEAM_SETUP.md, "Publishing a build"). A v* tag publishes
-# Stable; a merge to dev publishes Latest.
+# Stable. Latest (latest-dev) is built on demand, not on every merge to dev:
+# each build is about an hour on each OS and a checkout of the assets from
+# Git LFS, whose monthly download allowance the whole org shares. Ask for it
+# on the benchweb's Releases page ("Dev build"), which runs the same script
+# on a runner PC, or start this workflow by hand (Actions, Run workflow).
 #
 # Linux first, on the bench PC: it creates the release, so every release has
 # Linux. Windows and macOS follow on runners their owners registered with
@@ -14,7 +18,6 @@ name: Package builds
 on:
   push:
     tags: ['v*.*.*']
-    branches: [dev]
   workflow_dispatch:
     inputs:
       channel:

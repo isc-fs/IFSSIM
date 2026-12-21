@@ -114,9 +114,10 @@ and says on the main menu when a newer build is out.
 
 ### Publishing a build
 
-Every release has Linux: the bench PC builds it on each `v*` tag and merge
-to `dev`, and creates the release. Windows and macOS are added by whoever
-has the sim on that OS, with write access and UE 5.8:
+Every release has Linux: the bench PC builds it on each `v*` tag and
+creates the release. Windows and macOS are added by whoever has the sim on
+that OS, with write access and UE 5.8, or by a runner PC from the benchweb's
+Releases page:
 
 ```bash
 tools/publish_build.sh latest   # the last build of dev, on `latest-dev`
@@ -141,8 +142,11 @@ without building.
   release with Linux. Then `git checkout v1.2.0` and
   `tools/publish_build.sh stable` adds your OS. If the bench PC is down,
   `--first` creates the release from your OS.
-- **Latest:** from `dev`, up to date. The script only moves `latest-dev`
-  forward, so publishing from an older commit does nothing.
+- **Latest:** from `dev`, up to date. Nothing builds it on a merge to
+  `dev`: ask for it on the benchweb's Releases page (**Dev build**, one
+  button per OS), or run the script from `dev`. The script only moves
+  `latest-dev` forward, so publishing from an older commit does nothing, and
+  a newer commit replaces every OS's zip, so build each OS you need.
 
 The script refuses another commit than the tag's and a version older than
 the newest release (Stable would go back), and skips an OS already there. Each zip
