@@ -24,6 +24,9 @@ shipping pipeline, documentation.
 
 ### Fixed
 
+- **A sim on Latest sees every new dev build.** `latest-dev` kept its first publish date, and the updater
+  takes a build only if it was published after its own commit, so a sim built from a later commit said "Up
+  to date" for good. `tools/publish_build.sh latest` now makes the release anew for each commit.
 - **The sim opens on its main menu again.** The shipped `settings.json` had it off, so in a published build
   nobody could reach Settings, UPDATES or see that a newer build was out.
 - **`package_linux.sh` no longer hangs on PCs where RunUAT's dependency scan never exits.** When UE's
