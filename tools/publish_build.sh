@@ -16,7 +16,8 @@
 #         Config/DefaultGame.ini for a new release: it must be newer than
 #         every release, so the updater's Stable never goes back.
 # latest: dev's commits only, and only forward. A newer commit moves
-#         `latest-dev` (dropping the older builds on it); the same commit adds
+#         `latest-dev` and makes its release anew (dropping the older builds,
+#         with a new publish date for the updater); the same commit adds
 #         this OS's zip, IFSSIM-v<version>-<commit>-<os>.zip (the commit tells
 #         the updater it's another build).
 #
@@ -249,21 +250,24 @@ if [ "$CHANNEL" = "stable" ]; then
     gh release upload "$TAG" "$ZIP" "$ZIP.sha256"
 else
     if [ "$(tag_commit latest-dev)" != "$HEAD_SHA" ]; then
-        # Another commit: move the tag, and only this commit's builds stay on it.
+        # Another commit: a new release, with only this commit's builds. An edited
+        # one keeps its first publish date, and the updater takes a build only if
+        # that is after its own commit. Release first, then the tag: if this
+        # stops halfway, running it again finishes it.
+        if gh release view latest-dev >/dev/null 2>&1; then
+            gh release delete latest-dev -y
+        fi
         git tag -f latest-dev HEAD
         git push -f origin refs/tags/latest-dev
-        if gh release view latest-dev >/dev/null 2>&1; then
-            gh release view latest-dev --json assets --jq '.assets[].name' | while read -r A; do
-                gh release delete-asset latest-dev "$A" -y
-            done
-        fi
     fi
     NOTES="The last build of dev, $COMMIT. Members on Latest get it from Settings, Updates."
     if gh release view latest-dev >/dev/null 2>&1; then
         gh release edit latest-dev --prerelease --title "Latest dev build ($COMMIT)" --notes "$NOTES"
+        gh release upload latest-dev "$ZIP" "$ZIP.sha256" --clobber
     else
-        gh release create latest-dev --prerelease --title "Latest dev build ($COMMIT)" --notes "$NOTES"
+        # With the zip in one go: gh publishes it once the files are up.
+        gh release create latest-dev "$ZIP" "$ZIP.sha256" --verify-tag --prerelease \
+            --title "Latest dev build ($COMMIT)" --notes "$NOTES"
     fi
-    gh release upload latest-dev "$ZIP" "$ZIP.sha256" --clobber
 fi
 echo "Done: $(gh release view "$TAG" --json url --jq .url)"
