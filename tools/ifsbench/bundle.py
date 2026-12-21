@@ -10,6 +10,7 @@ The bundle (a .tar.gz, decision B6) carries what the analysis pages need::
     bags.json         what stayed on the runner (bags, big files): ``ifs-runner`` sends them on request
     logs/job.log      the job's log
     maps/             every picture the runs drew
+    results/reports/  the benchmark reports (IFSSIM's run_reports.py), shown on the job's page
     results/          the run folders' small files (manifest.json, laps.csv, telemetry.csv, ...)
 
 Bags (rosbag2 folders, .mcap, .db3, .bag) and any file over 20 MiB stay on disk, listed in
@@ -190,11 +191,11 @@ def build(jobdir: Path, job: dict[str, Any], state: str, code: dict[str, Any], e
             t.add(jobdir / "spec.json", "spec.json")
         if (jobdir / "job.log").is_file():
             t.add(jobdir / "job.log", "logs/job.log")
-        reports = sorted((r for r in small if r.name == "report.json"), key=lambda r: len(r.parts))
+        reports = sorted((r for r in small if r.name == "report.json" and r.parts[0] != "reports"), key=lambda r: len(r.parts))
         if reports:
             t.add(results / reports[0], "report.json")
         for rel in small:
-            if rel.suffix in PICTURES:
+            if rel.suffix in PICTURES and rel.parts[0] != "reports":
                 t.add(results / rel, "maps/" + rel.as_posix().replace("/", "__"))
             t.add(results / rel, "results/" + rel.as_posix())
     os.replace(tmp, out)

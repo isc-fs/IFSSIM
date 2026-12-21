@@ -445,6 +445,9 @@ def build(m: Manifest) -> dict[str, Any]:
             "code_ref": {"help": sp.REF_HELP, "kinds": list(sp.REF_KINDS), "pattern": REF_PATTERN},
             "presets": _presets(m),
         },
+        # not the form's: the benchweb's Reports page lists these (run_reports.py makes them)
+        "x-reports": [{"id": r.name, "title": r.title, "about": r.about, "benchmarks": list(r.benchmarks),
+                       "script": r.script} for r in m.reports.values()],
     }
     assert set(doc["properties"]) == sp.TOP, "spec.TOP and the schema's keys differ"
     body = json.dumps(doc, sort_keys=True, default=str)
