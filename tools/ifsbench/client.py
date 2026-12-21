@@ -185,15 +185,22 @@ class Client:
             raise ApiError(r.status_code, _detail(r))
         raise ApiError(408, "the code expired; run `ifsbench login` again")
 
-    def sign_out(self) -> None:
+    def sign_out(self, everywhere: bool = False) -> bool:
+        """End the session on the benchweb and forget it here. ``everywhere``: every sign-in of yours.
+        False: the benchweb couldn't be told (offline), so the session lives there until it expires."""
         if self.session is None:
-            return
+            return True
         try:
-            self.http.post("/auth/logout", headers={"Authorization": f"Bearer {self.session.access_token}"})
-        except httpx.HTTPError:
-            pass
+            # request() renews an expired access token first: signing out needs a working one
+            self.request("POST", "/auth/logout", params={"everywhere": True} if everywhere else None)
+            told = True
+        except NotSignedIn:  # already ended there
+            told = not everywhere
+        except (httpx.HTTPError, ApiError):
+            told = False
         self.session.forget()
         self.session = None
+        return told
 
     def _refresh(self) -> bool:
         s = self.session

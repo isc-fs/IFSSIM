@@ -23,6 +23,9 @@ shipping pipeline, documentation.
 
 ### Changed
 
+- **`tools/ifsbench` is ifsbench 0.1.3.** Signing out of the benchweb on the Benchmarks page now ends the session
+  there too. A "my working copy" snapshot is refused when it holds files that look like keys or passwords, since
+  the repositories are public, and its name starts with the day (`refs/bench/<you>/20261221-1a2b3c4d5e`).
 - **`ProjectVersion` — 1.0.0 → 1.1.0.** `dev` still said 1.0.0, although v1.0.1 is out (tagged on v1.0.0's
   commit), so dev builds were named older than the newest release. They are now
   `IFSSIM-v1.1.0-<commit>-<os>.zip`, and the next release is v1.1.0.
