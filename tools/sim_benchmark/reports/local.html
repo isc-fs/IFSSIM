@@ -1,0 +1,54 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Benchmark reports</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0 auto; max-width: 110rem; padding: 1rem; background: var(--bg); color: var(--fg);
+       font: 16px/1.5 "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+h1, h2 { font-family: Jost, "Century Gothic", Futura, "Trebuchet MS", Arial, sans-serif; font-weight: 600; color: var(--title); line-height: 1.2; }
+#all { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 40rem), 1fr)); }
+.sub, .note, th { color: var(--muted); font: .8rem/1.5 "IBM Plex Mono", Consolas, "Courier New", monospace; }
+.metrics { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+.metrics > div { background: #064229; color: #fff; padding: .7rem .9rem; } .metrics b { display: block; font-size: 1.5rem; }
+.metrics .note { color: #fff; margin-top: .2rem; }
+.fig { background: var(--card); border: 1px solid var(--line); } .fig img { max-width: 100%; }
+table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--line); }
+article { min-width: 0; } .wide { overflow-x: auto; }
+</style>
+<div id=all></div>
+<script src="__PLOTLY__" integrity="__SRI__" crossorigin="anonymous"></script>
+<script>
+"use strict";
+const D = __DATA__, dark = matchMedia("(prefers-color-scheme: dark)");
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+const paint = (v) => typeof v === "string" ? (v[0] === "$" && D.colours[v.slice(1)] ? D.colours[v.slice(1)][+dark.matches] : v)
+  : Array.isArray(v) ? v.map(paint) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, paint(x)])) : v;
+function draw() {
+  for (const [k, v] of Object.entries(D.colours)) document.documentElement.style.setProperty("--" + k, v[+dark.matches]);
+  const all = document.getElementById("all"); all.replaceChildren();
+  for (const { doc, figures } of D.reports) {
+    const a = el("article"); all.append(a);
+    a.append(el("h1", "", doc.title), el("p", "sub", doc.id + (doc.subject ? " · " + doc.subject : "")));
+    const m = el("div", "metrics"); a.append(m);
+    for (const x of doc.metrics) { const d = el("div"); d.append(el("b", "", (typeof x.value === "number" ? x.value.toLocaleString("en") : x.value) + (x.unit ? " " + x.unit : "")), el("span", "", x.label), el("div", "note", x.note || "")); m.append(d); }
+    for (const s of doc.sections) {
+      a.append(el("h2", "", s.title), el("p", "", s.text || ""));
+      const f = s.figure && figures[s.figure];
+      if (typeof f === "string") { const d = el("div", "fig"), i = el("img"); i.src = f; i.alt = s.title; d.append(i); a.append(d); }
+      else if (f && !window.Plotly) a.append(el("p", "note", "This chart needs Plotly, which didn't load: it comes from " + "__PLOTLY__" + ", so the page needs internet."));
+      else if (f) {
+        const d = el("div", "fig"); a.append(d);
+        const narrow = d.clientWidth < 600 ? f.narrow : {}, { height, ...more } = narrow;
+        const base = { paper_bgcolor: "$card", plot_bgcolor: "$card", font: { color: "$fg", family: "IBM Plex Sans, Segoe UI, Arial", size: 12 }, height: height || f.height };
+        Plotly.newPlot(d, paint(f.data), paint({ ...base, ...f.layout }), { responsive: true, displaylogo: false })
+          .then(() => Object.keys(more).length && Plotly.relayout(d, paint(more)));
+      }
+      if (s.table) {
+        const w = el("div", "wide"), t = el("table"), h = el("tr"); w.append(t); t.append(h); a.append(w);
+        s.table.columns.forEach((c) => h.append(el("th", "", c)));
+        for (const r of s.table.rows) { const tr = el("tr"); r.forEach((c) => tr.append(el("td", "", c === null ? "–" : c))); t.append(tr); }
+      }
+    }
+  }
+}
+draw(); dark.addEventListener("change", draw);
+</script></html>

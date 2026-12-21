@@ -6,6 +6,7 @@ line, the bench PC's workflow or Mission Control. The manifest says:
 
 * where results go, where the preset specs are, which folders hold bags;
 * which repositories a spec's ``code:`` can pin (the repo itself, submodules);
+* the reports (``run_reports.py``) and which benchmarks produce them;
 * per benchmark: the command, its settings (name, type, flag), its parts, and
   which pipeline component each part takes overrides for (``overrides_for``
   lists more, for a benchmark that runs the whole pipeline without parts).
@@ -44,6 +45,7 @@ Paths are relative to the manifest's folder.
 from __future__ import annotations
 
 import dataclasses
+import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -115,6 +117,20 @@ class Benchmark:
 
 
 @dataclass(frozen=True)
+class ReportDef:
+    """A report ``run_reports.py`` makes from finished runs: ``script <run folder>... --out <dir>``
+    on each run folder that holds ``input`` (``runs: one``), or once on all of them (``all``)."""
+
+    name: str
+    title: str
+    script: str  # relative to the repository; pipeline/... for one of the pipeline's
+    input: str  # the file that says a run has what the report needs
+    benchmarks: tuple[str, ...]
+    about: str = ""
+    runs: str = "one"
+
+
+@dataclass(frozen=True)
 class Image:
     """The image the benchmarks run in, and how the worker picks it (``code.image: auto``):
     the registry image of the newest published ``base_branch`` commit the tested code
@@ -148,6 +164,7 @@ class Manifest:
     # bench.yaml's `boards:`: firmware {board: {repo, default}}, hil [boards],
     # vhil {system: [boards]}
     boards: dict[str, Any] = field(default_factory=dict)
+    reports: dict[str, ReportDef] = field(default_factory=dict)
 
     def with_paths(
         self, results: Path | None = None, bag_dirs: dict[str, Path] | None = None
@@ -358,7 +375,34 @@ def load(root: Path | str) -> Manifest:
         repo_urls=repo_urls,
         image=image,
         boards=_boards(doc.get("boards"), path),
+        reports=_reports(doc.get("reports"), benchmarks, path),
     )
+
+
+def _reports(doc: Any, benchmarks: dict[str, Benchmark], path: Path) -> dict[str, ReportDef]:
+    out: dict[str, ReportDef] = {}
+    for name, r in (doc or {}).items():
+        where = f"{path}: reports.{name}"
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", str(name)):
+            raise ManifestError(f"{where}: a report's name is lower case letters, digits and dashes")
+        missing = [k for k in ("title", "script", "input", "benchmarks") if not (r or {}).get(k)]
+        if missing:
+            raise ManifestError(f"{where}: {', '.join(missing)} is required")
+        unknown = sorted(set(r["benchmarks"]) - set(benchmarks))
+        if unknown:
+            raise ManifestError(f"{where}: no benchmark called {', '.join(unknown)}")
+        if r.get("runs", "one") not in ("one", "all"):
+            raise ManifestError(f"{where}: runs is one or all")
+        out[name] = ReportDef(
+            name=name,
+            title=r["title"],
+            script=r["script"],
+            input=r["input"],
+            benchmarks=tuple(r["benchmarks"]),
+            about=str(r.get("about", "")),
+            runs=r.get("runs", "one"),
+        )
+    return out
 
 
 def _boards(doc: Any, path: Path) -> dict[str, Any]:

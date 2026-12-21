@@ -12,6 +12,13 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Added
+
+- **Benchmark reports.** `tools/sim_benchmark/run_reports.py <results folder>` turns finished runs into
+  charts and numbers to look at, as a page here and on the benchweb's job page, where the runner makes them
+  at the end of each benchmark job. The first one, `perception-sanity`, draws the perception sanity scan:
+  ground removal, clustering and the cone fits. Reports are listed in `bench.yaml`; a new one is one script.
+
 ### Changed
 
 - **`ProjectVersion` — 1.0.0 → 1.1.0.** `dev` still said 1.0.0, although v1.0.1 is out (tagged on v1.0.0's

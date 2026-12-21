@@ -54,6 +54,20 @@ bags:
   # central machine points this at its own bag folder (bench-worker --bags).
   simulator: tools/sim_benchmark/results/capture
 
+# Reports: scripts that turn a finished run into charts and numbers to look at. run_reports.py runs
+# them on a results folder, and the benchweb's runner at the end of each job. The script gets the run
+# folders that hold `input` (one at a time, or all at once with `runs: all`) and --out; what it writes:
+# tools/sim_benchmark/reports/format.py
+reports:
+  perception-sanity:
+    title: Perception sanity plots
+    about: >-
+      One LiDAR scan through every stage of the cone detector: ground removal, clustering and the cone
+      fits, to check by eye what the numbers can't show.
+    benchmarks: [sim_bag] # its perception part
+    script: tools/sim_benchmark/reports/perception_sanity.py
+    input: perception_sanity.json
+
 benchmarks:
   sim_bag:
     title: Simulator bag benchmarks
