@@ -142,6 +142,8 @@ without building.
   release with Linux. Then `git checkout v1.2.0` and
   `tools/publish_build.sh stable` adds your OS. If the bench PC is down,
   `--first` creates the release from your OS.
+- **After a release:** bump `ProjectVersion` on `dev` to the next version, so
+  dev builds aren't named like a release that is already out.
 - **Latest:** from `dev`, up to date. Nothing builds it on a merge to
   `dev`: ask for it on the benchweb's Releases page (**Dev build**, one
   button per OS), or run the script from `dev`. The script only moves

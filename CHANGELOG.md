@@ -14,6 +14,9 @@ shipping pipeline, documentation.
 
 ### Changed
 
+- **`ProjectVersion` — 1.0.0 → 1.1.0.** `dev` still said 1.0.0, although v1.0.1 is out (tagged on v1.0.0's
+  commit), so dev builds were named older than the newest release. They are now
+  `IFSSIM-v1.1.0-<commit>-<os>.zip`, and the next release is v1.1.0.
 - **A merge to `dev` no longer builds and publishes Latest.** `package.yml` builds on `v*` tags (Stable)
   and when started by hand. Latest is asked for on the benchweb's Releases page (Dev build, a button per
   OS) or published by hand. Each build took the bench PC about an hour and downloaded the assets from Git
