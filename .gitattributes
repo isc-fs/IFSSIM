@@ -6,6 +6,8 @@
 *.sh text eol=lf
 # nginx image entrypoint hooks, sourced by /bin/sh (docker/mission_control_frontend)
 *.envsh text eol=lf
+# cmd.exe needs CRLF batch files (tools/publish_build.cmd)
+*.cmd text eol=crlf
 
 # Dockerfiles must stay LF — Windows clones with core.autocrlf=true otherwise
 # get CRLF inside RUN-built strings, which then leak into the image. We hit
