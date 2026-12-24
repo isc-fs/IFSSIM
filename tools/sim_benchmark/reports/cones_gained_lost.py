@@ -110,6 +110,7 @@ def _by_distance(sides: list[tuple[str, str, str, Seen]]) -> tuple[list[dict], d
     data = []
     for name, colour, dash, seen in sides:
         far = max((r for c in seen for r, _ in c.values()), default=0.0)
+        far = min(far, 500.0)  # an uploaded record can claim any range; one bin per 2 m of it
         rows = [(k * BIN_M, *recall(seen, k * BIN_M if k else -1.0, (k + 1) * BIN_M))
                 for k in range(max(1, math.ceil(far / BIN_M)))]
         rows = [(lo, v, n) for lo, v, n in rows if v is not None]

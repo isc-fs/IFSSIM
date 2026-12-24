@@ -130,3 +130,10 @@ def test_run_reports_puts_the_other_side_in(tmp_path):
     assert rr.main([*args, "--out", str(tmp_path / "alone")]) == 0
     titles = [rf.check(next((tmp_path / o / cgl.ID).iterdir()))["title"] for o in ("two", "alone")]
     assert titles[0].startswith("Gained 4") and titles[1].startswith("Saw 3 of the 4")
+
+
+def test_an_absurd_range_does_not_make_absurd_bins() -> None:
+    from reports.cones_gained_lost import _by_distance
+
+    data, _ = _by_distance([("yours", "#000", "solid", [{0: (1e12, True)}])])
+    assert len(data[0]["x"]) <= 250
