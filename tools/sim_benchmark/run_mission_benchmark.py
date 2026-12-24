@@ -909,22 +909,30 @@ def start_recording(container: str, log) -> None:
         log(f"warning: the run isn't recorded: {e}")
 
 
-def stop_recording(container: str, run_dir: Path, log) -> None:
+def stop_recording(container: str, run_dir: Path | None, log) -> None:
     """Close the recording, move it to ``run_dir/bag`` and note in the manifest how many
-    messages each topic had. Never fails the run."""
-    bag = run_dir / "bag"
-    shutil.rmtree(bag, ignore_errors=True)
+    messages each topic had. ``run_dir`` None (the run was cut short): only close it.
+    Never fails the run."""
     try:
         # SIGINT, then wait (at most 20 s) for the recorder to write its metadata
         docker("exec", container, "bash", "-c",
                f"p=$(cat {BAG_IN_STACK}.pid) && rm {BAG_IN_STACK}.pid && kill -INT $p && "
                "for i in $(seq 100); do kill -0 $p 2>/dev/null || exit 0; sleep 0.2; done; kill -9 $p")
-        r = docker("cp", f"{container}:{BAG_IN_STACK}", str(bag), timeout=300)
+        if run_dir is None:
+            return
+        bag = run_dir / "bag"
+        shutil.rmtree(bag, ignore_errors=True)
+        docker("cp", f"{container}:{BAG_IN_STACK}", str(bag), timeout=300)
         meta = yaml.safe_load((bag / "metadata.yaml").read_text())["rosbag2_bagfile_information"]
         counts = {t["topic_metadata"]["name"]: t["message_count"] for t in meta["topics_with_message_count"]}
-    except (BenchmarkError, OSError, ValueError, KeyError, TypeError) as e:
+    except (BenchmarkError, OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as e:
         log(f"warning: no recording of this run: {e}")
         return
+    finally:  # so a later run whose recorder didn't start can't copy this one's bag
+        try:
+            docker("exec", container, "rm", "-rf", BAG_IN_STACK)
+        except BenchmarkError as e:
+            log(f"warning: {e}")
     manifest = run_dir / "manifest.json"
     doc = json.loads(manifest.read_text())
     doc["recording"] = {"topics": {t: counts.get(t, 0) for t in BAG_TOPICS}}
@@ -1558,18 +1566,21 @@ def run(
         if not args.no_record:
             recorder = CONTAINER if stack.mode == "own" else next(iter(running_stacks()), None)
         for r in runs:
+            d = None
             if recorder:
                 start_recording(recorder, log)
             try:
-                res = run_one(r, sim, mc, progress, log, poll_s=args.poll_s, checkout=stack.checkout)
-            except BenchmarkError as e:
-                res = RunResult(
-                    r, "error", datetime.now(timezone.utc), 0.0, error=str(e)
-                )
-            res.speed_factor = speed
-            d = write_run(results, res, code, stack.changed)
-            if recorder:
-                stop_recording(recorder, d, log)
+                try:
+                    res = run_one(r, sim, mc, progress, log, poll_s=args.poll_s, checkout=stack.checkout)
+                except BenchmarkError as e:
+                    res = RunResult(
+                        r, "error", datetime.now(timezone.utc), 0.0, error=str(e)
+                    )
+                res.speed_factor = speed
+                d = write_run(results, res, code, stack.changed)
+            finally:  # cancelled or broken too: the running stack outlives the benchmark
+                if recorder:
+                    stop_recording(recorder, d, log)
             laps = res.referee.get("lap_times") or []
             log(
                 f"{r.mission} · {Path(r.track).stem} · seed {r.seed}: {res.outcome}"

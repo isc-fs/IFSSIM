@@ -997,3 +997,38 @@ def test_each_run_is_recorded_without_point_clouds_and_counted(tmp_path, world, 
 def test_no_record_leaves_the_stack_alone(tmp_path, world, docker):
     _run(tmp_path, world, no_record=True)
     assert not [c for c in docker.calls if c[0] in ("exec", "cp")]
+
+
+def _kills(docker):
+    return [c for c in docker.calls if c[0] == "exec" and "kill -INT" in c[-1]]
+
+
+def test_a_cancelled_run_stops_the_recorder_in_the_running_stack(tmp_path, world, docker, monkeypatch):
+    docker.others = ["ifssim-dv_pipeline_stack-1"]
+    monkeypatch.setattr(rmb, "run_one", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        _run(tmp_path, world, stack="running")
+    [kill] = _kills(docker)
+    assert kill[1] == "ifssim-dv_pipeline_stack-1"
+    assert not [c for c in docker.calls if c[0] == "cp"]
+
+
+def test_a_truncated_recording_only_warns(tmp_path, world, docker, monkeypatch):
+    def cp(*args, timeout=120.0):
+        if args[0] != "cp":
+            return docker(*args, timeout=timeout)
+        Path(args[2]).mkdir(parents=True)
+        (Path(args[2]) / "metadata.yaml").write_text("rosbag2_bagfile_information: {topics: [")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(rmb, "docker", cp)
+    _, logs = _run(tmp_path, world)
+    assert any("no recording of this run" in line for line in logs)
+    [man] = (tmp_path / "results").glob("mission/*/*/seed*/manifest.json")
+    assert "recording" not in json.loads(man.read_text())
+
+
+def test_the_recording_leaves_the_stack_once_copied(tmp_path, world, docker):
+    _run(tmp_path, world)
+    after = docker.calls[[c[0] for c in docker.calls].index("cp") + 1]
+    assert after == ["exec", rmb.CONTAINER, "rm", "-rf", rmb.BAG_IN_STACK]
