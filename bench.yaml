@@ -85,7 +85,7 @@ checks:
       - perception/precision_frac
       - perception/pos_err_mean_m
       - perception/pos_err_p95_m
-      - perception/recall@0-10m_frac
+      - perception/recall@10m_frac # the 0-10 m band, registered already
       - perception/recall@10-20m_frac
       - perception/recall@over20m_frac
       - perception/n_false_big_orange
