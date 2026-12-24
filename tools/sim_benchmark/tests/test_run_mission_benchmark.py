@@ -169,6 +169,7 @@ def _args(tmp_path, **kw):
         pipeline_overrides=None,
         stack="own",
         replace_stack=False,
+        no_record=False,
         image=None,
         checkout=str(_checkout(tmp_path)),
     )
@@ -242,6 +243,12 @@ class FakeDocker:
                 raise rmb.BenchmarkError("docker run: timed out")
             if self.wipe_fails:
                 code, err = 1, "docker: no such image"
+        elif args[0] == "cp":  # the recording, copied out of the stack
+            bag = Path(args[2])
+            bag.mkdir(parents=True)
+            (bag / "metadata.yaml").write_text(
+                "rosbag2_bagfile_information:\n  topics_with_message_count:\n"
+                "  - {topic_metadata: {name: /odom}, message_count: 7}\n")
         elif args[0] == "ps":
             out = "\n".join(["mission_control", *self.others])
         elif args[0] == "stop":
@@ -975,3 +982,53 @@ def test_track_files(tmp_path):
     assert rmb.track_files("a.csv", tmp_path) == {"csv": "x", "env": None}
     assert rmb.track_files("b.csv", tmp_path) is None
     assert rmb.track_files("../a.csv", tmp_path) is None
+
+
+def test_each_run_is_recorded_without_point_clouds_and_counted(tmp_path, world, docker):
+    _run(tmp_path, world)
+    [man] = (tmp_path / "results").glob("mission/*/*/seed*/manifest.json")
+    topics = json.loads(man.read_text())["recording"]["topics"]
+    assert topics["/odom"] == 7 and topics["/Path"] == 0 and set(topics) == set(rmb.BAG_TOPICS)
+    assert not [t for t in rmb.BAG_TOPICS if "lidar" in t]
+    [rec] = [c for c in docker.calls if c[:2] == ["exec", "-d"]]
+    assert rec[2] == rmb.CONTAINER and "ros2 bag record -s mcap " in rec[-1] and " -a" not in rec[-1]
+
+
+def test_no_record_leaves_the_stack_alone(tmp_path, world, docker):
+    _run(tmp_path, world, no_record=True)
+    assert not [c for c in docker.calls if c[0] in ("exec", "cp")]
+
+
+def _kills(docker):
+    return [c for c in docker.calls if c[0] == "exec" and "kill -INT" in c[-1]]
+
+
+def test_a_cancelled_run_stops_the_recorder_in_the_running_stack(tmp_path, world, docker, monkeypatch):
+    docker.others = ["ifssim-dv_pipeline_stack-1"]
+    monkeypatch.setattr(rmb, "run_one", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        _run(tmp_path, world, stack="running")
+    [kill] = _kills(docker)
+    assert kill[1] == "ifssim-dv_pipeline_stack-1"
+    assert not [c for c in docker.calls if c[0] == "cp"]
+
+
+def test_a_truncated_recording_only_warns(tmp_path, world, docker, monkeypatch):
+    def cp(*args, timeout=120.0):
+        if args[0] != "cp":
+            return docker(*args, timeout=timeout)
+        Path(args[2]).mkdir(parents=True)
+        (Path(args[2]) / "metadata.yaml").write_text("rosbag2_bagfile_information: {topics: [")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(rmb, "docker", cp)
+    _, logs = _run(tmp_path, world)
+    assert any("no recording of this run" in line for line in logs)
+    [man] = (tmp_path / "results").glob("mission/*/*/seed*/manifest.json")
+    assert "recording" not in json.loads(man.read_text())
+
+
+def test_the_recording_leaves_the_stack_once_copied(tmp_path, world, docker):
+    _run(tmp_path, world)
+    after = docker.calls[[c[0] for c in docker.calls].index("cp") + 1]
+    assert after == ["exec", rmb.CONTAINER, "rm", "-rf", rmb.BAG_IN_STACK]
