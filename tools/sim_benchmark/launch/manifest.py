@@ -131,6 +131,24 @@ class ReportDef:
 
 
 @dataclass(frozen=True)
+class CheckDef:
+    """What a launch starts from: a run spec (``spec``, or ``preset`` by name), the metrics that
+    decide it (names; IFS-DV-BENCHWEB's metrics.yaml defines them) and its reports."""
+
+    name: str
+    title: str
+    metrics: tuple[str, ...]
+    reports: tuple[str, ...]
+    about: str = ""
+    spec: dict[str, Any] | None = None
+    preset: str | None = None
+
+
+# <domain>/<quantity>[@<qualifier>]_<unit>, counts n_<name> with no unit (metrics.yaml's pattern)
+METRIC_NAME = re.compile(r"[a-z]+/[a-z0-9_]+(@[a-z0-9_-]+)?")
+
+
+@dataclass(frozen=True)
 class Image:
     """The image the benchmarks run in, and how the worker picks it (``code.image: auto``):
     the registry image of the newest published ``base_branch`` commit the tested code
@@ -165,6 +183,8 @@ class Manifest:
     # vhil {system: [boards]}
     boards: dict[str, Any] = field(default_factory=dict)
     reports: dict[str, ReportDef] = field(default_factory=dict)
+    checks: dict[str, CheckDef] = field(default_factory=dict)
+    planned_reports: dict[str, str] = field(default_factory=dict)  # {id: title}
 
     def with_paths(
         self, results: Path | None = None, bag_dirs: dict[str, Path] | None = None
@@ -364,6 +384,8 @@ def load(root: Path | str) -> Manifest:
             build=tuple(str(c) for c in img.get("build") or ()),
             local_tag=img.get("local_tag", "bench-local:{sha}"),
         )
+    reports = _reports(doc.get("reports"), benchmarks, path)
+    planned = {str(k): str(v) for k, v in (doc.get("planned_reports") or {}).items()}
     return Manifest(
         root=root,
         results=root / doc["results"],
@@ -375,7 +397,9 @@ def load(root: Path | str) -> Manifest:
         repo_urls=repo_urls,
         image=image,
         boards=_boards(doc.get("boards"), path),
-        reports=_reports(doc.get("reports"), benchmarks, path),
+        reports=reports,
+        checks=_checks(doc.get("checks"), {*reports, *planned}, path),
+        planned_reports=planned,
     )
 
 
@@ -401,6 +425,40 @@ def _reports(doc: Any, benchmarks: dict[str, Benchmark], path: Path) -> dict[str
             benchmarks=tuple(r["benchmarks"]),
             about=str(r.get("about", "")),
             runs=r.get("runs", "one"),
+        )
+    return out
+
+
+def _flat(items: Any) -> list[Any]:
+    """A list with the lists in it (YAML aliases) spread out."""
+    return [y for x in items or [] for y in (_flat(x) if isinstance(x, list) else [x])]
+
+
+def _checks(doc: Any, reports: set[str], path: Path) -> dict[str, CheckDef]:
+    out: dict[str, CheckDef] = {}
+    for name, c in (doc or {}).items():
+        where = f"{path}: checks.{name}"
+        c = c or {}
+        missing = [k for k in ("title", "metrics", "reports") if not c.get(k)]
+        if missing:
+            raise ManifestError(f"{where}: {', '.join(missing)} is required")
+        if bool(c.get("spec")) == bool(c.get("preset")):
+            raise ManifestError(f"{where}: spec or preset, one of them")
+        metrics = tuple(dict.fromkeys(str(x) for x in _flat(c["metrics"])))  # once each, in order
+        bad = [x for x in metrics if not METRIC_NAME.fullmatch(x)]
+        if bad:
+            raise ManifestError(f"{where}: not a metric name: {', '.join(bad)}")
+        unknown = sorted(set(c["reports"]) - reports)
+        if unknown:
+            raise ManifestError(f"{where}: no report called {', '.join(unknown)}")
+        out[name] = CheckDef(
+            name=name,
+            title=c["title"],
+            about=str(c.get("about", "")),
+            metrics=metrics,
+            reports=tuple(c["reports"]),
+            spec=c.get("spec"),
+            preset=c.get("preset"),
         )
     return out
 

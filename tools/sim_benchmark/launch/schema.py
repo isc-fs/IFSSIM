@@ -29,6 +29,8 @@ Each form field carries ``x-ui``:
     fill: backend    set by the backend, never by a person
     status: planned  accepted by spec.py, not used yet (plan B8); not on the form
 
+``x-reports`` and ``x-checks`` are not form fields: the reports there are, and the checks (bench.yaml).
+
 Versions: ``x-schema-version`` goes up when a field is renamed, removed or changes
 meaning; new fields and hints keep it. ``x-fingerprint`` changes with any change, so a
 cached form can tell it is stale.
@@ -322,6 +324,19 @@ def _presets(m: Manifest) -> list[dict[str, Any]]:
     return out
 
 
+def _checks(m: Manifest) -> list[dict[str, Any]]:
+    out = []
+    for c in m.checks.values():
+        preset = m.preset(c.preset) if c.preset else None
+        spec = sp.load_file(preset) if preset else c.spec  # None: the preset isn't there
+        out.append({
+            "id": c.name, "title": c.title, "about": c.about, "spec": spec, "metrics": list(c.metrics),
+            "reports": [{"id": r, "title": m.reports[r].title if r in m.reports else m.planned_reports[r],
+                         "made": r in m.reports} for r in c.reports],
+        })
+    return out
+
+
 def build(m: Manifest) -> dict[str, Any]:
     """The JSON Schema of a run spec on this manifest, with the form's hints."""
     order = _Order()
@@ -448,6 +463,8 @@ def build(m: Manifest) -> dict[str, Any]:
         # not the form's: the benchweb's Reports page lists these (run_reports.py makes them)
         "x-reports": [{"id": r.name, "title": r.title, "about": r.about, "benchmarks": list(r.benchmarks),
                        "script": r.script} for r in m.reports.values()],
+        # what a launch starts from (bench.yaml's checks)
+        "x-checks": _checks(m),
     }
     assert set(doc["properties"]) == sp.TOP, "spec.TOP and the schema's keys differ"
     body = json.dumps(doc, sort_keys=True, default=str)

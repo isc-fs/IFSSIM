@@ -14,6 +14,9 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **Benchmark checks.** `bench.yaml` defines the checks (perception, SLAM and odometry, planning and control,
+  before a merge, season): for each, what runs, the metrics that decide it and its reports.
+  `run_spec.py --print-schema` exports them as `x-checks`. Some metrics and reports are not made yet.
 - **Old benchmark snapshots are listed.** Every Monday `bench-snapshots.yml` lists the `refs/bench/*` refs
   (`ifsbench snapshot`) over 30 days old; it deletes them only when started by hand with "delete" ticked.
 - **Benchmark reports.** `tools/sim_benchmark/run_reports.py <results folder>` turns finished runs into

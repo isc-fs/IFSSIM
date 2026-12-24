@@ -262,6 +262,46 @@ def test_parity_catches_drift(schema: dict) -> None:
     assert not [f for f in shown if matches("benchmarks.*.settings.gear", f["path"])]
 
 
+# ------------------------------------------------------------------ the checks
+def test_checks_are_exported(schema: dict) -> None:
+    checks = {c["id"]: c for c in schema["x-checks"]}
+    assert list(checks) == ["perception", "slam", "planning-control", "before-merge", "season"]
+    for c in checks.values():
+        assert c["title"] and c["metrics"] and c["reports"], c["id"]
+        assert len(c["metrics"]) == len(set(c["metrics"])), c["id"]
+    assert checks["perception"]["spec"]["benchmarks"]["sim_bag"]["only"] == ["perception"]
+    assert checks["season"]["spec"]["benchmarks"]["missions"]["settings"]["repeats"] == 5  # the preset's
+    merged = set(checks["before-merge"]["metrics"])
+    for name in ("perception", "slam", "planning-control"):
+        assert set(checks[name]["metrics"]) <= merged, name
+    made = {r["id"] for c in checks.values() for r in c["reports"] if r["made"]}
+    assert made == {"perception-sanity"}
+
+
+def test_check_specs_validate(manifest: mf.Manifest, schema: dict, tmp_path: Path) -> None:
+    bag = tmp_path / "bag"
+    bag.mkdir()
+    (bag / "metadata.yaml").write_text("{}")
+    m = manifest.with_paths(bag_dirs={"simulator": tmp_path})
+    for c in schema["x-checks"]:
+        doc = copy.deepcopy(c["spec"])
+        if "sim_bag" in doc["benchmarks"]:
+            doc["benchmarks"]["sim_bag"]["bags"] = ["bag"]  # picked at launch
+        sp.validate(doc, m)
+
+
+@pytest.mark.parametrize("change, error", [
+    ({"metrics": ["Recall"]}, "not a metric name"),
+    ({"reports": ["nope"]}, "no report called"),
+    ({"preset": "missions-basic"}, "one of them"),
+    ({"metrics": []}, "is required"),
+])
+def test_bad_check_is_refused(change: dict, error: str) -> None:
+    check = {"title": "T", "spec": {"benchmarks": {}}, "metrics": ["race/n_doo"], "reports": ["timing"]} | change
+    with pytest.raises(mf.ManifestError, match=error):
+        mf._checks({"x": check}, {"timing"}, REPO / "bench.yaml")
+
+
 # ------------------------------------------------------------------ backend uses the same words
 def test_backend_hides_what_the_schema_marks_backend_filled() -> None:
     src = (REPO / "tools/mission_control/backend/bench_queue.py").read_text()

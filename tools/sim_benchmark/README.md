@@ -47,7 +47,7 @@ To add one:
    its figures there. `reports/format.py` describes the format and has a `Report` class that writes
    it; `reports/perception_sanity.py` is an example. Use only the standard library, and colour names
    (`$s1`, `$fg`, ...) rather than colours, so it follows light and dark. Make the title the finding.
-2. Add it to `reports:` in `bench.yaml`: its title, the benchmarks that produce it, and `input`, the
+2. Add it to `reports:` in `bench.yaml` (and take it out of `planned_reports:`): its title, the benchmarks that produce it, and `input`, the
    file that says a run has what it needs. A script in the pipeline's repository works too
    (`script: pipeline/...`).
 3. Refresh the benchweb's copy of the list (`deploy/benchweb/update-schema.sh` in IFS-DV-BENCHWEB), for
