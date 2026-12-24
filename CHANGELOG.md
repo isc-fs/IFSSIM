@@ -12,6 +12,12 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Changed
+
+- **The pinned pipeline moves to IFS09-DV-PIPELINE `1a22b94`.** Cone detection is split into stages and removes the
+  ground with `mrf` by default, and mission runs now measure the time from scan to steering command. The perception
+  benchmark counts the points above ground again with the new detector.
+
 ### Added
 
 - **Time per stage, from scan to steering command, and the "Timing" report.** Each recorded mission run has the mean,

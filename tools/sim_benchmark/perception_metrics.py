@@ -933,11 +933,12 @@ def scan_stats(result: Any) -> dict[str, float]:
     """Per-scan structure from a cone_detection ``DetectionResult``.
 
     ``rotated_xyz`` is the cropped scan after ground rotation and
-    ``outlier_xyz`` its non-ground (RANSAC outlier) points, so the ground
+    ``above_ground_xyz`` its non-ground points, so the ground
     fraction is within the detector's input crop. Missing fields give NaN.
     """
     n_scan = len(getattr(result, "rotated_xyz", ()))
-    n_above = len(getattr(result, "outlier_xyz", ()))
+    above = getattr(result, "above_ground_xyz", None)  # outlier_xyz before the pipeline's stage packages
+    n_above = len(above if above is not None else getattr(result, "outlier_xyz", ()))
     counters = getattr(result, "debug_counters", None) or {}
     return {
         "n_clusters": float(counters.get("n_clusters", math.nan)),
