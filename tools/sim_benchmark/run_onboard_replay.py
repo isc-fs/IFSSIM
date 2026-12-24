@@ -73,7 +73,8 @@ FOXGLOVE_WHITELIST = (
     "/control/latency_ms",
     "/cone_detection/hz",
     "/cone_detection/latency_ms",
-    "/cone_detection/ransac_ms",
+    "/cone_detection/ground_ms",
+    "/cone_detection/ransac_ms",  # ground removal, as older pipelines call it
     "/cone_detection/dbscan_ms",
     "/cone_detection/fit_ms",
     "/cone_detection/n_accepted",

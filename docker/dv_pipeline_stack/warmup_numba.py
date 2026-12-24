@@ -33,7 +33,10 @@ def _elapsed() -> str:
 
 # --- cone_detection: RANSAC + ground removal njit kernels ------------------
 try:
-    from cone_detection.cone_detection import warmup_numba_functions
+    try:
+        from cone_detection.warmup import warmup_numba_functions
+    except ImportError:  # a pipeline from before its stage packages
+        from cone_detection.cone_detection import warmup_numba_functions
     warmup_numba_functions(also_warm_two_param=True)
     print(f"cone_detection numba warmed ({_elapsed()})", flush=True)
 except Exception as exc:  # noqa: BLE001
