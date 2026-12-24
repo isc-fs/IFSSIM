@@ -14,6 +14,9 @@ shipping pipeline, documentation.
 
 ### Changed
 
+- **The SLAM bag benchmark's position error is measured at each scan**, as the "Map and drift" report does. Before, SLAM's
+  last position was held between scans while the car drove on, which added about 0.2 m on a skidpad (0.69 m, now 0.46 m).
+  It has new names (`slam/pos_err_mean@scans_m`, p95 and max), so a job from before says "not measured".
 - **The pinned pipeline moves to IFS09-DV-PIPELINE `1a22b94`.** Cone detection is split into stages and removes the
   ground with `mrf` by default, and mission runs now measure the time from scan to steering command. The perception
   benchmark counts the points above ground again with the new detector.
