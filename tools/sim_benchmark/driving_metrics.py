@@ -7,7 +7,8 @@
 (:func:`record`), keeps it as ``driving.json`` in the run's folder and adds its numbers (:func:`numbers`)
 to ``results.json``. reports/driving.py draws it. All of it is over the part of the run in which the car moves.
 
-- The **centre line** is half way between the blue and the yellow cones. Where a side has no cones (a skidpad's
+- The **centre line** is half way between the blue and the yellow cones, an orange one
+  counting as the colour next to it. Where a side has no cones (a skidpad's
   way in, past the finish) there is none, and nothing is measured against it.
 - The **planned path** is put on the track from where the car really was at its scan, so SLAM's error isn't
   taken for the planner's. It is looked at AHEAD_M ahead of the car: nearer, the planner bends it to the car.
@@ -32,7 +33,7 @@ VERSION = 1
 NS = 1_000_000_000
 AHEAD_M = 5.0
 STEP_M = 0.5  # the car is looked at this often
-LINK_M = 7.5  # cones of a side further apart than this aren't neighbours (the start gate leaves 7 m)
+LINK_M = 7.5  # cones of a side further apart than this aren't neighbours
 WIDE = 1.5  # cones across the track further apart than this many track widths aren't a pair
 TURN_NS = NS // 10  # sideways acceleration is averaged over this
 LAST_NS = NS // 2  # a map this close to the end of the recording may have had its path after it
@@ -94,24 +95,28 @@ def _to_link(p, a, b) -> tuple[float, float]:
     return math.hypot(p[0] - a[0] - c * dx, p[1] - a[1] - c * dy), k
 
 
-def _neighbours(cones: list) -> set[tuple[int, int]]:
-    """The links between the cones of one side: each to its nearest, and to the nearest on the other side of it."""
-    out = set()
+def _neighbours(cones: list) -> list[tuple[int, int]]:
+    """The links between the cones of one side: each cone's nearest, and the nearest on the other side of it. Both ends
+    have to agree, or where a skidpad's circles meet, the last cone of one would be linked to the other across the track."""
+    picks = []
     for i, a in enumerate(cones):
         near = sorted((d, j) for j, b in enumerate(cones) if j != i and (d := math.dist(a, b)) <= LINK_M)
-        if near:
-            j = near[0][1]
-            back = next((k for _, k in near[1:] if (cones[k][0] - a[0]) * (cones[j][0] - a[0])
-                         + (cones[k][1] - a[1]) * (cones[j][1] - a[1]) < 0), None)
-            out |= {(min(i, k), max(i, k)) for k in (j, back) if k is not None}
-    return out
+        pick = {near[0][1]} if near else set()
+        for j in list(pick):
+            pick |= {next((k for _, k in near[1:] if (cones[k][0] - a[0]) * (cones[j][0] - a[0])
+                           + (cones[k][1] - a[1]) * (cones[j][1] - a[1]) < 0), j)}
+        picks.append(pick)
+    return [(i, j) for i, pick in enumerate(picks) for j in pick if i < j and i in picks[j]]
 
 
 class CentreLine:
     """Half way between the blue and the yellow cones, seen from the cones of each side."""
 
     def __init__(self, track: list[list[float]]) -> None:
-        sides = [[(c[0], c[1]) for c in track if c[2] == colour] for colour in (BLUE, YELLOW)]
+        sides: list[list] = [[], []]
+        coloured = [c for c in track if c[2] in (BLUE, YELLOW)]
+        for c in track if coloured else []:  # an orange cone is on the side of the coloured one next to it
+            sides[c[2] if c[2] in (BLUE, YELLOW) else min(coloured, key=lambda k: math.dist(k[:2], c[:2]))[2]].append((c[0], c[1]))
         links = [_neighbours(s) for s in sides]
         self.links: list[tuple] = []  # (a, b, a is an end, b is an end)
         if not all(links):

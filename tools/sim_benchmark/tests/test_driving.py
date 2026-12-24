@@ -110,6 +110,16 @@ def test_the_centre_line_of_a_circle_and_past_its_ends():
     assert dm.CentreLine([[0, 0, 0]]).off((0, 0)) is None
 
 
+def test_the_centre_line_where_a_skidpads_circles_meet():
+    # the gates' orange cones stand where the inner circles nearly touch
+    rows = [r.split(",") for r in (HERE.parents[1] / "Content/tracks/skidpad.csv").read_text().splitlines()]
+    colours = {"blue": dm.BLUE, "yellow": dm.YELLOW, "big_orange": 2}
+    line = dm.CentreLine([[float(r[1]), float(r[2]), colours[r[0]]] for r in rows if r[0] in colours])
+    r, turns = 9.125, [math.radians(a) for a in range(0, 360, 5)]
+    off = [line.off((15 + r * math.cos(a), side + r * math.sin(a))) for side in (-r, r) for a in turns]
+    assert None not in off and max(off) < 0.25  # not 0: between cones 4 m apart the line is straight
+
+
 def test_what_wasnt_recorded_is_missing_never_zero():
     assert dm.numbers(dm.record({k: [] for k in raw()})) == {}
     r = raw()
