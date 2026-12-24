@@ -40,7 +40,7 @@ sys.path.insert(0, str(HERE))
 
 import pipeline_overrides  # noqa: E402
 import run_provenance  # noqa: E402
-from common import bag_topic_names, resolve_benchmark_path  # noqa: E402
+from common import bag_topic_names, cpu_pressure_us, resolve_benchmark_path  # noqa: E402
 
 # name -> (script, subfolder it writes, what it needs from the bag)
 BENCHMARKS = {
@@ -193,6 +193,16 @@ def write_session(session: Path, doc: dict) -> None:
     (session / "session.json").write_text(json.dumps(doc, indent=2, sort_keys=True))
 
 
+def add_cpu_wait(results: Path, share: float) -> None:
+    """How busy the PC was, as a mission run says it: the share of the benchmark some task waited for a CPU."""
+    doc = json.loads(results.read_text())
+    doc["box/cpu_wait"] = round(min(1.0, share), 3)
+    try:
+        results.write_text(json.dumps(doc, indent=2, sort_keys=True))
+    except OSError as e:  # written by the container as another user
+        print(f"warning: how busy the PC was isn't recorded: {e}", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     bag = resolve_benchmark_path(args.bag)
@@ -261,10 +271,12 @@ def main(argv: list[str] | None = None) -> int:
         missing = [t for t in BENCHMARKS[n][2] if topics and t not in topics]
         before = set(run_dirs(session, sub))
         print(f"\n=== {n}: {shlex.join(cmds[n])}", flush=True)
-        t0 = time.time()
+        t0, p0 = time.time(), cpu_pressure_us()
         rc = subprocess.call(cmds[n], cwd=HERE.parent.parent)
         new = [p for p in run_dirs(session, sub) if p not in before]
         ok = rc == 0 and bool(new) and (new[-1] / "results.json").is_file()
+        if ok and p0 is not None and (p1 := cpu_pressure_us()) is not None:
+            add_cpu_wait(new[-1] / "results.json", (p1 - p0) / 1e6 / max(time.time() - t0, 1e-3))
         doc["benchmarks"][n] = {
             "status": "finished" if ok else "failed",
             "exit_code": rc,

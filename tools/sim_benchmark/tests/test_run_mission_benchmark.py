@@ -15,6 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import common  # noqa: E402
 import run_mission_benchmark as rmb  # noqa: E402
 
 
@@ -877,9 +878,9 @@ def test_cpu_pressure_is_read_from_the_some_line(tmp_path, monkeypatch):
     p = tmp_path / "cpu"
     p.write_text("some avg10=20.79 avg60=21.74 avg300=13.63 total=14420655869\n"
                  "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
-    monkeypatch.setattr(rmb, "CPU_PRESSURE", p)
+    monkeypatch.setattr(common, "CPU_PRESSURE", p)
     assert rmb.cpu_pressure_us() == 14420655869.0
-    monkeypatch.setattr(rmb, "CPU_PRESSURE", tmp_path / "missing")
+    monkeypatch.setattr(common, "CPU_PRESSURE", tmp_path / "missing")
     assert rmb.cpu_pressure_us() is None  # not Linux, or an old kernel: nothing recorded
 
 

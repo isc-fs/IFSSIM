@@ -20,6 +20,7 @@ from perception_metrics import (
     msg_time_ns,
 )
 import pipeline_overrides
+import timing_metrics
 from report_html import write_run_report
 from odom_from_bag import ODOM_SENSOR_TOPICS, synthesize_supervisor_odom
 from slam_metrics import (
@@ -262,8 +263,15 @@ def main() -> None:
     )
 
     cone_trigger = gt_cone_trigger({t for t, msgs in buckets.items() if msgs})
+    # the first scan also imports and compiles
+    scan_ms = [ms for _, ms, _, _ in res.scan_ms[1:]]
+    if scan_ms:
+        t_s, ms, cones, landmarks = (list(c) for c in zip(*res.scan_ms))
+        write_json(run_dir / timing_metrics.FILE, timing_metrics.bag_record("slam", {
+            "t_s": [t - t_s[0] for t in t_s], "slam": ms, "cones": cones, "map_cones": landmarks}, Path(args.bag).name))
     summary: dict = {
         "module": "slam",
+        "scan_ms": timing_metrics.stats(scan_ms),
         "strategy": args.strategy,
         "bag": args.bag,
         "motion_model": motion_model,

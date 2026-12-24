@@ -69,6 +69,7 @@ import math
 import os
 import hashlib
 import random
+import shlex
 import shutil
 import signal
 import socket
@@ -84,6 +85,9 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+import timing_metrics as tm
+from common import cpu_pressure_us
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -121,21 +125,6 @@ WALL_BACKSTOP = 6.0
 # The sim's HUD shows the same threshold (FFSDSRealTime::GoodFactor).
 REAL_TIME_OK = 0.95
 
-# Linux's CPU pressure: microseconds some runnable task waited for a CPU (/proc/pressure/cpu,
-# "some ... total="). Its growth over a run, per second of the run, says how CPU-starved the
-# machine was; on the GPU box that, not the code, is what drops the sim below real time.
-CPU_PRESSURE = Path("/proc/pressure/cpu")
-
-
-def cpu_pressure_us() -> float | None:
-    """The machine's cumulative CPU-pressure stall time in µs; None where Linux doesn't report it."""
-    try:
-        for line in CPU_PRESSURE.read_text().splitlines():
-            if line.startswith("some "):
-                return float(line.rsplit("total=", 1)[1])
-    except (OSError, ValueError, IndexError):
-        pass
-    return None
 # --speed-factor runs the pipeline's sessions in slow motion (the sim's
 # setSpeedFactor, docs/sim_timing.md): 1 is real time, 0.25 gives the
 # pipeline four times its real time per sim second, for comparing algorithms
@@ -880,7 +869,7 @@ BAG_TOPICS = (
     "/cone_detection/latency_ms", "/cone_detection/ground_ms",
     "/cone_detection/ransac_ms",  # ground removal, as older pipelines call it
     "/cone_detection/dbscan_ms", "/cone_detection/fit_ms", "/cone_slam/latency_ms",
-    "/path_planning/latency_ms", "/control/latency_ms",
+    "/path_planning/latency_ms", "/control/latency_ms", "/odom_diag/latency_ms",
     # SLAM and odometry
     "/Conos_raw", "/Conos", "/slam/pose", "/cone_slam/gt_aligned", "/odom", "/odom_diag/slip_flag",
     # planning and control
@@ -888,15 +877,18 @@ BAG_TOPICS = (
     # truth from the sim
     "/testing_only/odom", "/testing_only/track",
 )
+ROS_IN_STACK = (
+    f"source /opt/ros/humble/setup.bash && source {WS}/install/setup.bash && "
+    # as the image's entrypoint: the packages with the messages of fs_msgs and dv_msgs
+    f"export AMENT_PREFIX_PATH={WS}/install/fs_msgs:{WS}/install/dv_msgs:$AMENT_PREFIX_PATH"
+)
 BAG_IN_STACK = "/tmp/bench_bag"  # inside the stack's container, copied to the run's folder after
 
 
 def start_recording(container: str, log) -> None:
     """``ros2 bag record`` of ``BAG_TOPICS`` in the stack's container. Never fails the run."""
     record = (
-        f"source /opt/ros/humble/setup.bash && source {WS}/install/setup.bash && "
-        # as the image's entrypoint: the packages with the messages of fs_msgs and dv_msgs
-        f"export AMENT_PREFIX_PATH={WS}/install/fs_msgs:{WS}/install/dv_msgs:$AMENT_PREFIX_PATH && "
+        f"{ROS_IN_STACK} && "
         f"rm -rf {BAG_IN_STACK} && echo $$ > {BAG_IN_STACK}.pid && "
         f"exec ros2 bag record -s mcap --storage-preset-profile zstd_fast "
         f"-o {BAG_IN_STACK} {' '.join(BAG_TOPICS)}"
@@ -907,6 +899,24 @@ def start_recording(container: str, log) -> None:
             log(f"warning: the run isn't recorded: {(r.stderr or r.stdout).strip()[:200]}")
     except BenchmarkError as e:
         log(f"warning: the run isn't recorded: {e}")
+
+
+def add_timing(container: str, run_dir: Path, log) -> None:
+    """``timing.json`` and its numbers in ``results.json``, from the recording (timing_metrics.py),
+    read in the container, which has ROS. Never fails the run."""
+    try:
+        r = docker("exec", container, "bash", "-c",
+                   f"{ROS_IN_STACK} && exec python3 -c {shlex.quote(Path(tm.__file__).read_text())} {BAG_IN_STACK}",
+                   timeout=300)
+        if r.returncode != 0:
+            raise BenchmarkError((r.stderr or r.stdout).strip()[-300:])
+        doc = tm.record(json.loads(r.stdout), f"{run_dir.parents[1].name} · {run_dir.name}")
+        results = json.loads((run_dir / "results.json").read_text()) | tm.numbers(doc)
+    except (BenchmarkError, OSError, ValueError, KeyError, TypeError) as e:
+        log(f"warning: this run's timing isn't measured: {e}")
+        return
+    (run_dir / tm.FILE).write_text(json.dumps(doc, separators=(",", ":")))
+    (run_dir / "results.json").write_text(json.dumps(results, indent=2))
 
 
 def stop_recording(container: str, run_dir: Path | None, log) -> None:
@@ -925,6 +935,7 @@ def stop_recording(container: str, run_dir: Path | None, log) -> None:
         docker("cp", f"{container}:{BAG_IN_STACK}", str(bag), timeout=300)
         meta = yaml.safe_load((bag / "metadata.yaml").read_text())["rosbag2_bagfile_information"]
         counts = {t["topic_metadata"]["name"]: t["message_count"] for t in meta["topics_with_message_count"]}
+        add_timing(container, run_dir, log)
     except (BenchmarkError, OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as e:
         log(f"warning: no recording of this run: {e}")
         return

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import time
 from bisect import bisect_right
 from dataclasses import dataclass, field
 from statistics import median
@@ -132,6 +133,7 @@ class ReplayResult:
     n_supervisor_odom: int = 0
     n_odom: int = 0
     n_cone_updates: int = 0
+    scan_ms: list[tuple[float, float, int, int]] = field(default_factory=list)  # t_s, time, cones, landmarks
     wheel_steer_units: str = "radians"
     params: dict = field(default_factory=dict)  # the SLAM node's parameters in effect
 
@@ -1048,7 +1050,9 @@ def replay_slam(
                         hfov_half_deg=gt_hfov_deg,
                     )
                     markers = cones_to_marker_array(body, stamp)
+                    t0 = time.perf_counter()
                     node._on_cones(markers)
+                    out.scan_ms.append((t_s, (time.perf_counter() - t0) * 1000.0, len(body), len(node._db)))
                     out.n_cone_updates += 1
                     _maybe_latch_filter_sync()
                     if node._gt_init_pose is not None:
