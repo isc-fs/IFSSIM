@@ -275,7 +275,7 @@ def test_checks_are_exported(schema: dict) -> None:
     for name in ("perception", "slam", "planning-control"):
         assert set(checks[name]["metrics"]) <= merged, name
     made = {r["id"] for c in checks.values() for r in c["reports"] if r["made"]}
-    assert made == {"perception-sanity"}
+    assert made == {"perception-sanity", "cones-gained-lost"}
 
 
 def test_check_specs_validate(manifest: mf.Manifest, schema: dict, tmp_path: Path) -> None:

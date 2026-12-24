@@ -228,7 +228,8 @@ jobs:
             tools/sim_benchmark/tests/test_localq.py \
             tools/sim_benchmark/tests/test_snapshot_cmd.py \
             tools/sim_benchmark/tests/test_boards.py \
-            tools/sim_benchmark/tests/test_reports.py
+            tools/sim_benchmark/tests/test_reports.py \
+            tools/sim_benchmark/tests/test_cones_gained_lost.py
 
   # ---------------------------------------------------------------
   # Internal markdown link check — catches dead links inside the

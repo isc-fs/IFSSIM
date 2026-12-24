@@ -14,6 +14,7 @@ class Cone2D:
     x: float
     y: float
     color: int = 4  # fs_msgs UNKNOWN
+    track_idx: int = field(default=-1, compare=False)  # a GT cone's place in the track; -1: not one
 
 
 @dataclass(frozen=True)
@@ -256,7 +257,7 @@ def world_cones_to_body(
     c, s = math.cos(yaw), math.sin(yaw)
     vfov_on = lidar_height_m is not None and vfov_lower_deg is not None
     out: list[Cone2D] = []
-    for cone in world:
+    for track_idx, cone in enumerate(world):
         dx = cone.x - ox
         dy = cone.y - oy
         bx = c * dx + s * dy
@@ -284,7 +285,7 @@ def world_cones_to_body(
                 vfov_upper_deg=vfov_upper_deg,
             ):
                 continue
-        out.append(Cone2D(x=bx, y=by, color=cone.color))
+        out.append(Cone2D(x=bx, y=by, color=cone.color, track_idx=track_idx))
     return out
 
 
@@ -728,6 +729,99 @@ def _aggregate_big_orange(frames: list[FrameMetrics]) -> dict[str, Any]:
         # The stop latch fires on >= 2 big-orange cones in ONE message, so a
         # frame with two false big oranges can stop the car by itself.
         "frames_with_2plus_false_big": sum(1 for n in false_big if n >= 2),
+    }
+
+
+def percentile(values: Iterable[float], q: float) -> float | None:
+    """The ``q``-th percentile, interpolated as numpy does; None for no values."""
+    v = sorted(values)
+    if not v:
+        return None
+    k = (len(v) - 1) * q / 100.0
+    lo = math.floor(k)
+    hi = min(lo + 1, len(v) - 1)
+    return v[lo] + (v[hi] - v[lo]) * (k - lo)
+
+
+Sighting = tuple[int, float, bool]  # (scan, distance m, detected)
+
+
+def sightings(frames: list[FrameMetrics]) -> dict[int, list[Sighting]]:
+    """Each track cone's scans in view, in order, and whether it was detected in each."""
+    out: dict[int, list[Sighting]] = {}
+    for scan, f in enumerate(frames):
+        hit = {m.gt_idx for m in f.matches}
+        for i, g in enumerate(f.gt_cones):
+            if g.track_idx >= 0:
+                out.setdefault(g.track_idx, []).append((scan, gt_cone_range_m(g), i in hit))
+    return out
+
+
+# (key, over, up to and including) in metres from the car
+RANGE_BANDS = (("recall_0_10m", -1.0, 10.0), ("recall_10_20m", 10.0, 20.0), ("recall_over_20m", 20.0, math.inf))
+
+
+def cone_metrics(seen: dict[int, list[Sighting]]) -> dict[str, float | int | None]:
+    """What the sightings say cone by cone. None: nothing to measure it on (never 0).
+
+    * ``recall_*``: recall for the true cones at that distance. With the default ``--gt-range-m`` of
+      20 m no cone further away is scored, so ``recall_over_20m`` is None.
+    * ``mean_first_seen_m``: a cone's distance in the first scan that detects it, mean over the cones
+      detected at least once; ``cones_never_seen`` counts the others that were in view.
+    * ``flicker``: of the times a cone was detected and was in view in the next scan too, the
+      fraction that next scan missed it.
+    """
+    out: dict[str, float | int | None] = {}
+    every = [s for rows in seen.values() for s in rows]
+    for key, lo, hi in RANGE_BANDS:
+        hits = [ok for _, r, ok in every if lo < r <= hi]
+        out[key] = sum(hits) / len(hits) if hits else None
+    first = [d for rows in seen.values() if (d := next((r for _, r, ok in rows if ok), None)) is not None]
+    out["mean_first_seen_m"] = sum(first) / len(first) if first else None
+    out["cones_never_seen"] = len(seen) - len(first) if seen else None
+    after = [b[2] for rows in seen.values() for a, b in zip(rows, rows[1:]) if a[2] and b[0] == a[0] + 1]
+    out["flicker"] = after.count(False) / len(after) if after else None
+    return out
+
+
+def cone_record(
+    frames: list[FrameMetrics],
+    poses: list[tuple[float, float, float] | None],
+    world: list[WorldCone],
+    bag: str,
+) -> dict[str, Any]:
+    """perception_cones.json, for the report ``cones-gained-lost``: every true cone in view of every scan,
+    detected or not, and the detections with no true cone, all in the track's frame. ``poses``: the
+    car's (x, y, yaw) per scan."""
+    seen = sightings(frames)
+    false = []
+    for scan, (f, pose) in enumerate(zip(frames, poses)):
+        if pose is None:
+            continue
+        x, y, c, s = pose[0], pose[1], math.cos(pose[2]), math.sin(pose[2])
+        hit = {m.pred_idx for m in f.matches}
+        false += [
+            [scan, round(x + c * p.x - s * p.y, 2), round(y + s * p.x + c * p.y, 2), p.color == FS_CONE_ORANGE_BIG]
+            for i, p in enumerate(f.pred_cones)
+            if i not in hit
+        ]
+    return {
+        "version": 1,
+        "bag": bag,
+        "t_s": [round(f.t_s, 4) for f in frames],
+        "car": [None if p is None else [round(p[0], 2), round(p[1], 2)] for p in poses],
+        "cones": [
+            {
+                "x": round(w.x, 3),
+                "y": round(w.y, 3),
+                "color": w.color,
+                "scan": [a for a, _, _ in seen.get(i, [])],
+                "range_m": [round(r, 2) for _, r, _ in seen.get(i, [])],
+                "seen": [int(ok) for _, _, ok in seen.get(i, [])],
+            }
+            for i, w in enumerate(world)
+        ],
+        "false": false,
     }
 
 
