@@ -253,15 +253,16 @@ def maybe_reexec_in_docker(
         "/dev_cone_detection:/dev_cone_slam:/dev_path_planning:/dev_control"
     )
     # SLAM's benchmark runs the pipeline's own odometry filter, compiled here from its sources (about 5 s; the
-    # flags are its CMakeLists'). When that fails it falls back to the benchmark's Python copy, and says so.
+    # flags are its CMakeLists'). A filter that doesn't build or load fails the benchmark: the Python copy would
+    # pass for the pipeline's numbers. A pipeline without the sources uses the copy.
     build = ""
     if script_name == "run_slam_benchmark.py":
         pythonpath_dirs = "/tmp/native:" + pythonpath_dirs
         build = (
+            "if [ -e /dev_odometry_filter/src/python_bindings.cpp ]; then "
             "mkdir -p /tmp/native; g++ -std=c++17 -O2 -ffast-math -shared -fPIC $(python3-config --includes) "
-            "-I/usr/include/eigen3 -I/dev_odometry_filter/include /dev_odometry_filter/src/odometry_filter.cpp "
-            "/dev_odometry_filter/src/python_bindings.cpp -o /tmp/native/odometry_filter_py.so "
-            "|| echo 'warning: the pipeline odometry filter does not compile here'; "
+            "-I/usr/include/eigen3 -I/dev_odometry_filter/include /dev_odometry_filter/src/*.cpp "
+            "-o /tmp/native/odometry_filter_py.so; python3 -c 'import odometry_filter_py'; fi; "
         )
 
     env_exports = ""
