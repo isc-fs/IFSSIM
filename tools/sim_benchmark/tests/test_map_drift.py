@@ -75,6 +75,13 @@ def test_the_odometrys_drift_and_speed():
     assert sd.numbers(sd.record(straight))["odom/drift_per_100m_m"] == pytest.approx(2, abs=0.05)
 
 
+def test_a_car_that_weaves_isnt_odometry_that_drifts():
+    r = raw()
+    for o in r["odom"]:  # a heading a degree off to each side every 4 m, as /odom's delay makes it
+        o[3] += math.radians(math.sin((o[0] / sd.NS - 2) * MPS * math.pi / 2))
+    assert sd.numbers(sd.record(r))["odom/drift_per_100m_m"] < 0.3
+
+
 def test_a_lap_ends_where_the_car_comes_back_to():
     r = raw()  # 230 m: two laps of 100
     for o in r["odom"]:

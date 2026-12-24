@@ -32,7 +32,7 @@ VERSION = 1
 NS = 1_000_000_000
 MOVING_MPS = 0.5
 DRIFT_M = 100.0
-STEP_M = 1.0
+STEP_M, SMOOTH_M = 1.0, 10.0
 LAP_MIN_M, LAP_NEAR_M, LAP_TURN = 30.0, 2.0, math.radians(45)
 
 Pose = tuple[float, float, float]  # x, y, yaw
@@ -121,12 +121,19 @@ class _Truth:
 
 
 def _odom_samples(truth: _Truth, odom: list[list]) -> list[tuple[float, Pose, Pose]]:
-    """(distance driven, true pose, odometry's pose), every STEP_M."""
+    """(distance driven, true pose, odometry's pose), every STEP_M. The odometry's heading error is averaged over
+    SMOOTH_M around: ``/odom`` runs some 60 ms behind the truth, so in a car that weaves, its heading at one
+    moment is off by a degree that isn't drift (and would count as 1.7 m after 100)."""
     out: list[tuple[float, Pose, Pose]] = []
     for r in odom:
         if truth.start <= r[0] <= truth.end and (now := truth.at(r[0])) and (not out or now[1] >= out[-1][0] + STEP_M):
             out.append((now[1], now[0], (r[1], r[2], r[3])))
-    return out
+    off, smooth = [_wrap(o[2] - t[2]) for _, t, o in out], []
+    k = int(SMOOTH_M / STEP_M / 2)
+    for i, (s, true, o) in enumerate(out):
+        near = [_wrap(v - off[i]) for v in off[max(0, i - k): i + k + 1]]
+        smooth.append((s, true, (o[0], o[1], true[2] + off[i] + sum(near) / len(near))))
+    return smooth
 
 
 def drift(samples: list[tuple[float, Pose, Pose]]) -> list[tuple[float, float]]:
