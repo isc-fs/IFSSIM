@@ -84,6 +84,15 @@ reports:
     benchmarks: [sim_bag, missions]
     script: tools/sim_benchmark/reports/timing.py
     input: timing.json
+  map-drift:
+    title: Map and drift
+    about: >-
+      SLAM's map over the true cones, its position error along the track and the odometry's drift, for both
+      sides: where SLAM loses the car.
+    benchmarks: [sim_bag, missions]
+    script: tools/sim_benchmark/reports/map_drift.py
+    input: map_drift.json
+    compares: true
 
 # Checks: a launch starts from one (plan "Benchweb v1", tab "Checks and reports"). Each is the run spec
 # (`spec`, or `preset`: a file of `presets`), the metrics that decide it and the reports that explain
@@ -150,15 +159,15 @@ checks:
       - control/path_dist_p95_m
       - control/path_dist_max_m
       - control/speed_err_mean_mps
-      - slam/pos_err_mean_m # while driving with its own detections
-      - slam/pos_err_p95_m
+      - slam/pos_err_mean@driving_m # with its own detections
+      - slam/pos_err_p95@driving_m
       - latency/perception_p99_ms
       - latency/slam_p99_ms
       - latency/planning_p99_ms
       - latency/control_p99_ms
       - latency/e2e_p99_ms
       - latency/n_e2e_over_100ms
-    reports: [driving, timing]
+    reports: [driving, map-drift, timing]
   before-merge:
     title: Before a merge
     about: Anything.
@@ -167,7 +176,7 @@ checks:
         missions: {settings: {missions: all}} # every mission once
         sim_bag: {bags: []}
     metrics: [*perception, *slam, *driving]
-    reports: [got-worse, timing]
+    reports: [got-worse, map-drift, timing]
   season:
     title: Season
     about: "Nothing: it tracks dev, every Monday."
@@ -177,7 +186,6 @@ checks:
 
 # Reports the checks name that no script makes yet; one moves to `reports:` with its script.
 planned_reports:
-  map-drift: Map and drift
   driving: Driving
   got-worse: What got worse
   trend: The trend

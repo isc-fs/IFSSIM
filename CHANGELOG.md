@@ -14,6 +14,14 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **SLAM and odometry error, and the "Map and drift" report.** Each recorded mission run has SLAM's position and
+  heading error while it drives on its own detections, its largest sudden jump, how much of the track is in its map,
+  and the odometry's drift per 100 m, speed error, heading drift per lap and time flagged as slipping. The SLAM bag
+  benchmark adds the jump and the odometry's. The report draws the map over the true cones and the error along the
+  track, one run or two: `run_reports.py <yours> --compare <other>`.
+- **The SLAM bag benchmark runs the pipeline's own odometry filter**, compiled from its sources each time (about 5 s),
+  where it used a Python copy unless someone had built it by hand. A change in the filter now shows in its numbers;
+  for today's filter they are the same. `build_native_filter.sh` is gone.
 - **Time per stage, from scan to steering command, and the "Timing" report.** Each recorded mission run has the mean,
   p99 and maximum time of every stage, of the odometry filter and of the whole way from LiDAR scan to steering
   command, and how many scans took over 100 ms. The report shows the slowest scans and what they had in common. The

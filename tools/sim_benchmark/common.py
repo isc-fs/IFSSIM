@@ -249,16 +249,20 @@ def maybe_reexec_in_docker(
         inner_argv = ["--results-root", "/results", *inner_argv]
     arg_str = " ".join(shlex.quote(a) for a in inner_argv)
 
-    # Compiled odometry_filter_py bindings (built by build_native_filter.sh).
-    # Mounting them lets the benchmark run the REAL C++ EKF instead of the
-    # Python fallback. Optional: absent → OdometryFilterCpp falls back.
-    native_dir = bench / "_native"
-    have_native = native_dir.is_dir() and any(native_dir.glob("odometry_filter_py*.so"))
     pythonpath_dirs = (
         "/dev_cone_detection:/dev_cone_slam:/dev_path_planning:/dev_control"
     )
-    if have_native:
-        pythonpath_dirs = "/native:" + pythonpath_dirs
+    # SLAM's benchmark runs the pipeline's own odometry filter, compiled here from its sources (about 5 s; the
+    # flags are its CMakeLists'). When that fails it falls back to the benchmark's Python copy, and says so.
+    build = ""
+    if script_name == "run_slam_benchmark.py":
+        pythonpath_dirs = "/tmp/native:" + pythonpath_dirs
+        build = (
+            "mkdir -p /tmp/native; g++ -std=c++17 -O2 -ffast-math -shared -fPIC $(python3-config --includes) "
+            "-I/usr/include/eigen3 -I/dev_odometry_filter/include /dev_odometry_filter/src/odometry_filter.cpp "
+            "/dev_odometry_filter/src/python_bindings.cpp -o /tmp/native/odometry_filter_py.so "
+            "|| echo 'warning: the pipeline odometry filter does not compile here'; "
+        )
 
     env_exports = ""
     if extra_env:
@@ -271,6 +275,7 @@ def maybe_reexec_in_docker(
         f"{env_exports}"
         f"{dv_pipeline_ros_setup_shell()}"
         f"export PYTHONPATH={pythonpath_dirs}:${{PYTHONPATH}}; "
+        f"{build}"
         f"cd /bench && python3 {shlex.quote(script_name)} {arg_str}"
     )
     # Override image ENTRYPOINT (/entrypoint.sh launches the full sim stack).
@@ -292,11 +297,11 @@ def maybe_reexec_in_docker(
         "-v",
         f"{control_src.resolve()}:/dev_control:ro",
         "-v",
+        f"{(pipeline_dir() / 'odometry_filter').resolve()}:/dev_odometry_filter:ro",
+        "-v",
         f"{results.resolve()}:/results",
     ]
     cmd += paths.volumes()  # bags / files outside the two trees above
-    if have_native:
-        cmd += ["-v", f"{native_dir.resolve()}:/native:ro"]
     # The container has no .git: record the code state here and let make_run_dir pick it up.
     import run_provenance
 

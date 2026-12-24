@@ -118,6 +118,7 @@ class MapMatchStats:
     false_negative: int = 0
     mean_match_err_m: float | None = None
     max_match_err_m: float | None = None
+    pairs: dict[int, int] = field(default_factory=dict)  # landmark -> its true cone, by their places in the lists
 
 
 @dataclass
@@ -134,6 +135,11 @@ class ReplayResult:
     n_odom: int = 0
     n_cone_updates: int = 0
     scan_ms: list[tuple[float, float, int, int]] = field(default_factory=list)  # t_s, time, cones, landmarks
+    # for slam_drift.record: rows as slam_drift.odom_row gives them
+    slam_rows: list[list[float]] = field(default_factory=list)
+    odom_rows: list[list[float]] = field(default_factory=list)  # and whether the filter saw a slip
+    origin: tuple[float, float, float] | None = None  # the true pose where SLAM's map starts
+    filter_backend: str = ""  # cpp: the pipeline's own filter; python: the benchmark's copy of it
     wheel_steer_units: str = "radians"
     params: dict = field(default_factory=dict)  # the SLAM node's parameters in effect
 
@@ -458,9 +464,10 @@ def aggregate_map_match(
     """Greedy nearest-neighbour match SLAM landmarks to GT cones (aligned frame)."""
     if not gt_map and not slam_map:
         return MapMatchStats()
+    pairs: dict[int, int] = {}
     used_gt: set[int] = set()
     dists: list[float] = []
-    for s in slam_map:
+    for k, s in enumerate(slam_map):
         best_i = None
         best_d = gate_m
         for i, g in enumerate(gt_map):
@@ -472,6 +479,7 @@ def aggregate_map_match(
                 best_i = i
         if best_i is not None:
             used_gt.add(best_i)
+            pairs[k] = best_i
             dists.append(best_d)
     matched = len(dists)
     stats = MapMatchStats(
@@ -480,6 +488,7 @@ def aggregate_map_match(
         matched=matched,
         false_positive=len(slam_map) - matched,
         false_negative=len(gt_map) - matched,
+        pairs=pairs,
     )
     if dists:
         stats.mean_match_err_m = sum(dists) / len(dists)
@@ -830,7 +839,7 @@ def replay_slam(
     # the filter integrates on the same clock the physics ran on — no
     # wall-vs-sim clock-stretch to undo. (estimate_imu_time_scale is kept as a
     # standalone diagnostic: run it on a fresh bag to confirm scale ~ 1.0.)
-    out = ReplayResult(wheel_steer_units=steer_units, params=params)
+    out = ReplayResult(wheel_steer_units=steer_units, params=params, filter_backend=filt.backend)
     cone_trigger = gt_cone_trigger({t for _, t, _ in events})
     imu_idx = 0
     prev_filter_err: float | None = None
@@ -886,6 +895,10 @@ def replay_slam(
                         ],
                     )
                     filt.push_imu(t_s, accel, gyro)
+                    if filt.is_calibrated():
+                        st = filt.state
+                        out.odom_rows.append([event_t_ns, st.x, st.y, st.yaw, math.hypot(st.vx, st.vy),
+                                              bool(filt.diagnostics.slip_flag)])
                     imu_only_filt.push_imu(t_s, accel, gyro)
                     # Seed the IMU-only forward velocity once, right after its
                     # accel-bias calibration completes. Bags routinely start
@@ -1077,6 +1090,7 @@ def replay_slam(
                     sample = _record_scan(node, t_s)
                     if sample is not None:
                         out.samples.append(sample)
+                        out.slam_rows.append([event_t_ns, sample.slam_x, sample.slam_y, sample.slam_yaw, 0.0])
         try:
             min_obs = int(node.get_parameter("min_observations_for_publish").value)
         except Exception:
@@ -1087,6 +1101,8 @@ def replay_slam(
             min_observations=min_obs,
         )
         out.map_stats = aggregate_map_match(out.gt_map, out.slam_map)
+        if (o := node._gt_init_pose) is not None:
+            out.origin = (float(o.x()), float(o.y()), float(o.rotation().yaw()))
     finally:
         node.destroy_node()
         rclpy.shutdown()

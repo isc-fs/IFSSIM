@@ -86,7 +86,8 @@ from typing import Any
 
 import yaml
 
-import timing_metrics as tm
+import slam_drift
+import timing_metrics
 from common import cpu_pressure_us
 
 HERE = Path(__file__).resolve().parent
@@ -901,22 +902,23 @@ def start_recording(container: str, log) -> None:
         log(f"warning: the run isn't recorded: {e}")
 
 
-def add_timing(container: str, run_dir: Path, log) -> None:
-    """``timing.json`` and its numbers in ``results.json``, from the recording (timing_metrics.py),
-    read in the container, which has ROS. Never fails the run."""
-    try:
-        r = docker("exec", container, "bash", "-c",
-                   f"{ROS_IN_STACK} && exec python3 -c {shlex.quote(Path(tm.__file__).read_text())} {BAG_IN_STACK}",
-                   timeout=300)
-        if r.returncode != 0:
-            raise BenchmarkError((r.stderr or r.stdout).strip()[-300:])
-        doc = tm.record(json.loads(r.stdout), f"{run_dir.parents[1].name} · {run_dir.name}")
-        results = json.loads((run_dir / "results.json").read_text()) | tm.numbers(doc)
-    except (BenchmarkError, OSError, ValueError, KeyError, TypeError) as e:
-        log(f"warning: this run's timing isn't measured: {e}")
-        return
-    (run_dir / tm.FILE).write_text(json.dumps(doc, separators=(",", ":")))
-    (run_dir / "results.json").write_text(json.dumps(results, indent=2))
+def add_metrics(container: str, run_dir: Path, log) -> None:
+    """What the recording says about timing, SLAM and the odometry: a file of each in the run's folder and their
+    numbers in ``results.json``. The recording is read in the container, which has ROS. Never fails the run."""
+    for what, mod in (("timing", timing_metrics), ("SLAM and odometry error", slam_drift)):
+        try:
+            r = docker("exec", container, "bash", "-c",
+                       f"{ROS_IN_STACK} && exec python3 -c {shlex.quote(Path(mod.__file__).read_text())} {BAG_IN_STACK}",
+                       timeout=300)
+            if r.returncode != 0:
+                raise BenchmarkError((r.stderr or r.stdout).strip()[-300:])
+            doc = mod.record(json.loads(r.stdout), f"{run_dir.parents[1].name} · {run_dir.name}")
+            results = json.loads((run_dir / "results.json").read_text()) | mod.numbers(doc)
+        except (BenchmarkError, OSError, ValueError, KeyError, TypeError, ZeroDivisionError) as e:
+            log(f"warning: this run's {what} isn't measured: {e}")
+            continue
+        (run_dir / mod.FILE).write_text(json.dumps(doc, separators=(",", ":")))
+        (run_dir / "results.json").write_text(json.dumps(results, indent=2))
 
 
 def stop_recording(container: str, run_dir: Path | None, log) -> None:
@@ -935,7 +937,7 @@ def stop_recording(container: str, run_dir: Path | None, log) -> None:
         docker("cp", f"{container}:{BAG_IN_STACK}", str(bag), timeout=300)
         meta = yaml.safe_load((bag / "metadata.yaml").read_text())["rosbag2_bagfile_information"]
         counts = {t["topic_metadata"]["name"]: t["message_count"] for t in meta["topics_with_message_count"]}
-        add_timing(container, run_dir, log)
+        add_metrics(container, run_dir, log)
     except (BenchmarkError, OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as e:
         log(f"warning: no recording of this run: {e}")
         return

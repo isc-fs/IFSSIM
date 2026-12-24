@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from common import (
@@ -20,6 +21,7 @@ from perception_metrics import (
     msg_time_ns,
 )
 import pipeline_overrides
+import slam_drift
 import timing_metrics
 from report_html import write_run_report
 from odom_from_bag import ODOM_SENSOR_TOPICS, synthesize_supervisor_odom
@@ -269,8 +271,17 @@ def main() -> None:
         t_s, ms, cones, landmarks = (list(c) for c in zip(*res.scan_ms))
         write_json(run_dir / timing_metrics.FILE, timing_metrics.bag_record("slam", {
             "t_s": [t - t_s[0] for t in t_s], "slam": ms, "cones": cones, "map_cones": landmarks}, Path(args.bag).name))
+    # the odometry's part only from the pipeline's own filter: the benchmark's copy says nothing about the code under test
+    drift = slam_drift.record({
+        "truth": [slam_drift.odom_row(m) for _, m in odom_msgs], "slam": res.slam_rows, "origin": res.origin,
+        "odom": res.odom_rows if res.filter_backend == "cpp" else [],
+        "track": [[c.x, c.y, c.color] for c in world_track], "map": [[p.x, p.y] for p in res.slam_map],
+    }, Path(args.bag).name, "bag")
+    (run_dir / slam_drift.FILE).write_text(json.dumps(drift, separators=(",", ":")))
     summary: dict = {
         "module": "slam",
+        "drift": slam_drift.numbers(drift),
+        "odometry_backend": res.filter_backend,
         "scan_ms": timing_metrics.stats(scan_ms),
         "strategy": args.strategy,
         "bag": args.bag,
