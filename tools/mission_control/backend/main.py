@@ -1867,7 +1867,8 @@ def benchweb_foxglove_stop():
 @app.get("/api/bench/presets")
 def bench_presets():
     """The run spec presets (tools/sim_benchmark/specs) and the override files
-    (specs/overrides), as JSON, each preset with the rig parts it needs."""
+    (specs/overrides), as JSON, each preset with the rig parts it needs; and the checks
+    (bench.yaml), what a launch starts from."""
     return _bench.presets()
 
 
@@ -1889,6 +1890,24 @@ def bench_refs(
 
 class BenchCheck(BaseModel):
     spec: dict
+
+
+class BenchName(BaseModel):
+    spec: dict
+    code: dict = {}
+    check: Optional[str] = None        # the check it starts from, and that check's own spec
+    base: Optional[dict] = None
+
+
+@app.post("/api/bench/name")
+def bench_name(req: BenchName):
+    """The name a launch gets until someone types one: the benchweb's rule (tools/ifsbench/naming.py)."""
+    try:
+        return {"name": _bench.job_name(req.spec, req.code, req.check, req.base)}
+    except _benchweb.LinkError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e))
+    except (AttributeError, TypeError, KeyError, IndexError) as e:
+        raise HTTPException(status_code=422, detail=f"not a run spec: {e}")
 
 
 @app.post("/api/bench/check")

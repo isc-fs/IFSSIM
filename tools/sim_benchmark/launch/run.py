@@ -1,6 +1,7 @@
 """run_spec: run a spec's benchmarks on this machine, one job at a time.
 
     python3 tools/sim_benchmark/run_spec.py sim-bag          # a preset from tools/sim_benchmark/specs
+    python3 tools/sim_benchmark/run_spec.py planning-control # a check from bench.yaml
     python3 tools/sim_benchmark/run_spec.py my.yaml --set pipeline.slam_node.motion_model=imu
     python3 tools/sim_benchmark/run_spec.py sim-bag extra.yaml --dry-run   # merged spec + commands
     python3 tools/sim_benchmark/run_spec.py --list           # benchmarks, settings, bags, presets
@@ -37,6 +38,7 @@ import yaml
 
 from . import boards as bd
 from . import manifest as mf
+from . import schema
 from . import spec as sp
 
 ENV_SPEC = "BENCH_SPEC"
@@ -49,11 +51,14 @@ def build_spec(m: mf.Manifest, sources: list[str], sets: list[str]) -> dict[str,
     docs = []
     for src in sources:
         path = Path(src)
+        if not path.is_file() and src in m.checks and (spec := schema.check(m, src)["spec"]):
+            docs.append(spec)
+            continue
         if not path.is_file():
             path = m.preset(src) or path
         if not path.is_file():
             known = ", ".join(m.preset_names()) or "none"
-            raise sp.SpecError(f"{src}: no such file or preset (presets: {known})")
+            raise sp.SpecError(f"{src}: no such file, check or preset (checks: {', '.join(m.checks) or 'none'}; presets: {known})")
         docs.append(sp.load_file(path))
     docs += [sp.assignment(s) for s in sets]
     return sp.validate(sp.merge(*docs), m)
@@ -509,7 +514,8 @@ def print_list(m: mf.Manifest) -> None:
             print(f"  bags ({len(bags)} in {m.bag_dirs[b.bags]}):")
             for x in bags:
                 print(f"    {x}")
-    print(f"\npresets: {', '.join(m.preset_names()) or 'none'}")
+    print(f"\nchecks:  {', '.join(m.checks) or 'none'}")
+    print(f"presets: {', '.join(m.preset_names()) or 'none'}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -519,7 +525,7 @@ def main(argv: list[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument(
-        "spec", nargs="*", help="spec files or preset names, merged in order"
+        "spec", nargs="*", help="spec files, or names of checks or presets, merged in order"
     )
     ap.add_argument(
         "--set",
@@ -596,9 +602,7 @@ def main(argv: list[str] | None = None) -> int:
         print_list(m)
         return 0
     if a.print_schema:
-        from . import schema as sc
-
-        print(sc.write(m), end="")
+        print(schema.write(m), end="")
         return 0
     from . import localq as lq
     from . import rig as rg

@@ -279,6 +279,7 @@ Control. What it can run is listed in `bench.yaml` at the repository root. Prese
 
 ```bash
 python3 tools/sim_benchmark/run_spec.py --list            # benchmarks, settings, bags, presets
+python3 tools/sim_benchmark/run_spec.py planning-control # a check from bench.yaml, as on the benchweb's Launch page
 python3 tools/sim_benchmark/run_spec.py sim-bag --dry-run  # the merged spec and the commands
 python3 tools/sim_benchmark/run_spec.py sim-bag-quick --set benchmarks.sim_bag.bags=<bag>
 python3 tools/sim_benchmark/run_spec.py sim-bag --set pipeline.cone_detection.residual_gate_mse=0.05 \

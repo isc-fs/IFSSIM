@@ -1,7 +1,7 @@
 # ifsbench, vendored
 
 A verbatim copy of what the sim's Benchmarks page needs from the benchweb's client library
-(`isc-fs/IFS-DV-BENCHWEB`, commit `d96eccf64e1265e4f7fd1a894de0908f7326acab`):
+(`isc-fs/IFS-DV-BENCHWEB`, commit `034cea82265d0c36384881d45e04aa074334fd60`):
 
 | here          | there                              | used for                                             |
 |---------------|------------------------------------|------------------------------------------------------|
@@ -9,6 +9,8 @@ A verbatim copy of what the sim's Benchmarks page needs from the benchweb's clie
 | `client.py`   | `cli/ifsbench/client.py`           | sign-in (device flow), runners, jobs                 |
 | `snapshot.py` | `cli/ifsbench/snapshot.py`         | "my working copy" as a commit on `refs/bench/...`    |
 | `bundle.py`   | `agent/ifs_runner/bundle.py`       | the results bundle a runner uploads (keep in benchweb) |
+| `naming.py`   | `cli/ifsbench/naming.py`           | the job name that writes itself (`POST /api/bench/name`) |
+| `name_cases.json` | `cli/tests/name_cases.json`    | its test cases, which the benchweb and `ifsbench` run too |
 | `foxglove.py` | `cli/ifsbench/foxglove.py`         | the Foxglove button: `serve_foxglove`, ws://localhost:8767 to a running job (needs `websockets`) |
 
 Mission Control's backend imports it (`/ifssim_tools/ifsbench`); `snapshot.py` needs only the

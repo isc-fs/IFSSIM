@@ -362,7 +362,8 @@ def _spec_files(folder: Path) -> list[tuple[Path, str, Any, str | None]]:
 def presets() -> dict[str, Any]:
     """The starting points for a spec (tools/sim_benchmark/specs/*.yaml) and the parameter
     override files (specs/overrides/*.yaml), as JSON for the sim's menu, which has no
-    YAML reader. Each preset with the rig parts it needs (launch/rig.py)."""
+    YAML reader. Each preset with the rig parts it needs (launch/rig.py). ``checks``: what a
+    launch starts from (bench.yaml's checks, as in the benchweb's schema)."""
     rig = _launch_module("rig")
     out = []
     for path, text, spec, err in _spec_files(presets_dir()):
@@ -388,7 +389,33 @@ def presets() -> dict[str, Any]:
             overrides.append({"name": path.stem, "error": f"{path.name}: no pipeline: section"})
             continue
         overrides.append({"name": path.stem, "about": _about(text), "pipeline": pipeline})
-    return {"presets": out, "overrides": overrides}
+    return {"presets": out, "checks": _checks(rig), "overrides": overrides}
+
+
+def _checks(rig: ModuleType) -> list[dict[str, Any]]:
+    try:
+        m = load_manifest()
+    except SetupError:  # /api/bench/manifest says what is wrong with it
+        return []
+    out = []
+    for name in m.checks:
+        try:
+            c = _launch_module("schema").check(m, name)
+        except _launch_module("spec").SpecError as e:  # its preset's file
+            out.append({"id": name, "title": m.checks[name].title, "error": str(e)})
+            continue
+        if c["spec"]:
+            out.append(c | {"needs": rig.needs(c["spec"])})
+    return out
+
+
+def job_name(spec: dict[str, Any], code: dict[str, Any] | None = None, check: str | None = None,
+             base: dict[str, Any] | None = None) -> str:
+    """The name a job gets until someone types one: the benchweb's rule (tools/ifsbench/naming.py)."""
+    _bw._lib()
+    from ifsbench import naming  # noqa: PLC0415
+
+    return naming.job_name(spec, code, check, base)
 
 
 # ------------------------------------------------------------------ checking and queueing

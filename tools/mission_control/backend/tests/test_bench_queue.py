@@ -3,6 +3,7 @@ host's worker runs, and reading the queue and the rig's checks back."""
 
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
@@ -89,6 +90,31 @@ def test_presets_are_the_spec_files_as_json_with_what_they_need():
     # the leading comment, without the command lines after it
     assert basic["about"].startswith("The basic complete benchmark")
     assert "run_spec.py" not in basic["about"]
+
+
+def test_the_checks_come_with_what_they_need():
+    got = {c["id"]: c for c in bq.presets()["checks"]}
+    assert {"perception", "slam", "planning-control", "before-merge", "season"} <= set(got)
+    assert got["perception"]["needs"] == ["sim", "docker", "pipeline_bench_pc"]
+    season = {p["name"]: p for p in bq.presets()["presets"]}["missions-extensive"]
+    assert got["season"]["spec"] == season["spec"]
+
+
+def test_a_check_whose_preset_isnt_yaml_says_so(tmp_path, monkeypatch):
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("name: [\n")
+    m = bq.load_manifest()
+    monkeypatch.setattr(type(m), "preset", lambda self, name: bad)
+    got = {c["id"]: c for c in bq.presets()["checks"]}
+    assert "bad.yaml" in got["season"]["error"] and got["season"]["title"] == "Season"
+    assert got["perception"]["spec"] and "error" not in got["perception"]
+
+
+def test_names_follow_the_benchwebs_rule():
+    cases = json.loads((bq._bcr._tools_dir() / "ifsbench" / "name_cases.json").read_text(encoding="utf-8"))
+    assert cases
+    for c in cases:
+        assert bq.job_name(c["spec"], c["code"], c.get("check"), c.get("base")) == c["name"], c["why"]
 
 
 def test_a_preset_that_isnt_yaml_says_so(tmp_path, monkeypatch):

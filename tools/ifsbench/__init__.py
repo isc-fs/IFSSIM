@@ -12,7 +12,7 @@ Benchmarks page (T10)::
     serve_foxglove(c, job["id"], port=8765, on_ready=print)    # Foxglove on it (blocks; foxglove.py)
 """
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 
 from .client import ApiError, Client, NotSignedIn, Session  # noqa: E402
 from .foxglove import DEFAULT_DROP, FoxgloveError, FoxgloveStats, serve_foxglove  # noqa: E402
