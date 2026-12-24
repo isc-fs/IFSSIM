@@ -75,6 +75,14 @@ def synthesize_supervisor_odom(
             events.append((aligned_time_ns(bag_t, msg, offset_ns), topic, msg))
     events.sort(key=lambda e: e[0])
 
+    from slam_metrics import steering_angle_sign
+
+    steer_sign = steering_angle_sign(
+        events,
+        [(t_ns, float(m.data)) for t_ns, topic, m in events if topic == "/steering_angle"],
+        offset_ns=offset_ns,
+    )
+
     filt = OdometryFilterCpp(EkfParams())
     out: list[tuple[int, object]] = []
     last_pub_ns = -1
@@ -108,7 +116,7 @@ def synthesize_supervisor_odom(
         elif topic == "/steering_angle":
             filt.push_steering(
                 t,
-                steering_to_road_wheel_rad(float(msg.data), units=steering_units),
+                steering_to_road_wheel_rad(steer_sign * float(msg.data), units=steering_units),
             )
         # /brake_pressure: the 9-state EKF dropped brake as an input
         # (it added noise, never signal); ignored here for parity.

@@ -262,6 +262,24 @@ def load_steering(bag: Path) -> list[dict[str, float]]:
     return rows
 
 
+def steering_to_command_sign(bag: Path) -> float:
+    """What turns the bag's /steering_angle into the command's convention (positive = right)."""
+    from rclpy.serialization import deserialize_message
+    from perception_metrics import compute_bag_sim_offset_ns
+    from slam_metrics import steering_angle_sign
+
+    reader = _open_bag(str(bag))
+    classes = _topic_classes(reader)
+    events = []
+    while reader.has_next():
+        topic, raw, t_ns = reader.read_next()
+        if topic in ("/imu", "/steering_angle"):
+            events.append((t_ns, topic, deserialize_message(raw, classes[topic])))
+    offset_ns = compute_bag_sim_offset_ns((t, m) for t, _, m in events)
+    steer = [(t, float(m.data)) for t, topic, m in events if topic == "/steering_angle"]
+    return -steering_angle_sign(events, steer, offset_ns=offset_ns)
+
+
 def load_pipeline_outputs(bag: Path) -> dict[str, Any]:
     from rclpy.serialization import deserialize_message
 
@@ -738,6 +756,8 @@ def build_samples(source_bag: Path, replay_bag: Path) -> dict[str, Any]:
     if not samples.get("steering"):
         print("==> replay bag has no /steering_angle; reading source bag")
         samples["steering"] = load_steering(source_bag)
+    sign = steering_to_command_sign(source_bag)
+    samples["steering"] = [{**s, "rad": sign * s["rad"]} for s in samples["steering"]]
     samples["source_counts"] = bag_topic_counts(source_bag)
     samples["source_duration_s"] = bag_duration_s(source_bag)
     _shift_times(samples)

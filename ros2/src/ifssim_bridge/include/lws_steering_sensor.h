@@ -88,6 +88,14 @@ struct LwsParams {
 };
 
 
+// The road-wheel angle the car's sensor would read for a steering command.
+// The command is normalized [-1, 1], positive = right (Unreal). The car
+// publishes /steering_angle positive = left (REP-103: the uDV forwards the raw
+// LWS), and the pipeline's odometry filter reads it that way.
+inline double road_wheel_left_positive_rad(double command, double max_road_rad) {
+  return -command * max_road_rad;
+}
+
 class LwsSteeringSensor {
  public:
   // Constructs the sensor and freezes its per-session nonlinearity

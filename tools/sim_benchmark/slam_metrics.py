@@ -226,6 +226,32 @@ def _scalar_series_from_bucket(
     return series
 
 
+def steering_angle_sign(
+    events: list[tuple[int, str, object]],
+    steer_series: list[tuple[int, float]],
+    *,
+    offset_ns: int = 0,
+) -> float:
+    """-1 when a bag's ``/steering_angle`` is positive = right, else +1.
+
+    The car publishes positive = left, like the IMU's gyro_z (REP-103). Sim
+    bags recorded before the bridge did the same are the other way round;
+    multiply their samples by this. +1 when the bag has too few turns to tell.
+    """
+    dot = 0.0
+    n = 0
+    for bag_t_ns, topic, msg in events:
+        if topic != "/imu":
+            continue
+        wz = float(msg.angular_velocity.z)
+        steer = _sample_latest_before(steer_series, aligned_time_ns(bag_t_ns, msg, offset_ns))
+        if steer is None or abs(steer) < 0.03 or abs(wz) < 0.1:
+            continue
+        dot += steer * wz
+        n += 1
+    return -1.0 if n >= 50 and dot < 0.0 else 1.0
+
+
 def infer_steering_angle_units(
     events: list[tuple[int, str, object]],
     rpm_series: list[tuple[int, float]],
@@ -264,8 +290,8 @@ def infer_steering_angle_units(
             continue
         tan_s = math.tan(steer)
         tan_norm = math.tan(steer * max_steer_rad)
-        wk_rad = -(vx / wheelbase_m) * tan_s
-        wk_norm = -(vx / wheelbase_m) * tan_norm
+        wk_rad = (vx / wheelbase_m) * tan_s
+        wk_norm = (vx / wheelbase_m) * tan_norm
         err_rad += (wz - wk_rad) ** 2
         err_norm += (wz - wk_norm) ** 2
         n += 1
@@ -826,6 +852,8 @@ def replay_slam(
         "/steering_angle",
         offset_ns,
     )
+    steer_sign = steering_angle_sign(events, steer_series, offset_ns=offset_ns)
+    steer_series = [(t_ns, steer_sign * v) for t_ns, v in steer_series]
     steer_units = infer_steering_angle_units(
         events,
         rpm_series,
@@ -984,7 +1012,7 @@ def replay_slam(
                     )
             elif topic == "/steering_angle":
                 angle = float(msg.data)
-                road_angle = steering_to_road_wheel_rad(angle, units=steer_units)
+                road_angle = steering_to_road_wheel_rad(steer_sign * angle, units=steer_units)
                 filt.push_steering(t_s, road_angle)
                 wheel_filt.push_steering(t_s, road_angle)
             elif topic == "/odom":

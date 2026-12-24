@@ -32,10 +32,10 @@ class KinematicOmegaTest(unittest.TestCase):
             0.25,
         )
 
-    def test_ue_steering_sign(self) -> None:
-        # Road-wheel δ: positive = right (UE). REP-103 ω_z: positive = left.
-        wz_right = kinematic_omega(5.0, 0.3, 1.57)
-        wz_left = kinematic_omega(5.0, -0.3, 1.57)
+    def test_steering_sign(self) -> None:
+        # δ and ω_z are both positive = left (REP-103), as on the car.
+        wz_right = kinematic_omega(5.0, -0.3, 1.57)
+        wz_left = kinematic_omega(5.0, 0.3, 1.57)
         self.assertLess(wz_right, 0.0)
         self.assertGreater(wz_left, 0.0)
         self.assertAlmostEqual(
@@ -68,18 +68,18 @@ class OdometryFilterCppTest(unittest.TestCase):
     def test_wheel_sensors_turn(self) -> None:
         filt = OdometryFilterCpp(EkfParams(wheelbase_m=1.0))
         self._calibrate(filt)
-        # UE-negative road δ → left turn → positive yaw in REP-103
-        filt.push_wheel_sensors(3.11, 500.0, -0.3, steering_units="radians")
-        filt.push_wheel_sensors(3.12, 500.0, -0.3, steering_units="radians")
-        filt.push_wheel_sensors(3.13, 500.0, -0.3, steering_units="radians")
+        # positive road δ = left turn = positive yaw (REP-103)
+        filt.push_wheel_sensors(3.11, 500.0, 0.3, steering_units="radians")
+        filt.push_wheel_sensors(3.12, 500.0, 0.3, steering_units="radians")
+        filt.push_wheel_sensors(3.13, 500.0, 0.3, steering_units="radians")
         self.assertGreater(filt.state.yaw, 0.01)
 
     def test_wheel_sensors_normalized_steer(self) -> None:
         filt = OdometryFilterCpp(EkfParams(wheelbase_m=1.0))
         self._calibrate(filt)
-        # 0.6 normalized → 0.3 rad road, left in UE is negative norm
-        filt.push_wheel_sensors(3.11, 500.0, -0.6, steering_units="normalized")
-        filt.push_wheel_sensors(3.12, 500.0, -0.6, steering_units="normalized")
+        # 0.6 normalized → 0.19 rad road, positive = left
+        filt.push_wheel_sensors(3.11, 500.0, 0.6, steering_units="normalized")
+        filt.push_wheel_sensors(3.12, 500.0, 0.6, steering_units="normalized")
         self.assertGreater(filt.state.yaw, 0.005)
 
     def test_wrap_pi(self) -> None:

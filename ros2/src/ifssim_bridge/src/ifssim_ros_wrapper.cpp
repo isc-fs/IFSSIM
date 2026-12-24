@@ -352,7 +352,7 @@ void IFSSIMRosWrapper::initializePublishers()
     //   v_x = rpm × (2π × WheelRadius / GearRatio) / 60
     // For IFS-08 (WheelRadius=0.228 m, GearRatio=2.909): v ≈ rpm × 0.00821 m/s.
     motor_rpm_pub_ = node_->create_publisher<std_msgs::msg::Float32>("motor_rpm", sensor_qos);
-    // /steering_angle — front-wheel angle (rad), post-LWS sensor model.
+    // /steering_angle — front-wheel angle (rad, positive = left), post-LWS sensor model.
     // Now driven by the 100 Hz lws_publish_timer_ rather than the
     // per-UDP-frame path so the cadence matches the real CAN sensor
     // (datasheet "100 Hz / 10 ms"). The underlying signal is the
@@ -1186,14 +1186,16 @@ void IFSSIMRosWrapper::onSensorFrame(const SensorFrame& f)
             motor_rpm_pub_->publish(msg);
         }
 
-        // Cache the latest commanded steering δ (road-wheel angle, rad).
+        // Cache the latest commanded steering δ (road-wheel angle, rad,
+        // positive = left, as on the car).
         // The 100 Hz lws_publish_timer_ reads this, runs it through the
         // LWS sensor model, and publishes both /lws/* and /steering_angle.
         // Decoupling the sensor cadence from the UDP frame cadence
         // matches the real car (CAN @ 100 Hz independent of whatever
         // IMU/RPM rates uDV forwards). See #462.
         latest_steering_cmd_rad_.store(
-            static_cast<double>(f.steering) * max_steering_angle_rad_,
+            ifssim_bridge::road_wheel_left_positive_rad(
+                static_cast<double>(f.steering), max_steering_angle_rad_),
             std::memory_order_relaxed);
 
         // /brake_pressure — commanded brake authority [0, 1] echoed
