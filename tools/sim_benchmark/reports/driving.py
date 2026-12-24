@@ -52,12 +52,12 @@ def _rows(rec: dict[str, Any], table: str) -> list[dict[str, float | None]]:
 
 
 def _bands(rows: list[dict], what: str, colour: str, size: int) -> list[dict[str, Any]]:
-    """A line on the track as dots, stronger where it is further from the centre line."""
+    """A line on the track as dots, stronger and larger where it is further from the centre line."""
     out = []
-    for low, high, strength in BANDS:
+    for i, (low, high, strength) in enumerate(BANDS):
         pts = [(r["x"], r["y"], r) for r in rows if r["center_m"] is not None and low <= r["center_m"] < high]
         if pts:
-            t = _dots(pts, what, colour, "circle", size, opacity=strength, hoverinfo="text",
+            t = _dots(pts, what, colour, "circle", size + 2 * i, opacity=strength, hoverinfo="text",
                       text=[f"{what}<br>{r['s_m']:.0f} m driven<br>{r['center_m']:.2f} m from the centre line" for *_, r in pts])
             t["name"] = f"{what}, " + (f"{low:g}–{high:g} m off" if high < math.inf else f"over {low:g} m off")
             t["marker"]["line"] = {"width": 0}
