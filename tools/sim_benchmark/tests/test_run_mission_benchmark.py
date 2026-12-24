@@ -991,7 +991,7 @@ def test_each_run_is_recorded_without_point_clouds_and_counted(tmp_path, world, 
     assert topics["/odom"] == 7 and topics["/Path"] == 0 and set(topics) == set(rmb.BAG_TOPICS)
     assert not [t for t in rmb.BAG_TOPICS if "lidar" in t]
     [rec] = [c for c in docker.calls if c[:2] == ["exec", "-d"]]
-    assert rec[2] == rmb.CONTAINER and "ros2 bag record -s mcap" in rec[-1] and " -a" not in rec[-1]
+    assert rec[2] == rmb.CONTAINER and "ros2 bag record -s mcap " in rec[-1] and " -a" not in rec[-1]
 
 
 def test_no_record_leaves_the_stack_alone(tmp_path, world, docker):

@@ -246,7 +246,7 @@ layout the tracker's simulator pages read.
 
 Each run is also recorded: `bag/` in its folder has every topic the metrics of a driving check need (time per stage,
 SLAM, odometry, planning, control and the sim's truth; `BAG_TOPICS` in `run_mission_benchmark.py`) and no point
-clouds, a few MB per lap. It stays on the computer that ran it, not in the job's bundle. `manifest.json`'s
+clouds, about 7 MB for a 2-minute autocross lap. It stays on the computer that ran it, not in the job's bundle. `manifest.json`'s
 `recording.topics` says how many messages each had: 0 means that pipeline commit doesn't publish it ("not measured",
 never zero). `--no-record` turns it off.
 

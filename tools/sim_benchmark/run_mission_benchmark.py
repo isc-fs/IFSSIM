@@ -877,9 +877,10 @@ class Stack:
 BAG_TOPICS = (
     "/clock",
     # time per stage
-    "/cone_detection/latency_ms", "/cone_detection/ground_ms", "/cone_detection/dbscan_ms",
-    "/cone_detection/fit_ms", "/cone_slam/latency_ms", "/path_planning/latency_ms",
-    "/control/latency_ms",
+    "/cone_detection/latency_ms", "/cone_detection/ground_ms",
+    "/cone_detection/ransac_ms",  # ground removal, as older pipelines call it
+    "/cone_detection/dbscan_ms", "/cone_detection/fit_ms", "/cone_slam/latency_ms",
+    "/path_planning/latency_ms", "/control/latency_ms",
     # SLAM and odometry
     "/Conos_raw", "/Conos", "/slam/pose", "/cone_slam/gt_aligned", "/odom", "/odom_diag/slip_flag",
     # planning and control
@@ -897,7 +898,8 @@ def start_recording(container: str, log) -> None:
         # as the image's entrypoint: the packages with the messages of fs_msgs and dv_msgs
         f"export AMENT_PREFIX_PATH={WS}/install/fs_msgs:{WS}/install/dv_msgs:$AMENT_PREFIX_PATH && "
         f"rm -rf {BAG_IN_STACK} && echo $$ > {BAG_IN_STACK}.pid && "
-        f"exec ros2 bag record -s mcap -o {BAG_IN_STACK} {' '.join(BAG_TOPICS)}"
+        f"exec ros2 bag record -s mcap --storage-preset-profile zstd_fast "
+        f"-o {BAG_IN_STACK} {' '.join(BAG_TOPICS)}"
     )
     try:
         r = docker("exec", "-d", container, "bash", "-c", record)
