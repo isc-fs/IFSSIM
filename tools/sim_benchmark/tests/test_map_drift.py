@@ -107,7 +107,10 @@ def test_a_bag_has_its_own_names_and_the_origin_slam_says():
     assert sd.numbers(sd.record(r))["slam/pos_err_mean@driving_m"] == pytest.approx(0, abs=1e-3)
     doc = sd.record({**r, "origin": circle(0)}, "bag", "bag")
     assert doc["slam"]["err_m"]["mean"] == pytest.approx(0.5, abs=1e-3)
-    assert {k for k in sd.numbers(doc) if k.startswith("slam/")} == {"slam/pos_jump_max_m"}
+    n = sd.numbers(doc)
+    assert {k for k in n if k.startswith("slam/")} == {"slam/pos_jump_max_m", *(f"slam/pos_err_{k}@scans_m" for k in ("mean", "p95", "max"))}
+    # what the report shows, at each scan: the metres driven between two scans aren't in it
+    assert n["slam/pos_err_mean@scans_m"] == pytest.approx(0.5, abs=1e-3) == n["slam/pos_err_max@scans_m"]
 
 
 # --------------------------------------------------------------------- the report

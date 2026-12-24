@@ -124,9 +124,9 @@ checks:
       benchmarks:
         sim_bag: {bags: [], only: [slam]}
     metrics: &slam
-      - slam/pos_err_mean_m
-      - slam/pos_err_p95_m
-      - slam/pos_err_max_m
+      - slam/pos_err_mean@scans_m
+      - slam/pos_err_p95@scans_m
+      - slam/pos_err_max@scans_m
       - slam/map_recall_frac
       - slam/n_map_false_pos
       - slam/pos_jump_max_m
