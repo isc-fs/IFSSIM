@@ -136,7 +136,7 @@ def build(mine: dict[str, Any], out: Path, other: dict[str, Any] | None = None, 
             data, layout = _along([*extra, *(_line(n, c, d, [p["s_m"] for p in rows], [p[key] for p in rows])
                                              for (_, n, c, d), rows in zip(sides, cars))], y)
             layout["yaxis"]["rangemode"] = "tozero" if zero else "normal"
-            return r.chart(name, data, layout, 340, {"height": 300})
+            return r.chart(name, data, layout, 340, {"height": 330, "margin.t": 60, "legend.yanchor": "bottom", "legend.y": 1.02})
 
         by = [_stretches(c) for c in cars]
         shared = [k for k in by[0] if all(k in b for b in by)]
