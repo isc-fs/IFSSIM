@@ -164,6 +164,13 @@ class ScanStatsTest(unittest.TestCase):
         self.assertAlmostEqual(s["ground_fraction"], 0.95)
         self.assertEqual(s["above_ground_points"], 50.0)
 
+    def test_the_staged_pipelines_result_names_the_points_above_ground(self) -> None:
+        # the whole scan is only filled in for the visualisation there, so the fraction isn't known
+        res = types.SimpleNamespace(rotated_xyz=[], above_ground_xyz=[0] * 50, debug_counters={})
+        s = scan_stats(res)
+        self.assertEqual(s["above_ground_points"], 50.0)
+        self.assertTrue(math.isnan(s["ground_fraction"]))
+
     def test_missing_fields_are_nan_and_skipped_in_aggregate(self) -> None:
         s = scan_stats(types.SimpleNamespace())
         self.assertTrue(math.isnan(s["n_clusters"]))
