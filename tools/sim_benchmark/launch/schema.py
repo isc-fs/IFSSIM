@@ -324,7 +324,8 @@ def _presets(m: Manifest) -> list[dict[str, Any]]:
     return out
 
 
-def _checks(m: Manifest) -> list[dict[str, Any]]:
+def checks(m: Manifest) -> list[dict[str, Any]]:
+    """bench.yaml's checks with their run specs, for x-checks, the sim's backend and run_spec.py."""
     out = []
     for c in m.checks.values():
         preset = m.preset(c.preset) if c.preset else None
@@ -464,7 +465,7 @@ def build(m: Manifest) -> dict[str, Any]:
         "x-reports": [{"id": r.name, "title": r.title, "about": r.about, "benchmarks": list(r.benchmarks),
                        "script": r.script} for r in m.reports.values()],
         # what a launch starts from (bench.yaml's checks)
-        "x-checks": _checks(m),
+        "x-checks": checks(m),
     }
     assert set(doc["properties"]) == sp.TOP, "spec.TOP and the schema's keys differ"
     body = json.dumps(doc, sort_keys=True, default=str)

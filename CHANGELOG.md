@@ -14,6 +14,9 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **Checks by name, and job names.** `run_spec.py planning-control` runs a check from `bench.yaml`. Mission Control's
+  backend lists the checks with the presets (`/api/bench/presets`) and names a job by the benchweb's rule
+  (`POST /api/bench/name`), for its Benchmarks page to use. `tools/ifsbench` is 0.1.4.
 - **Benchmark checks.** `bench.yaml` defines the checks (perception, SLAM and odometry, planning and control,
   before a merge, season): for each, what runs, the metrics that decide it and its reports.
   `run_spec.py --print-schema` exports them as `x-checks`. Some metrics and reports are not made yet.

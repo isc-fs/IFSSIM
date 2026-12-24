@@ -396,6 +396,14 @@ def test_ifssim_presets_are_valid_specs() -> None:
             assert all("bags" in line for line in str(e).splitlines()), f"{name}: {e}"
 
 
+def test_a_check_runs_by_name() -> None:
+    m = mf.load(REPO)
+    assert run.build_spec(m, ["season"], []) == run.build_spec(m, ["missions-extensive"], [])
+    assert run.build_spec(m, ["planning-control"], [])["benchmarks"]["missions"]
+    with pytest.raises(sp.SpecError, match="checks: perception.*presets: "):
+        run.build_spec(m, ["nope"], [])
+
+
 # ------------------------------------------------------------------ code refs and B8's fields
 def test_code_takes_a_branch_pr_commit_or_snapshot(repo: Path) -> None:
     m = mf.load(repo)

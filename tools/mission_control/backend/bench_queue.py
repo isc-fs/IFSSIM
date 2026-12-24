@@ -362,7 +362,8 @@ def _spec_files(folder: Path) -> list[tuple[Path, str, Any, str | None]]:
 def presets() -> dict[str, Any]:
     """The starting points for a spec (tools/sim_benchmark/specs/*.yaml) and the parameter
     override files (specs/overrides/*.yaml), as JSON for the sim's menu, which has no
-    YAML reader. Each preset with the rig parts it needs (launch/rig.py)."""
+    YAML reader. Each preset with the rig parts it needs (launch/rig.py). ``checks``: what a
+    launch starts from (bench.yaml's checks, as in the benchweb's schema)."""
     rig = _launch_module("rig")
     out = []
     for path, text, spec, err in _spec_files(presets_dir()):
@@ -388,7 +389,21 @@ def presets() -> dict[str, Any]:
             overrides.append({"name": path.stem, "error": f"{path.name}: no pipeline: section"})
             continue
         overrides.append({"name": path.stem, "about": _about(text), "pipeline": pipeline})
-    return {"presets": out, "overrides": overrides}
+    try:
+        checks = [c | {"needs": rig.needs(c["spec"])} for c in _launch_module("schema").checks(load_manifest())
+                  if c["spec"]]
+    except SetupError:  # /api/bench/manifest says what is wrong with it
+        checks = []
+    return {"presets": out, "checks": checks, "overrides": overrides}
+
+
+def job_name(spec: dict[str, Any], code: dict[str, Any] | None = None, check: str | None = None,
+             base: dict[str, Any] | None = None) -> str:
+    """The name a job gets until someone types one: the benchweb's rule (tools/ifsbench/naming.py)."""
+    _bw._lib()
+    from ifsbench import naming  # noqa: PLC0415
+
+    return naming.job_name(spec, code, check, base)
 
 
 # ------------------------------------------------------------------ checking and queueing
