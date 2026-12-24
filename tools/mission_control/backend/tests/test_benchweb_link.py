@@ -473,6 +473,16 @@ def test_a_track_saved_to_the_library_is_opened_on_another_machine(signed_in, tm
     assert (there / "mine.csv").read_text() == "blue,0,2\n" and not (there / "mine.env.json").exists()
 
 
+@pytest.mark.parametrize("lone", ["mine.track.json", "mine.env.json"])
+def test_a_lone_local_drawing_or_surroundings_is_asked_about_too(signed_in, tmp_path, lone):
+    signed_in.tracks["mine"] = {"cones": "blue,0,0\n"}
+    (tmp_path / lone).write_text("{}")
+    with pytest.raises(bw.LinkError) as e:
+        bw.library_open("mine", str(tmp_path), BUILTINS)
+    assert e.value.status_code == 409 and (tmp_path / lone).read_text() == "{}"
+    assert not (tmp_path / "mine.csv").exists()
+
+
 @pytest.mark.parametrize("name", ["skidpad", "stress_x", "..", "../x", "a b", ".x"])
 def test_the_library_never_writes_a_protected_or_unsafe_name(signed_in, tmp_path, name):
     signed_in.tracks[name] = {"cones": "blue,0,0\n"}

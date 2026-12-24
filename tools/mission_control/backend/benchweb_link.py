@@ -621,8 +621,8 @@ def library_save(name: str, tracks_dir: str, builtins: Any, replace: bool = Fals
 
 
 def library_open(name: str, tracks_dir: str, builtins: Any, overwrite: bool = False) -> dict[str, Any]:
-    """A library track's files into the tracks folder, under its name. A track of that name
-    with other content is left alone (409) unless ``overwrite``."""
+    """A library track's files into the tracks folder, under its name. Any file of that name
+    there, with other content, is left alone (409) unless ``overwrite``."""
     stem = _track_stem(name, builtins)
     c = client()
     try:
@@ -637,7 +637,7 @@ def library_open(name: str, tracks_dir: str, builtins: Any, overwrite: bool = Fa
         files.append((Path(tracks_dir) / f"{stem}{suffix}", text))
     if files[0][1] is None:
         raise LinkError("the benchweb sent no cones", 502)
-    if files[0][0].exists() and not overwrite:
+    if not overwrite and any(p.exists() for p, _ in files):
         if any((p.read_bytes() if p.is_file() else None) != (None if t is None else t.encode()) for p, t in files):
             raise LinkError(f"you have another {stem} here", 409)
     root = Path(tracks_dir)
