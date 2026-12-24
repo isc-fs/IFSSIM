@@ -276,7 +276,8 @@ def steering_to_command_sign(bag: Path) -> float:
         if topic in ("/imu", "/steering_angle"):
             events.append((t_ns, topic, deserialize_message(raw, classes[topic])))
     offset_ns = compute_bag_sim_offset_ns((t, m) for t, _, m in events)
-    steer = [(t, float(m.data)) for t, topic, m in events if topic == "/steering_angle"]
+    # on the sim clock, as the IMU samples are looked up: /steering_angle has no header of its own
+    steer = [(t - offset_ns, float(m.data)) for t, topic, m in events if topic == "/steering_angle"]
     return -steering_angle_sign(events, steer, offset_ns=offset_ns)
 
 
