@@ -72,7 +72,7 @@ def _dots(pts: list, name: str, colour: str, symbol: str, size: int, **more: Any
             "marker": {"color": colour, "symbol": symbol, "size": size, "line": {"width": 1.5, "color": colour}}, **more}
 
 
-def _side(rec: dict[str, Any], name: str, colour: str, shape: str) -> list[dict[str, Any]]:
+def _side(rec: dict[str, Any], name: str, colour: str, shape: str, small: float) -> list[dict[str, Any]]:
     """One side on the map: where SLAM put the car and the cones, and where it was most wrong."""
     path = _path(rec)
     of = f", {name}" if name else ""
@@ -81,8 +81,8 @@ def _side(rec: dict[str, Any], name: str, colour: str, shape: str) -> list[dict[
             "text": [f"{p['s_m']:.0f} m driven{of}<br>off by {p['err_m']:.2f} m" for p in path]}]
     if rec["map"]:
         cones = rec["map"]["cones"]
-        out += [_dots([c for c in cones if c[2] >= 0], f"mapped cones{of}", colour, "circle", 5),
-                _dots([c for c in cones if c[2] < 0], f"false cones{of}", colour, "x-thin", 9)]
+        out += [_dots([c for c in cones if c[2] >= 0], f"mapped cones{of}", colour, "circle", 5 * small),
+                _dots([c for c in cones if c[2] < 0], f"false cones{of}", colour, "x-thin", 9 * small)]
     if path:
         w = max(path, key=lambda p: p["err_m"])
         out.append(_dots([(w["x"], w["y"])], f"most wrong{of}: {w['err_m']:.2f} m", colour, shape, 15))
@@ -143,22 +143,23 @@ def build(mine: dict[str, Any], out: Path, other: dict[str, Any] | None = None, 
     card("Odometry drift per 100 m", 2, "m", "odom", "drift_per_100m_m")
 
     if path:
+        small = 0.6 if len(mine["track"]) > 100 else 1.0  # a long track's cones would hide each other
         found = {c[2] for c in mine["map"]["cones"]} if mine["map"] else set()
         data = [{"type": "scatter", "mode": "lines", "name": "where the car was", "x": [p["x"] for p in path], "y": [p["y"] for p in path],
                  "hoverinfo": "skip", "line": {"color": "$edge", "width": 4}, "opacity": 0.5},
-                _dots(mine["track"], "true cones", "$edge", "circle-open", 9)]
+                _dots(mine["track"], "true cones", "$edge", "circle-open", 9 * small)]
         if mine["map"]:
             lost = [c for i, c in enumerate(mine["track"]) if i not in found]
             data.append(_dots(lost, "not in the map" + (", yours" if other else ""), "$fg", "circle-open", 13, visible="legendonly"))
         for rec, name, colour, _ in reversed(sides):
-            data += _side(rec, name if other else "", colour, "star-triangle-up-open" if rec is mine else "star-triangle-down-open")
+            data += _side(rec, name if other else "", colour, "star-triangle-up-open" if rec is mine else "star-triangle-down-open", small)
         r.section("The map and the true cones", (why_alone + " " if why_alone else "") +
                   f"A mapped cone counts as true within {GATE_M:g} m of a true one, so where SLAM is off by more, its cones there "
                   "are false and the true ones missing. Click a name in the legend to hide it.",
                   r.chart("map", data, {
                       "xaxis": {**AXIS, "title": {"text": "x (m)"}}, "yaxis": {**AXIS, "title": {"text": "y (m)"}, "scaleanchor": "x"},
                       "legend": {"orientation": "h", "y": -0.15}, "margin": {"l": 50, "r": 10, "t": 10, "b": 40}, "hovermode": "closest"},
-                      600, {"height": 520}))
+                      600, {"height": 520, "legend.y": -0.3}))
 
         paths = [_path(rec) for rec, *_ in sides]
         by = [_stretches(p) for p in paths]
