@@ -86,6 +86,7 @@ from typing import Any
 
 import yaml
 
+import driving_metrics
 import slam_drift
 import timing_metrics
 from common import cpu_pressure_us
@@ -903,9 +904,9 @@ def start_recording(container: str, log) -> None:
 
 
 def add_metrics(container: str, run_dir: Path, log) -> None:
-    """What the recording says about timing, SLAM and the odometry: a file of each in the run's folder and their
+    """What the recording says about timing, SLAM, the odometry and the driving: a file of each in the run's folder and their
     numbers in ``results.json``. The recording is read in the container, which has ROS. Never fails the run."""
-    for what, mod in (("timing", timing_metrics), ("SLAM and odometry error", slam_drift)):
+    for what, mod in (("timing", timing_metrics), ("SLAM and odometry error", slam_drift), ("driving", driving_metrics)):
         try:
             r = docker("exec", container, "bash", "-c",
                        f"{ROS_IN_STACK} && exec python3 -c {shlex.quote(Path(mod.__file__).read_text())} {BAG_IN_STACK}",
