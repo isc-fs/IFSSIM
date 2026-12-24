@@ -82,8 +82,13 @@ def _marks(rec: dict[str, Any], idx: list[int], name: str, colour: str, symbol: 
             "marker": {"color": colour, "symbol": symbol, "size": size, "line": {"width": 1.5, "color": colour}}}
 
 
-def _false(rec: dict[str, Any], times: set[int] | None, name: str, colour: str) -> tuple[int, dict[str, Any]]:
-    pts = [(x, y) for s, x, y, _ in rec["false"] if times is None or round(rec["t_s"][s] * 1000) in times]
+def _scored(rec: dict[str, Any]) -> set[int]:
+    """The scans with a true cone in view: the ones the benchmark's numbers count."""
+    return {round(rec["t_s"][s] * 1000) for c in rec["cones"] for s in c["scan"]}
+
+
+def _false(rec: dict[str, Any], times: set[int], name: str, colour: str) -> tuple[int, dict[str, Any]]:
+    pts = [(x, y) for s, x, y, _ in rec["false"] if round(rec["t_s"][s] * 1000) in times]
     return len(pts), {"type": "scatter", "mode": "markers", "name": f"{name} ({len(pts)})", "visible": "legendonly",
                       "x": [p[0] for p in pts], "y": [p[1] for p in pts], "hoverinfo": "name",
                       "marker": {"color": colour, "symbol": "x-thin", "size": 6, "line": {"width": 1, "color": colour}}}
@@ -156,9 +161,11 @@ def build(mine: dict[str, Any], out: Path, other: dict[str, Any] | None = None, 
     for name, lo, hi in (("all distances", -1.0, math.inf), *BANDS):
         (p, n), (q, _) = recall(a, lo, hi), recall(b, lo, hi)
         r.metric(f"Recall, {name}", _pct(p), "", f"the other side: {_pct(q)}" if n else "no true cone that far was scored")
-    fa, ta = _false(mine, times, "false cones, yours", "$s1")
-    fb, tb = _false(other, times, "false cones, the other side", "$s5")
-    r.metric("False cones per scan", round(fa / len(times), 2), "", f"the other side: {fb / len(times):.2f}")
+    scored = times & (_scored(mine) | _scored(other))
+    fa, ta = _false(mine, scored, "false cones, yours", "$s1")
+    fb, tb = _false(other, scored, "false cones, the other side", "$s5")
+    if scored:
+        r.metric("False cones per scan", round(fa / len(scored), 2), "", f"the other side: {fb / len(scored):.2f}")
     data, layout = _map(mine, [
         _marks(mine, groups["same"], "about the same", "$edge", "circle", 6, text),
         _marks(mine, groups["none"], "neither side saw", "$fg", "circle-open", 9, text),
@@ -197,9 +204,10 @@ def _one(rec: dict[str, Any], out: Path, why_alone: str = "") -> Path:
     for name, lo, hi in (("all distances", -1.0, math.inf), *BANDS):
         v, n = recall(seen, lo, hi)
         r.metric(f"Recall, {name}", _pct(v), "", f"{n} sightings" if n else "no true cone that far was scored")
-    n_false, false = _false(rec, None, "false cones", "$s5")
-    if rec["t_s"]:
-        r.metric("False cones per scan", round(n_false / len(rec["t_s"]), 2))
+    scored = _scored(rec)
+    n_false, false = _false(rec, scored, "false cones", "$s5")
+    if scored:
+        r.metric("False cones per scan", round(n_false / len(scored), 2))
     text = [f"{_where(rec, i)}<br>in view in {len(c)} scans, seen in {share[i] * 100:.0f}%" if c else ""
             for i, c in enumerate(seen)]
     data, layout = _map(rec, [
