@@ -193,16 +193,6 @@ def write_session(session: Path, doc: dict) -> None:
     (session / "session.json").write_text(json.dumps(doc, indent=2, sort_keys=True))
 
 
-def add_cpu_wait(results: Path, share: float) -> None:
-    """How busy the PC was, as a mission run says it: the share of the benchmark some task waited for a CPU."""
-    doc = json.loads(results.read_text())
-    doc["box/cpu_wait"] = round(min(1.0, share), 3)
-    try:
-        results.write_text(json.dumps(doc, indent=2, sort_keys=True))
-    except OSError as e:  # written by the container as another user
-        print(f"warning: how busy the PC was isn't recorded: {e}", file=sys.stderr)
-
-
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     bag = resolve_benchmark_path(args.bag)
@@ -273,14 +263,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n=== {n}: {shlex.join(cmds[n])}", flush=True)
         t0, p0 = time.time(), cpu_pressure_us()
         rc = subprocess.call(cmds[n], cwd=HERE.parent.parent)
+        seconds, p1 = time.time() - t0, cpu_pressure_us()
         new = [p for p in run_dirs(session, sub) if p not in before]
         ok = rc == 0 and bool(new) and (new[-1] / "results.json").is_file()
-        if ok and p0 is not None and (p1 := cpu_pressure_us()) is not None:
-            add_cpu_wait(new[-1] / "results.json", (p1 - p0) / 1e6 / max(time.time() - t0, 1e-3))
         doc["benchmarks"][n] = {
             "status": "finished" if ok else "failed",
             "exit_code": rc,
-            "duration_s": round(time.time() - t0, 1),
+            "duration_s": round(seconds, 1),
+            # as a mission run has it in results.json; here the container owns that file
+            "box/cpu_wait": None if p0 is None or p1 is None else round(min(1.0, (p1 - p0) / 1e6 / max(seconds, 1e-3)), 3),
             "run_dir": new[-1].relative_to(session).as_posix() if new else None,
             "command": cmds[n],
             "missing_topics": missing,

@@ -116,7 +116,7 @@ def _near(series: Samples, t: float, before: bool) -> float | None:
 
 
 COLUMNS = ("t_s", "total", "before", "perception", "slam", "planning", "control", "between",
-           "cones", "map_cones", "speed_mps")
+           "cones", "near_cones", "speed_mps")
 
 
 def record(raw: dict[str, Any], subject: str = "") -> dict[str, Any]:
@@ -142,7 +142,7 @@ def record(raw: dict[str, Any], subject: str = "") -> dict[str, Any]:
                 "speed_mps": _near(raw["speed"], at, True)}
         if scan in maps:
             at_map = maps[scan][0]
-            row |= {"map_cones": maps[scan][2], "slam": _near(series["slam"], at_map, True)}
+            row |= {"near_cones": maps[scan][2], "slam": _near(series["slam"], at_map, True)}
             path_at = paths[scan][0] if scan in paths else _near(paths_at, at_map, False)
             if path_at is not None:
                 row["planning"] = _near(series["planning"], path_at, False)

@@ -16,6 +16,7 @@ outside `pipeline/` so it is not carried into the car submodule.
 - `perception_metrics.py` / `perception_report.py` — matching, error stats, detailed HTML (BEV plots, histograms).
 - `perception_sanity.py` — records what each cone-detection stage did to one scan (ground removal, DBSCAN clusters with each cluster's gate verdict, cone fits with both templates). `run_perception_benchmark.py` writes it as `perception_sanity.json` for the first scan (`--sanity-scan N` for another, `-1` for none), and the `perception-sanity` report draws it.
 - `perception_cones.json` — written by `run_perception_benchmark.py` when the bag has ground truth: every true cone in view of every scan, detected or not. The `cones-gained-lost` report reads it.
+- `timing_metrics.py` — the time per stage and from LiDAR scan to steering command, from a mission run's recording: `timing.json` in the run's folder, `latency/*` in its `results.json`. The bag benchmarks write a `timing.json` with the stage they run. The `timing` report reads it.
 - `run_reports.py` — makes the reports of finished runs (charts and numbers to look at, listed in `bench.yaml`). See [Reports](#reports).
 - `reports/` — the report scripts and the format they write (`format.py`).
 - `perception_sanity_plots.py` — the same capture as a standalone HTML page, for any bag including real ones: `python tools/sim_benchmark/perception_sanity_plots.py --bag <sim_bag> --bag <real_bag>`

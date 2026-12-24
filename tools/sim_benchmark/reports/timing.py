@@ -35,9 +35,10 @@ PIECES = (("before", "Before detection: the scan and its transport", "$line"), (
           ("between", "Waiting between stages", "$edge"))
 NAMES = {"total": "Total, scan to steering command", **{k: n for k, n, _ in PIECES}, "odom": "Odometry filter",
          "ground": "Detection: ground removal", "clustering": "Detection: clustering", "fit": "Detection: cone fit",
-         "cones": "Cones in the scan", "map_cones": "Cones in the map", "points": "LiDAR points", "speed_mps": "Speed (m/s)",
+         "cones": "Cones in the scan", "map_cones": "Cones in the map",
+         "near_cones": "Mapped cones near the car", "points": "LiDAR points", "speed_mps": "Speed (m/s)",
          "t_s": "Time into the recording (s)"}
-ABOUT = ("cones", "map_cones", "points", "speed_mps", "t_s")  # what a scan was like, not a time
+ABOUT = ("cones", "map_cones", "near_cones", "points", "speed_mps", "t_s")  # what a scan was like, not a time
 MIN_SLOW = 5
 
 
@@ -133,7 +134,7 @@ def build(rec: dict[str, Any], out: Path) -> Path:
                    "rows": [[NAMES[c] + ("" if c in ABOUT else " (ms)"), round(a, 1), round(b, 1), round(a - b, 1)] for c, a, b in alike]})
         bars = [{"type": "bar", "orientation": "h", "name": n, "x": [s[k] for s in slow],
                  "y": [f"{s['t_s']:.1f} s" for s in slow], "marker": {"color": c}} for k, n, c in pieces]
-        cols = [c for c in ("t_s", key, *(k for k, _, _ in pieces), "cones", "map_cones", "points", "speed_mps") if c in slow[0]]
+        cols = [c for c in ("t_s", key, *(k for k, _, _ in pieces), *ABOUT[:-1]) if c in slow[0]]
         cols = [c for c in cols if c != "sum" or len(pieces) > 1]
         head = {**{k: f"{n.split(':')[0]} (ms)" for k, n, _ in pieces}, "total": "Total (ms)", "sum": "Stages (ms)", "t_s": "At (s)"}
         r.section("The slowest scans", "Slowest first, by when they came.",

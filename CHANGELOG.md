@@ -14,6 +14,11 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **Time per stage, from scan to steering command, and the "Timing" report.** Each recorded mission run has the mean,
+  p99 and maximum time of every stage, of the odometry filter and of the whole way from LiDAR scan to steering
+  command, and how many scans took over 100 ms. The report shows the slowest scans and what they had in common. The
+  total and the filter need a pipeline with isc-fs/IFS09-DV-PIPELINE#52; with an older one they say "not
+  measured". The bag benchmarks also time SLAM per scan, and record how busy the PC was, as the mission runs do.
 - **Driving runs are recorded.** Each mission benchmark run keeps a bag of the topics the driving metrics need (no
   point clouds) in its folder, on the computer that ran it; `manifest.json` counts the messages per topic.
   `--no-record` turns it off. Existing numbers don't change.
