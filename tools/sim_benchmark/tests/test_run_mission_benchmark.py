@@ -1053,5 +1053,23 @@ def test_a_truncated_recording_only_warns(tmp_path, world, docker, monkeypatch):
 
 def test_the_recording_leaves_the_stack_once_copied(tmp_path, world, docker):
     _run(tmp_path, world)
-    after = docker.calls[[c[0] for c in docker.calls].index("cp") + 2]  # the timing is read in between
+    after = docker.calls[[c[0] for c in docker.calls].index("cp") + 3]  # timing and SLAM's error are read in between
     assert after == ["exec", rmb.CONTAINER, "rm", "-rf", rmb.BAG_IN_STACK]
+
+
+def test_what_the_recording_says_is_added_to_the_run(tmp_path, world, docker, monkeypatch):
+    raw = {"clock": [], "speed": [], "ms": {"/cone_slam/latency_ms": [[1, 5.0]]}, "stamps": {},
+           "truth": [[0, 0, 0, 0, 1.0], [rmb.timing_metrics.NS, 1, 0, 0, 1.0]], "odom": [], "track": [], "map": [],
+           "slam": [[0, 0, 0, 0, 0], [rmb.timing_metrics.NS, 1, 0.5, 0, 0]]}
+
+    def read(*args, timeout=120.0):
+        out = docker(*args, timeout=timeout)
+        return subprocess.CompletedProcess(args, 0, json.dumps(raw), "") if "python3 -c" in args[-1] else out
+
+    monkeypatch.setattr(rmb, "docker", read)
+    _run(tmp_path, world)
+    got = _result(tmp_path)
+    assert got["latency/slam_p99_ms"] == 5.0 and got["slam/pos_err_max@driving_m"] == 0.5
+    assert not [k for k in got if k.startswith("odom/")]  # not recorded: missing, not zero
+    [f] = (tmp_path / "results").glob("mission/*/*/seed*/map_drift.json")
+    assert json.loads(f.read_text())["subject"].endswith("· seed1")
