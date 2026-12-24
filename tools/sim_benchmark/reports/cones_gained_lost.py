@@ -36,6 +36,7 @@ OFTEN = 0.10  # a cone is seen more or less often from this difference in its sh
 MIN_SCANS = 10  # and only with this many scans in view
 COLOURS = {0: "blue", 1: "yellow", 2: "big orange", 3: "orange", 4: "unknown colour"}
 NOT_MEASURED = "not measured"
+NONE_THERE = f"{NOT_MEASURED}: no true cone that far was scored"
 
 Seen = list[dict[int, tuple[float, bool]]]  # per cone: {time in ms: (distance, detected)}
 
@@ -160,7 +161,7 @@ def build(mine: dict[str, Any], out: Path, other: dict[str, Any] | None = None, 
                f"{n_only} cone{'' if n_only == 1 else 's'} only yours saw, {n_gone} only the other side", mine["bag"])
     for name, lo, hi in (("all distances", -1.0, math.inf), *BANDS):
         (p, n), (q, _) = recall(a, lo, hi), recall(b, lo, hi)
-        r.metric(f"Recall, {name}", _pct(p), "", f"the other side: {_pct(q)}" if n else "no true cone that far was scored")
+        r.metric(f"Recall, {name}", _pct(p) if n else "–", "", f"the other side: {_pct(q)}" if n else NONE_THERE)
     scored = times & (_scored(mine) | _scored(other))
     fa, ta = _false(mine, scored, "false cones, yours", "$s1")
     fb, tb = _false(other, scored, "false cones, the other side", "$s5")
@@ -203,7 +204,7 @@ def _one(rec: dict[str, Any], out: Path, why_alone: str = "") -> Path:
                f"in {_pct(recall(seen)[0])} of their scans" if view else "No true cone came into view", rec["bag"])
     for name, lo, hi in (("all distances", -1.0, math.inf), *BANDS):
         v, n = recall(seen, lo, hi)
-        r.metric(f"Recall, {name}", _pct(v), "", f"{n} sightings" if n else "no true cone that far was scored")
+        r.metric(f"Recall, {name}", _pct(v) if n else "–", "", f"{n} sightings" if n else NONE_THERE)
     scored = _scored(rec)
     n_false, false = _false(rec, scored, "false cones", "$s5")
     if scored:

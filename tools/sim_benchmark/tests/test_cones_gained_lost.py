@@ -89,7 +89,7 @@ def test_two_sides(tmp_path):
     assert doc["subject"] == "accel_1"
     cards = {m["label"]: (m["value"], m["note"]) for m in doc["metrics"]}
     assert cards["Recall, 10–20 m"] == ("37.5%", "the other side: 12.5%")
-    assert cards["Recall, beyond 20 m"] == ("not measured", "no true cone that far was scored")
+    assert cards["Recall, beyond 20 m"] == ("–", "not measured: no true cone that far was scored")
     assert cards["False cones per scan"] == (0.25, "the other side: 0.00")
     rows = doc["sections"][0]["table"]["rows"]
     assert [r[0] for r in rows] == [2, 1, 3] and rows[0][-4:] == [75.0, 0.0, 3, 0]
