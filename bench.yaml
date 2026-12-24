@@ -68,6 +68,105 @@ reports:
     script: tools/sim_benchmark/reports/perception_sanity.py
     input: perception_sanity.json
 
+# Checks: a launch starts from one (plan "Benchweb v1", tab "Checks and reports"). Each is the run spec
+# (`spec`, or `preset`: a file of `presets`), the metrics that decide it and the reports that explain
+# it. `run_spec.py --print-schema` exports them as x-checks. Metrics are names only: unit, direction
+# and tolerance have one definition each, in IFS-DV-BENCHWEB's bench_tracking/metrics.yaml. A metric a
+# run doesn't have shows as "not measured". The bag of a check is picked at launch.
+checks:
+  perception:
+    title: Perception
+    about: Ground removal, clustering, cone fit.
+    spec:
+      benchmarks:
+        sim_bag: {bags: [], only: [perception], settings: {profile: true}} # profile: the time per stage
+    metrics: &perception
+      - perception/recall_frac
+      - perception/precision_frac
+      - perception/pos_err_mean_m
+      - perception/pos_err_p95_m
+      - perception/recall@0-10m_frac
+      - perception/recall@10-20m_frac
+      - perception/recall@over20m_frac
+      - perception/n_false_big_orange
+      - perception/proc_p99_ms
+    reports: [cones-gained-lost, perception-sanity, timing]
+  slam:
+    title: SLAM and odometry
+    about: Mapping, localisation, the odometry filter.
+    spec:
+      benchmarks:
+        sim_bag: {bags: [], only: [slam]}
+    metrics: &slam
+      - slam/pos_err_mean_m
+      - slam/pos_err_p95_m
+      - slam/pos_err_max_m
+      - slam/map_recall_frac
+      - slam/n_map_false_pos
+      - slam/pos_jump_max_m
+      - odom/drift_per_100m_m
+      - odom/speed_err_mean_mps
+      - odom/speed_err_p95_mps
+      - slam/proc_p99_ms
+    reports: [map-drift, timing]
+  planning-control:
+    title: Planning and control
+    about: The path, the controllers, speed.
+    spec:
+      benchmarks:
+        missions:
+          settings: {missions: autocross, tracks: track_20260404_013721.csv, repeats: 3} # seeds 1-3
+    metrics: &driving
+      - race/finish_rate_frac
+      - race/n_doo
+      - race/n_off_track
+      - race/lap_time_best_s
+      - race/lap_time_mean_s
+      - control/cross_track_mean_m # the car to the track's centre line
+      - control/cross_track_p95_m
+      - control/cross_track_max_m
+      - planning/path_center_dist_mean_m
+      - planning/path_center_dist_p95_m
+      - planning/n_plan_empty
+      - planning/path_change_mean_m
+      - control/path_dist_mean_m # the car to its planned path
+      - control/path_dist_p95_m
+      - control/path_dist_max_m
+      - control/speed_err_mean_mps
+      - slam/pos_err_mean_m # while driving with its own detections
+      - slam/pos_err_p95_m
+      - latency/perception_p99_ms
+      - latency/slam_p99_ms
+      - latency/planning_p99_ms
+      - latency/control_p99_ms
+      - latency/e2e_p99_ms
+      - latency/n_e2e_over_100ms
+    reports: [driving, timing]
+  before-merge:
+    title: Before a merge
+    about: Anything.
+    spec:
+      benchmarks:
+        missions: {settings: {missions: all}} # every mission once
+        sim_bag: {bags: []}
+    metrics: [*perception, *slam, *driving]
+    reports: [got-worse, timing]
+  season:
+    title: Season
+    about: "Nothing: it tracks dev, every Monday."
+    preset: missions-extensive
+    metrics: *driving
+    reports: [trend]
+
+# Reports the checks name that no script makes yet; one moves to `reports:` with its script.
+planned_reports:
+  cones-gained-lost: Cones gained and lost
+  map-drift: Map and drift
+  driving: Driving
+  timing: Timing
+  got-worse: What got worse
+  trend: The trend
+
 benchmarks:
   sim_bag:
     title: Simulator bag benchmarks
