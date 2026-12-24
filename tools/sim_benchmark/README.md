@@ -242,7 +242,15 @@ a container can reach the sim there.
 
 Each run is a folder under `results/mission/<mission>_<track>/<commit>/seed<k>/` (`manifest.json`
 with the referee state, `results.json`, `laps.csv`, `events.csv` (a `dnf` row, and one `doo` row per cone hit: `key=value` detail, `t` in sim seconds), a coarse `telemetry.csv`), the
-layout the tracker's simulator pages read. Settings: `missions.yaml` (tracks, repeats, start pose
+layout the tracker's simulator pages read.
+
+Each run is also recorded: `bag/` in its folder has every topic the metrics of a driving check need (time per stage,
+SLAM, odometry, planning, control and the sim's truth; `BAG_TOPICS` in `run_mission_benchmark.py`) and no point
+clouds, a few MB per lap. It stays on the computer that ran it, not in the job's bundle. `manifest.json`'s
+`recording.topics` says how many messages each had: 0 means that pipeline commit doesn't publish it ("not measured",
+never zero). `--no-record` turns it off.
+
+Settings: `missions.yaml` (tracks, repeats, start pose
 noise, laps, timeouts), changed per run with the flags or `--mission-overrides <file.json>`.
 
 **Timeouts count sim time.** A run's `timeout_s` is measured on the sim's game clock (`getSimStatus`

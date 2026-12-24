@@ -14,6 +14,9 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **Driving runs are recorded.** Each mission benchmark run keeps a bag of the topics the driving metrics need (no
+  point clouds) in its folder, on the computer that ran it; `manifest.json` counts the messages per topic.
+  `--no-record` turns it off. Existing numbers don't change.
 - **More perception metrics, and "Cones gained and lost".** The simulator bag benchmark also gives recall at 0-10 m,
   10-20 m and beyond, the distance at which cones are first seen, how often a cone is lost right after being seen,
   and the p99 time per scan. The new report shows on the track which cones each side saw:

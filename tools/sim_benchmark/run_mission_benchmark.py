@@ -869,6 +869,66 @@ class Stack:
 
 
 # ------------------------------------------------------------------ one run
+# ------------------------------------------------------------------ the light recording
+# Every topic the reports of a driving check need, and no point clouds: a run's folder keeps them
+# as a bag (bag/), which stays on the runner (tools/ifsbench/bundle.py). The recorder subscribes,
+# so the nodes that only publish to a subscriber do. A pipeline commit without one of these
+# leaves it out: its metrics are "not measured".
+BAG_TOPICS = (
+    "/clock",
+    # time per stage
+    "/cone_detection/latency_ms", "/cone_detection/ground_ms", "/cone_detection/dbscan_ms",
+    "/cone_detection/fit_ms", "/cone_slam/latency_ms", "/path_planning/latency_ms",
+    "/control/latency_ms",
+    # SLAM and odometry
+    "/Conos_raw", "/Conos", "/slam/pose", "/cone_slam/gt_aligned", "/odom", "/odom_diag/slip_flag",
+    # planning and control
+    "/Path", "/ctrl/cmd_internal", "/control/v_set_mps",
+    # truth from the sim
+    "/testing_only/odom", "/testing_only/track",
+)
+BAG_IN_STACK = "/tmp/bench_bag"  # inside the stack's container, copied to the run's folder after
+
+
+def start_recording(container: str, log) -> None:
+    """``ros2 bag record`` of ``BAG_TOPICS`` in the stack's container. Never fails the run."""
+    record = (
+        f"source /opt/ros/humble/setup.bash && source {WS}/install/setup.bash && "
+        # as the image's entrypoint: the packages with the messages of fs_msgs and dv_msgs
+        f"export AMENT_PREFIX_PATH={WS}/install/fs_msgs:{WS}/install/dv_msgs:$AMENT_PREFIX_PATH && "
+        f"rm -rf {BAG_IN_STACK} && echo $$ > {BAG_IN_STACK}.pid && "
+        f"exec ros2 bag record -s mcap -o {BAG_IN_STACK} {' '.join(BAG_TOPICS)}"
+    )
+    try:
+        r = docker("exec", "-d", container, "bash", "-c", record)
+        if r.returncode != 0:
+            log(f"warning: the run isn't recorded: {(r.stderr or r.stdout).strip()[:200]}")
+    except BenchmarkError as e:
+        log(f"warning: the run isn't recorded: {e}")
+
+
+def stop_recording(container: str, run_dir: Path, log) -> None:
+    """Close the recording, move it to ``run_dir/bag`` and note in the manifest how many
+    messages each topic had. Never fails the run."""
+    bag = run_dir / "bag"
+    shutil.rmtree(bag, ignore_errors=True)
+    try:
+        # SIGINT, then wait (at most 20 s) for the recorder to write its metadata
+        docker("exec", container, "bash", "-c",
+               f"p=$(cat {BAG_IN_STACK}.pid) && rm {BAG_IN_STACK}.pid && kill -INT $p && "
+               "for i in $(seq 100); do kill -0 $p 2>/dev/null || exit 0; sleep 0.2; done; kill -9 $p")
+        r = docker("cp", f"{container}:{BAG_IN_STACK}", str(bag), timeout=300)
+        meta = yaml.safe_load((bag / "metadata.yaml").read_text())["rosbag2_bagfile_information"]
+        counts = {t["topic_metadata"]["name"]: t["message_count"] for t in meta["topics_with_message_count"]}
+    except (BenchmarkError, OSError, ValueError, KeyError, TypeError) as e:
+        log(f"warning: no recording of this run: {e}")
+        return
+    manifest = run_dir / "manifest.json"
+    doc = json.loads(manifest.read_text())
+    doc["recording"] = {"topics": {t: counts.get(t, 0) for t in BAG_TOPICS}}
+    manifest.write_text(json.dumps(doc, indent=2))
+
+
 def yaw_of(q: dict) -> float:
     qw, qx, qy, qz = (float(q.get(k, 0.0)) for k in ("qw", "qx", "qy", "qz"))
     return math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz))
@@ -1491,7 +1551,13 @@ def run(
             code = code_state(
                 host, stack, stack.checkout
             )  # now with the latte panda's commit
+        # the stack's container, to record in (--stack running: the one that was running)
+        recorder = None
+        if not args.no_record:
+            recorder = CONTAINER if stack.mode == "own" else next(iter(running_stacks()), None)
         for r in runs:
+            if recorder:
+                start_recording(recorder, log)
             try:
                 res = run_one(r, sim, mc, progress, log, poll_s=args.poll_s, checkout=stack.checkout)
             except BenchmarkError as e:
@@ -1500,6 +1566,8 @@ def run(
                 )
             res.speed_factor = speed
             d = write_run(results, res, code, stack.changed)
+            if recorder:
+                stop_recording(recorder, d, log)
             laps = res.referee.get("lap_times") or []
             log(
                 f"{r.mission} · {Path(r.track).stem} · seed {r.seed}: {res.outcome}"
@@ -1591,6 +1659,11 @@ def main(argv: list[str] | None = None) -> int:
         "--replace-stack",
         action="store_true",
         help="stop a running dv_pipeline_stack for the benchmark, and start it again after",
+    )
+    ap.add_argument(
+        "--no-record",
+        action="store_true",
+        help="don't record the run's topics (bag/ in the run's folder)",
     )
     ap.add_argument(
         "--image",
