@@ -31,6 +31,7 @@ from slam_metrics import (
     aggregate_slam,
     gt_cone_trigger,
     infer_steering_angle_units,
+    steering_angle_sign,
     map_stats_to_dict,
     map_to_rows,
     pose_steps_to_rows,
@@ -175,6 +176,9 @@ def main() -> None:
         ]
         rpm_series.sort(key=lambda row: row[0])
         steer_series.sort(key=lambda row: row[0])
+        # synthesize_supervisor_odom finds the sign itself; the units guess needs it too
+        sign = steering_angle_sign(events, steer_series)
+        steer_series = [(t_ns, sign * v) for t_ns, v in steer_series]
         steering_units = infer_steering_angle_units(
             events,
             rpm_series,

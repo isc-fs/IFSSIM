@@ -624,7 +624,7 @@ def _chart_guide_html() -> str:
         (
             "Trajectory overlay (IMU-only + wheel/steering)",
             "Separate bird's-eye view: GT vs IMU predict-only (no corrections) and "
-            "kinematic-bicycle path from motor RPM + steering (vx = rpm·k, ω = −(vx/L)·tan δ_road; δ_road from bag radians or norm×0.5).",
+            "kinematic-bicycle path from motor RPM + steering (vx = rpm·k, ω = (vx/L)·tan δ_road; δ_road from bag radians or norm×0.5).",
         ),
         (
             "IMU-only position error",
@@ -1295,7 +1295,7 @@ Download <code>pose_steps.csv</code> for the full log.</p>
                     "<h2>Trajectory — IMU-only and wheel/steering dead reckoning</h2>"
                     "<p class='section-intro'>Bird's-eye paths in the GT-aligned frame: "
                     "IMU predict-only (no RPM corrections) vs open-loop kinematics: "
-                    "<code>vx = rpm·k</code>, <code>ω = −(vx/L)·tan δ_road</code> "
+                    "<code>vx = rpm·k</code>, <code>ω = (vx/L)·tan δ_road</code> "
                     "(auto-detect rad vs normalized [-1,1] on <code>/steering_angle</code>), "
                     "integrated with the same body→world position update as "
                     "<code>odometry_filter::predict_step</code> (vy = 0).</p>"

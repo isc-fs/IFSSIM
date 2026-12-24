@@ -38,9 +38,6 @@ MIN_VX_FOR_STEERING_CORRECT = 3.0
 # Bridge default: Chaos normalized [-1, 1] → road-wheel rad via this scale
 # (ifssim_bridge max_steering_angle_rad = deg2rad(settings.json MaxSteerAngle 18.2)).
 MAX_STEERING_ANGLE_RAD = 0.317650
-# Bridge ``/steering_angle`` uses UE/Chaos sign (positive = right). REP-103
-# body ω_z and sim_supervisor integration use positive = left — negate δ.
-STEERING_ANGLE_TO_YAW_RATE_SIGN = -1.0
 
 X, Y, THETA, VX, VY, OMEGA, BA_X, BA_Y, BG_Z = range(9)
 STATE_DIM = 9
@@ -141,17 +138,14 @@ def kinematic_omega(
 ) -> float:
     """Kinematic-bicycle yaw rate from road-wheel angle (rad).
 
-    Same ``(vx / L) * tan(delta)`` as ``odometry_filter.cpp``, with
-    ``STEERING_ANGLE_TO_YAW_RATE_SIGN`` so δ (UE: +right) matches REP-103 ω_z
-    (positive = left).
+    Same ``(vx / L) * tan(delta)`` as ``odometry_filter.cpp``. δ is positive =
+    left, like ω_z (REP-103): the car's ``/steering_angle``. Sim bags recorded
+    before the bridge matched it are flipped on reading
+    (``slam_metrics.steering_angle_sign``).
     """
     if wheelbase_m <= 1.0e-3:
         return 0.0
-    return (
-        STEERING_ANGLE_TO_YAW_RATE_SIGN
-        * (vx / wheelbase_m)
-        * math.tan(road_wheel_rad)
-    )
+    return (vx / wheelbase_m) * math.tan(road_wheel_rad)
 
 
 # --- production C++ bindings (preferred backend) -----------------------------

@@ -12,6 +12,13 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The sim's `/steering_angle` is positive = left, as on the car.** It was positive = right, so the odometry filter
+  read every turn as wheel slip (98 % of a skidpad bag, about 70 % of an autocross run). `/lws/steering_wheel_angle_rad`
+  turns round with it. Bags recorded before keep the old sign: the offline benchmarks detect it from the gyro and flip
+  it; a bag played straight into the running pipeline is still flagged as slipping.
+
 ### Changed
 
 - **The SLAM bag benchmark's position error is measured at each scan**, as the "Map and drift" report does. Before, SLAM's

@@ -188,3 +188,9 @@ TEST(LwsSteeringSensor, ConsistentOutputOnStationaryInput) {
   EXPECT_DOUBLE_EQ(a, b);
   EXPECT_DOUBLE_EQ(b, c);
 }
+
+TEST(SteeringSign, RightCommandReadsNegativeLikeTheCar) {
+  // Command +1 = full right; the car's /steering_angle is positive = left.
+  EXPECT_DOUBLE_EQ(ifssim_bridge::road_wheel_left_positive_rad(1.0, 0.3), -0.3);
+  EXPECT_DOUBLE_EQ(ifssim_bridge::road_wheel_left_positive_rad(-0.5, 0.3), 0.15);
+}
