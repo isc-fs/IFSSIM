@@ -82,7 +82,7 @@ def read(bag: str) -> dict[str, Any]:
         elif topic == "/control/v_set_mps":
             out["target"].append([now, msg.data])
         else:
-            out["steer"].append([now, msg.steering])
+            out["steer"].append([now, -msg.steering])  # the command is positive to the right; here left, as /steering_angle
     return out
 
 

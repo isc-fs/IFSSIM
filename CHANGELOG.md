@@ -30,6 +30,12 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **Planning and control metrics, and the "Driving" report.** Each recorded mission run has the car's and the planned
+  path's distance to the track's centre line, the car's distance to its planned path, updates with no path, how much
+  the path moves between updates and how long it is, the closest either gets to a cone, speed against the target,
+  how fast the steering command changes and the highest sideways acceleration. The report draws the car's line and the
+  path on the track, and speed and steering against distance driven, one run or two. Where the car stops after the
+  finish says "not measured": the run ends at the line.
 - **SLAM and odometry error, and the "Map and drift" report.** Each recorded mission run has SLAM's position and
   heading error while it drives on its own detections, its largest sudden jump, how much of the track is in its map,
   and the odometry's drift per 100 m, speed error, heading drift per lap and time flagged as slipping. The SLAM bag

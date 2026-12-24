@@ -93,6 +93,15 @@ reports:
     script: tools/sim_benchmark/reports/map_drift.py
     input: map_drift.json
     compares: true
+  driving:
+    title: Driving
+    about: >-
+      The car's line and the planned path on the track, by their distance to the centre line, and speed and
+      steering against distance driven, for both sides: where it goes wide, brakes late or oscillates.
+    benchmarks: [missions]
+    script: tools/sim_benchmark/reports/driving.py
+    input: driving.json
+    compares: true
 
 # Checks: a launch starts from one (plan "Benchweb v1", tab "Checks and reports"). Each is the run spec
 # (`spec`, or `preset`: a file of `presets`), the metrics that decide it and the reports that explain
@@ -186,7 +195,6 @@ checks:
 
 # Reports the checks name that no script makes yet; one moves to `reports:` with its script.
 planned_reports:
-  driving: Driving
   got-worse: What got worse
   trend: The trend
 
