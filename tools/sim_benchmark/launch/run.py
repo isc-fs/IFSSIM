@@ -49,17 +49,16 @@ WORK = ".bench"
 
 def build_spec(m: mf.Manifest, sources: list[str], sets: list[str]) -> dict[str, Any]:
     docs = []
-    checks = {c["id"]: c["spec"] for c in schema.checks(m)}
     for src in sources:
         path = Path(src)
-        if not path.is_file() and checks.get(src):
-            docs.append(checks[src])
+        if not path.is_file() and src in m.checks and (spec := schema.check(m, src)["spec"]):
+            docs.append(spec)
             continue
         if not path.is_file():
             path = m.preset(src) or path
         if not path.is_file():
             known = ", ".join(m.preset_names()) or "none"
-            raise sp.SpecError(f"{src}: no such file, check or preset (checks: {', '.join(checks) or 'none'}; presets: {known})")
+            raise sp.SpecError(f"{src}: no such file, check or preset (checks: {', '.join(m.checks) or 'none'}; presets: {known})")
         docs.append(sp.load_file(path))
     docs += [sp.assignment(s) for s in sets]
     return sp.validate(sp.merge(*docs), m)

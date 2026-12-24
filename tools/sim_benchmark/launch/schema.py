@@ -324,18 +324,17 @@ def _presets(m: Manifest) -> list[dict[str, Any]]:
     return out
 
 
-def checks(m: Manifest) -> list[dict[str, Any]]:
-    """bench.yaml's checks with their run specs, for x-checks, the sim's backend and run_spec.py."""
-    out = []
-    for c in m.checks.values():
-        preset = m.preset(c.preset) if c.preset else None
-        spec = sp.load_file(preset) if preset else c.spec  # None: the preset isn't there
-        out.append({
-            "id": c.name, "title": c.title, "about": c.about, "spec": spec, "metrics": list(c.metrics),
-            "reports": [{"id": r, "title": m.reports[r].title if r in m.reports else m.planned_reports[r],
-                         "made": r in m.reports} for r in c.reports],
-        })
-    return out
+def check(m: Manifest, name: str) -> dict[str, Any]:
+    """One of bench.yaml's checks with its run spec, for x-checks, the sim's backend and run_spec.py."""
+    c = m.checks[name]
+    preset = m.preset(c.preset) if c.preset else None
+    return {
+        "id": c.name, "title": c.title, "about": c.about,
+        "spec": sp.load_file(preset) if preset else c.spec,  # None: the preset isn't there
+        "metrics": list(c.metrics),
+        "reports": [{"id": r, "title": m.reports[r].title if r in m.reports else m.planned_reports[r],
+                     "made": r in m.reports} for r in c.reports],
+    }
 
 
 def build(m: Manifest) -> dict[str, Any]:
@@ -465,7 +464,7 @@ def build(m: Manifest) -> dict[str, Any]:
         "x-reports": [{"id": r.name, "title": r.title, "about": r.about, "benchmarks": list(r.benchmarks),
                        "script": r.script} for r in m.reports.values()],
         # what a launch starts from (bench.yaml's checks)
-        "x-checks": checks(m),
+        "x-checks": [check(m, name) for name in m.checks],
     }
     assert set(doc["properties"]) == sp.TOP, "spec.TOP and the schema's keys differ"
     body = json.dumps(doc, sort_keys=True, default=str)

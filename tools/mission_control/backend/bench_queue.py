@@ -389,12 +389,24 @@ def presets() -> dict[str, Any]:
             overrides.append({"name": path.stem, "error": f"{path.name}: no pipeline: section"})
             continue
         overrides.append({"name": path.stem, "about": _about(text), "pipeline": pipeline})
+    return {"presets": out, "checks": _checks(rig), "overrides": overrides}
+
+
+def _checks(rig: ModuleType) -> list[dict[str, Any]]:
     try:
-        checks = [c | {"needs": rig.needs(c["spec"])} for c in _launch_module("schema").checks(load_manifest())
-                  if c["spec"]]
+        m = load_manifest()
     except SetupError:  # /api/bench/manifest says what is wrong with it
-        checks = []
-    return {"presets": out, "checks": checks, "overrides": overrides}
+        return []
+    out = []
+    for name in m.checks:
+        try:
+            c = _launch_module("schema").check(m, name)
+        except _launch_module("spec").SpecError as e:  # its preset's file
+            out.append({"id": name, "title": m.checks[name].title, "error": str(e)})
+            continue
+        if c["spec"]:
+            out.append(c | {"needs": rig.needs(c["spec"])})
+    return out
 
 
 def job_name(spec: dict[str, Any], code: dict[str, Any] | None = None, check: str | None = None,

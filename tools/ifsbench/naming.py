@@ -63,8 +63,13 @@ def _code(pairs: list[tuple[str, Any]]) -> str:
     return " · ".join(out) or "dev"
 
 
+def _dict(v: Any) -> dict[str, Any]:
+    return v if isinstance(v, dict) else {}
+
+
 def options(spec: dict[str, Any]) -> dict[str, Any]:
-    """What the spec sets, flat: ``{"missions.settings.repeats": 5}``; unset and default values left out."""
+    """What the spec sets, flat: ``{"missions.settings.repeats": 5}``; unset and default values left out.
+    Takes any stored spec: a part of the wrong shape counts as set, or as not there."""
     out: dict[str, Any] = {}
 
     def walk(node: Any, path: str) -> None:
@@ -75,14 +80,14 @@ def options(spec: dict[str, Any]) -> dict[str, Any]:
             out[path] = node
 
     walk({k: v for k, v in spec.items() if k not in RIDES_ALONG and k != "benchmarks"}, "")
-    for name, b in (spec.get("benchmarks") or {}).items():
+    for name, b in _dict(spec.get("benchmarks")).items():
         out[name] = True  # chosen, whatever it sets
         walk(b, name)
     if out.get("missions.settings.missions") == "all":  # the same as unset
         del out["missions.settings.missions"]
     for k in ("sim_bag.bags", "sim_bag.only"):  # one, or a list of one
-        if isinstance(out.get(k), str) and out[k] != "all":
-            out[k] = [out[k]]
+        if k in out and not (k == "sim_bag.bags" and out[k] == "all"):
+            out[k] = [str(x) for x in (out[k] if isinstance(out[k], list) else [out[k]])]
     return out
 
 
@@ -146,11 +151,12 @@ def job_name(spec: dict[str, Any], code: dict[str, Any] | None = None, check: st
              base: dict[str, Any] | None = None) -> str:
     """The name. ``code``: the job's (it wins over the spec's own ``code:``); ``check``: a check's id or an
     own check's name, and ``base`` its spec."""
-    code = {**(spec.get("code") or {}), **(code or {})}
+    code = {**_dict(spec.get("code")), **(code or {})}
     if spec.get("suite"):  # a vHIL suite
-        board = (spec.get("args") or [""])[0] if spec["suite"] == "smoke" else spec.get("dut") or ""
-        firmware = [(f"{k} ", v) for k, v in sorted((spec.get("firmware") or {}).items())]
-        bits = [" ".join(x for x in ("vhil", spec["suite"], board) if x), _code([("", code.get("vhil")), *firmware])]
+        args = spec.get("args") if isinstance(spec.get("args"), list) else []
+        board = "".join(map(str, args[:1])) if spec["suite"] == "smoke" else spec.get("dut")
+        firmware = [(f"{k} ", v) for k, v in sorted(_dict(spec.get("firmware")).items())]
+        bits = [" ".join(str(x) for x in ("vhil", spec["suite"], board) if x), _code([("", code.get("vhil")), *firmware])]
     else:
         o = options(spec)
         what, said = (check.replace("-", " "), set()) if check else _what(o)

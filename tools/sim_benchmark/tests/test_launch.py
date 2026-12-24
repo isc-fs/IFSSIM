@@ -396,10 +396,18 @@ def test_ifssim_presets_are_valid_specs() -> None:
             assert all("bags" in line for line in str(e).splitlines()), f"{name}: {e}"
 
 
-def test_a_check_runs_by_name() -> None:
+def test_a_check_runs_by_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     m = mf.load(REPO)
     assert run.build_spec(m, ["season"], []) == run.build_spec(m, ["missions-extensive"], [])
     assert run.build_spec(m, ["planning-control"], [])["benchmarks"]["missions"]
+    # a check's broken preset is that check's problem only
+    bad = tmp_path / "missions-extensive.yaml"
+    bad.write_text("name: [\n")
+    real = mf.Manifest.preset
+    monkeypatch.setattr(mf.Manifest, "preset", lambda self, n: bad if n == "missions-extensive" else real(self, n))
+    assert run.build_spec(m, ["missions-basic"], []) and run.build_spec(m, ["planning-control"], [])
+    with pytest.raises(sp.SpecError, match="missions-extensive.yaml"):
+        run.build_spec(m, ["season"], [])
     with pytest.raises(sp.SpecError, match="checks: perception.*presets: "):
         run.build_spec(m, ["nope"], [])
 

@@ -100,6 +100,16 @@ def test_the_checks_come_with_what_they_need():
     assert got["season"]["spec"] == season["spec"]
 
 
+def test_a_check_whose_preset_isnt_yaml_says_so(tmp_path, monkeypatch):
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("name: [\n")
+    m = bq.load_manifest()
+    monkeypatch.setattr(type(m), "preset", lambda self, name: bad)
+    got = {c["id"]: c for c in bq.presets()["checks"]}
+    assert "bad.yaml" in got["season"]["error"] and got["season"]["title"] == "Season"
+    assert got["perception"]["spec"] and "error" not in got["perception"]
+
+
 def test_names_follow_the_benchwebs_rule():
     cases = json.loads((bq._bcr._tools_dir() / "ifsbench" / "name_cases.json").read_text(encoding="utf-8"))
     assert cases
