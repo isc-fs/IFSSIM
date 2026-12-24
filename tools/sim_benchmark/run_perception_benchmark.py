@@ -29,6 +29,8 @@ from perception_metrics import (
     aggregate_scan_stats,
     aligned_time_ns,
     classify_detections,
+    cone_metrics,
+    cone_record,
     compute_bag_sim_offset_ns,
     evaluate_frame,
     filter_cones_in_fov,
@@ -37,8 +39,10 @@ from perception_metrics import (
     msg_time_ns,
     DEFAULT_LIDAR_SCAN_PERIOD_NS,
     odom_for_lidar_scan,
+    percentile,
     reference_deltas,
     scan_stats,
+    sightings,
     summarize_match_bias,
     track_at_or_before,
     world_cones_to_body,
@@ -414,6 +418,7 @@ def main() -> None:
     csv_rows: list[dict[str, float]] = []
     scan_rows: list[dict[str, float]] = []
     frame_metrics = []
+    poses: list[tuple[float, float, float] | None] = []  # the car in each scan
     lat_ms: list[float] = []
     n_cones_total = 0
     profile_rows: list[dict[str, float]] = []
@@ -452,6 +457,7 @@ def main() -> None:
         scan_rows.append(stats)
 
         gt: list[Cone2D] = []
+        pose = None
         if has_gt and world_track is not None:
             odom = odom_for_lidar_scan(
                 odom_msgs,
@@ -459,6 +465,8 @@ def main() -> None:
                 scan_period_ns=scan_period_ns,
             )
             if odom is not None:
+                p = odom.pose.pose.position
+                pose = (float(p.x), float(p.y), yaw_from_odom(odom))
                 gt = world_cones_to_body(world_track, odom, **gt_gate, **vfov_gate)
                 if latch is not None:
                     fl = track_at_or_before(final_lap_msgs, scan_t_ns)
@@ -482,6 +490,7 @@ def main() -> None:
             gate_m=args.match_gate_m,
         )
         frame_metrics.append(fm)
+        poses.append(pose)
         row = {
             "t_s": fm.t_s,
             "latency_ms": fm.latency_ms,
@@ -514,6 +523,8 @@ def main() -> None:
         "mean_latency_ms": mean(lat_ms) if lat_ms else 0.0,
         "median_latency_ms": median(lat_ms) if lat_ms else 0.0,
         "max_latency_ms": max(lat_ms) if lat_ms else 0.0,
+        # without the first scan, which also compiles the detector (Numba); null for a single scan
+        "p99_latency_ms": percentile(lat_ms[1:], 99),
         "mean_cones_per_frame": (n_cones_total / len(frame_metrics))
         if frame_metrics
         else 0.0,
@@ -541,6 +552,10 @@ def main() -> None:
         bias = summarize_match_bias(scored if scored else frame_metrics)
         if bias:
             summary["gt_metrics"].update(bias)
+        summary["gt_metrics"].update(cone_metrics(sightings(frame_metrics)))
+        (run_dir / "perception_cones.json").write_text(
+            json.dumps(cone_record(frame_metrics, poses, world_track, bag_path.name), separators=(",", ":"))
+        )
     else:
         summary["gt_metrics"] = None
 

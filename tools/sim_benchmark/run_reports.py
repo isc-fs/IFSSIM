@@ -3,6 +3,7 @@
 
     python3 tools/sim_benchmark/run_reports.py tools/sim_benchmark/results/sim_bag/<run>
     python3 tools/sim_benchmark/run_reports.py <run A> <run B> --out compared   # side by side
+    python3 tools/sim_benchmark/run_reports.py <yours> --compare <the other side> --out compared  # in one chart
     python3 tools/sim_benchmark/run_reports.py bundle.tar.gz --out from-the-benchweb
     python3 tools/sim_benchmark/run_reports.py --list
 
@@ -73,12 +74,14 @@ def slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-.") or "run"
 
 
-def make(report: mf.ReportDef, script: Path, runs: list[Path], dest: Path) -> str | None:
+def make(report: mf.ReportDef, script: Path, runs: list[Path], dest: Path,
+         others: list[Path] | None = None) -> str | None:
     """Run one report script; None, or what went wrong."""
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
     try:
-        r = subprocess.run([sys.executable, str(script), *map(str, runs), "--out", str(dest)], capture_output=True,
+        r = subprocess.run([sys.executable, str(script), *map(str, runs), "--out", str(dest),
+                            *(["--other", *map(str, others)] if others else [])], capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S,
                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         if r.returncode != 0:
@@ -93,8 +96,10 @@ def make(report: mf.ReportDef, script: Path, runs: list[Path], dest: Path) -> st
     return None
 
 
-def run(m: mf.Manifest, roots: list[tuple[str, Path]], out: Path, only: list[str] | None = None) -> list[dict[str, Any]]:
-    """Every report of the runs under ``roots`` ((name, folder) pairs); what was made, in order."""
+def run(m: mf.Manifest, roots: list[tuple[str, Path]], out: Path, only: list[str] | None = None,
+        compare: Path | None = None) -> list[dict[str, Any]]:
+    """Every report of the runs under ``roots`` ((name, folder) pairs); what was made, in order. ``compare``:
+    the other side, for the reports that take one."""
     made: list[dict[str, Any]] = []
     for name, rep in m.reports.items():
         if only and name not in only:
@@ -108,6 +113,7 @@ def run(m: mf.Manifest, roots: list[tuple[str, Path]], out: Path, only: list[str
         jobs = [(label, [folder]) for label, folder in found]
         if rep.runs == "all" and found:
             jobs = [("all", [folder for _, folder in found])]
+        others = find_runs(compare, rep.input) if compare and rep.compares else []
         used: set[str] = set()
         for label, folders in jobs:
             s = base = slug(label)
@@ -115,7 +121,7 @@ def run(m: mf.Manifest, roots: list[tuple[str, Path]], out: Path, only: list[str
             while s in used:
                 s, k = f"{base}-{k}", k + 1
             used.add(s)
-            error = make(rep, m.root / rep.script, folders, out / name / s)
+            error = make(rep, m.root / rep.script, folders, out / name / s, others)
             made.append({"id": name, "run": label, "path": f"{name}/{s}", "error": error})
             print(f"{name}: {label}: " + (f"FAILED: {error}" if error else "ok"), flush=True)
     return made
@@ -126,6 +132,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("folders", nargs="*", type=Path, help="results folders, or .tar.gz results bundles")
     ap.add_argument("--out", type=Path, help="where to write (default: reports/ in the first folder)")
     ap.add_argument("--only", nargs="+", metavar="REPORT", help="only these reports")
+    ap.add_argument("--compare", type=Path, metavar="OTHER",
+                    help="results folder or bundle of the side it is compared with, for reports that show both together")
     ap.add_argument("--no-page", action="store_true", help="no index.html (the benchweb draws the reports itself)")
     ap.add_argument("--list", action="store_true", help="the reports there are, and what they read")
     a = ap.parse_args(argv)
@@ -146,15 +154,15 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--out is needed for a bundle")
     out = (a.out or a.folders[0] / "reports").resolve()
     with tempfile.TemporaryDirectory(prefix="reports-") as tmp:
-        roots = []
-        for i, f in enumerate(a.folders):
+        def opened(f: Path, i: str) -> tuple[str, Path]:
             if f.is_dir():
-                roots.append((f.resolve().name, f.resolve()))
-            elif f.is_file() and tarfile.is_tarfile(f):
-                roots.append((f.name.split(".")[0], unpack(f, Path(tmp) / str(i))))
-            else:
-                ap.error(f"{f}: not a folder or a results bundle")
-        made = run(m, roots, out, a.only)
+                return f.resolve().name, f.resolve()
+            if f.is_file() and tarfile.is_tarfile(f):
+                return f.name.split(".")[0], unpack(f, Path(tmp) / i)
+            ap.error(f"{f}: not a folder or a results bundle")
+
+        roots = [opened(f, str(i)) for i, f in enumerate(a.folders)]
+        made = run(m, roots, out, a.only, opened(a.compare, "other")[1] if a.compare else None)
     if not made:
         print("No run here has what a report needs.")
         return 0

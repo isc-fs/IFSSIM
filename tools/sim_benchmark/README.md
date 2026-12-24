@@ -15,6 +15,7 @@ outside `pipeline/` so it is not carried into the car submodule.
 - `run_perception_benchmark.py` — offline perception replay + sim GT comparison (latched `/testing_only/track` layout + odom at LiDAR stamp, FOV-gated matching). Also scores the perception stressors from `docs/ENVIRONMENT_ROADMAP.md`: big-orange classification, an offline replay of the control node's stop latch, and per-scan structure; `--reference <run>` reports deltas against a baseline run. Clouds are decoded with `cone_detection_node`'s own reader, so real-car `/lidar_points` bags (`--lidar-topic /lidar_points`) decode as they do on the car.
 - `perception_metrics.py` / `perception_report.py` — matching, error stats, detailed HTML (BEV plots, histograms).
 - `perception_sanity.py` — records what each cone-detection stage did to one scan (ground removal, DBSCAN clusters with each cluster's gate verdict, cone fits with both templates). `run_perception_benchmark.py` writes it as `perception_sanity.json` for the first scan (`--sanity-scan N` for another, `-1` for none), and the `perception-sanity` report draws it.
+- `perception_cones.json` — written by `run_perception_benchmark.py` when the bag has ground truth: every true cone in view of every scan, detected or not. The `cones-gained-lost` report reads it.
 - `run_reports.py` — makes the reports of finished runs (charts and numbers to look at, listed in `bench.yaml`). See [Reports](#reports).
 - `reports/` — the report scripts and the format they write (`format.py`).
 - `perception_sanity_plots.py` — the same capture as a standalone HTML page, for any bag including real ones: `python tools/sim_benchmark/perception_sanity_plots.py --bag <sim_bag> --bag <real_bag>`
@@ -34,6 +35,7 @@ makes them here:
 ```bash
 python3 tools/sim_benchmark/run_reports.py tools/sim_benchmark/results/sim_bag/<run>
 python3 tools/sim_benchmark/run_reports.py <run A> <run B> --out compared    # side by side
+python3 tools/sim_benchmark/run_reports.py <yours> --compare <other> --out compared  # both in one chart
 python3 tools/sim_benchmark/run_reports.py bundle.tar.gz --out from-a-job    # a benchweb bundle
 python3 tools/sim_benchmark/run_reports.py --list
 ```
@@ -49,7 +51,8 @@ To add one:
    (`$s1`, `$fg`, ...) rather than colours, so it follows light and dark. Make the title the finding.
 2. Add it to `reports:` in `bench.yaml` (and take it out of `planned_reports:`): its title, the benchmarks that produce it, and `input`, the
    file that says a run has what it needs. A script in the pipeline's repository works too
-   (`script: pipeline/...`).
+   (`script: pipeline/...`). With `compares: true` the script also gets `--other <run folder>...`, the
+   runs of the side it is compared with, and picks its match; without one it reports the one run.
 3. Refresh the benchweb's copy of the list (`deploy/benchweb/update-schema.sh` in IFS-DV-BENCHWEB), for
    its Reports page.
 

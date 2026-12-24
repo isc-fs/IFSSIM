@@ -119,7 +119,8 @@ class Benchmark:
 @dataclass(frozen=True)
 class ReportDef:
     """A report ``run_reports.py`` makes from finished runs: ``script <run folder>... --out <dir>``
-    on each run folder that holds ``input`` (``runs: one``), or once on all of them (``all``)."""
+    on each run folder that holds ``input`` (``runs: one``), or once on all of them (``all``).
+    With ``compares`` the script also takes ``--other <run folder>...``, the side it is compared with."""
 
     name: str
     title: str
@@ -128,6 +129,7 @@ class ReportDef:
     benchmarks: tuple[str, ...]
     about: str = ""
     runs: str = "one"
+    compares: bool = False
 
 
 @dataclass(frozen=True)
@@ -425,6 +427,7 @@ def _reports(doc: Any, benchmarks: dict[str, Benchmark], path: Path) -> dict[str
             benchmarks=tuple(r["benchmarks"]),
             about=str(r.get("about", "")),
             runs=r.get("runs", "one"),
+            compares=bool(r.get("compares", False)),
         )
     return out
 

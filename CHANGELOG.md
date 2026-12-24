@@ -14,6 +14,10 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **More perception metrics, and "Cones gained and lost".** The simulator bag benchmark also gives recall at 0-10 m,
+  10-20 m and beyond, the distance at which cones are first seen, how often a cone is lost right after being seen,
+  and the p99 time per scan. The new report shows on the track which cones each side saw:
+  `run_reports.py <yours> --compare <other>`. It works with one run too. Existing numbers don't change.
 - **Checks by name, and job names.** `run_spec.py planning-control` runs a check from `bench.yaml`. Mission Control's
   backend lists the checks with the presets (`/api/bench/presets`) and names a job by the benchweb's rule
   (`POST /api/bench/name`), for its Benchmarks page to use. `tools/ifsbench` is 0.1.4.

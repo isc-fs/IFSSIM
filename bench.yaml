@@ -67,6 +67,15 @@ reports:
     benchmarks: [sim_bag] # its perception part
     script: tools/sim_benchmark/reports/perception_sanity.py
     input: perception_sanity.json
+  cones-gained-lost:
+    title: Cones gained and lost
+    about: >-
+      The track with the cones only one side saw, or saw more often, and recall by distance for both
+      sides. With one run: where it missed cones.
+    benchmarks: [sim_bag] # its perception part
+    script: tools/sim_benchmark/reports/cones_gained_lost.py
+    input: perception_cones.json
+    compares: true # also takes the side it is compared with
 
 # Checks: a launch starts from one (plan "Benchweb v1", tab "Checks and reports"). Each is the run spec
 # (`spec`, or `preset`: a file of `presets`), the metrics that decide it and the reports that explain
@@ -160,7 +169,6 @@ checks:
 
 # Reports the checks name that no script makes yet; one moves to `reports:` with its script.
 planned_reports:
-  cones-gained-lost: Cones gained and lost
   map-drift: Map and drift
   driving: Driving
   timing: Timing
