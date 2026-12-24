@@ -38,6 +38,23 @@ def default_results_root() -> str:
     return "tools/sim_benchmark/results"
 
 
+# Linux's CPU pressure: microseconds some runnable task waited for a CPU (/proc/pressure/cpu,
+# "some ... total="). Its growth over a run, per second of the run, says how CPU-starved the
+# machine was; on the GPU box that, not the code, is what drops the sim below real time.
+CPU_PRESSURE = Path("/proc/pressure/cpu")
+
+
+def cpu_pressure_us() -> float | None:
+    """The machine's cumulative CPU-pressure stall time in µs; None where Linux doesn't report it."""
+    try:
+        for line in CPU_PRESSURE.read_text().splitlines():
+            if line.startswith("some "):
+                return float(line.rsplit("total=", 1)[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 def bag_storage_id(bag_uri: str | Path) -> str:
     meta = Path(bag_uri) / "metadata.yaml"
     if meta.is_file() and "storage_identifier: mcap" in meta.read_text():

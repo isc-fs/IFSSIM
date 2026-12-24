@@ -49,6 +49,7 @@ from perception_metrics import (
     yaw_from_odom,
 )
 import pipeline_overrides
+import timing_metrics
 from report_html import write_run_report
 
 
@@ -515,6 +516,13 @@ def main() -> None:
         dataclasses.asdict(detection_config),
         detection_overrides,
     )
+    if len(lat_ms) > 1:
+        timing = {"t_s": [f.t_s - frame_metrics[0].t_s for f in frame_metrics], "perception": lat_ms}
+        if len(profile_rows) == len(lat_ms):
+            for part, keys in (("ground", ("ground_ms", "ransac_ms")), ("clustering", ("dbscan_ms",)), ("fit", ("fit_ms",))):
+                timing[part] = [next((r[k] for k in keys if k in r), None) for r in profile_rows]
+        timing |= {"cones": [f.n_pred for f in frame_metrics], "points": [f.n_points for f in frame_metrics]}
+        write_json(run_dir / timing_metrics.FILE, timing_metrics.bag_record("perception", timing, bag_path.name))
     summary: dict = {
         "module": "perception",
         "strategy": args.strategy,

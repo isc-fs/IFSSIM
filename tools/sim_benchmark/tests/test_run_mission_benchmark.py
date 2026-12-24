@@ -15,6 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import common  # noqa: E402
 import run_mission_benchmark as rmb  # noqa: E402
 
 
@@ -877,9 +878,9 @@ def test_cpu_pressure_is_read_from_the_some_line(tmp_path, monkeypatch):
     p = tmp_path / "cpu"
     p.write_text("some avg10=20.79 avg60=21.74 avg300=13.63 total=14420655869\n"
                  "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
-    monkeypatch.setattr(rmb, "CPU_PRESSURE", p)
+    monkeypatch.setattr(common, "CPU_PRESSURE", p)
     assert rmb.cpu_pressure_us() == 14420655869.0
-    monkeypatch.setattr(rmb, "CPU_PRESSURE", tmp_path / "missing")
+    monkeypatch.setattr(common, "CPU_PRESSURE", tmp_path / "missing")
     assert rmb.cpu_pressure_us() is None  # not Linux, or an old kernel: nothing recorded
 
 
@@ -1013,6 +1014,28 @@ def test_a_cancelled_run_stops_the_recorder_in_the_running_stack(tmp_path, world
     assert not [c for c in docker.calls if c[0] == "cp"]
 
 
+def test_the_recordings_timing_joins_the_results(tmp_path, world, docker, monkeypatch):
+    def timed(*args, timeout=120.0):
+        r = docker(*args, timeout=timeout)
+        if "timing.json" in args[-1]:  # the reader, passed as text
+            r.stdout = json.dumps({"clock": [], "speed": [], "stamps": {}, "ms": {"/cone_slam/latency_ms": [[1, 4.0], [2, 6.0]]}})
+        return r
+
+    monkeypatch.setattr(rmb, "docker", timed)
+    _run(tmp_path, world)
+    res = _result(tmp_path)
+    assert res["latency/slam_mean_ms"] == 5 and "race/finished" in res
+    assert "latency/e2e_p99_ms" not in res  # not measured isn't 0
+    [doc] = (tmp_path / "results").glob("mission/*/*/seed*/timing.json")
+    assert json.loads(doc.read_text())["subject"].endswith("seed1")
+
+
+def test_a_recording_that_cant_be_read_only_warns(tmp_path, world):
+    _, logs = _run(tmp_path, world)
+    assert any("timing isn't measured" in line for line in logs)
+    assert not [k for k in _result(tmp_path) if k.startswith("latency/")]
+
+
 def test_a_truncated_recording_only_warns(tmp_path, world, docker, monkeypatch):
     def cp(*args, timeout=120.0):
         if args[0] != "cp":
@@ -1030,5 +1053,5 @@ def test_a_truncated_recording_only_warns(tmp_path, world, docker, monkeypatch):
 
 def test_the_recording_leaves_the_stack_once_copied(tmp_path, world, docker):
     _run(tmp_path, world)
-    after = docker.calls[[c[0] for c in docker.calls].index("cp") + 1]
+    after = docker.calls[[c[0] for c in docker.calls].index("cp") + 2]  # the timing is read in between
     assert after == ["exec", rmb.CONTAINER, "rm", "-rf", rmb.BAG_IN_STACK]

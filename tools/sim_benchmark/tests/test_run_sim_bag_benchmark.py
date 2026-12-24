@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -96,6 +97,19 @@ class MainTest(unittest.TestCase):
         doc = json.loads((session / "session.json").read_text())
         self.assertEqual(doc["status"], "failed")
         self.assertEqual({b["status"] for b in doc["benchmarks"].values()}, {"failed"})
+
+    def test_the_session_says_how_busy_the_pc_was(self) -> None:
+        bag = fake_bag(self.tmp)
+        clock = iter([0.0, 10.0, 100.0, 104.0])  # s: perception takes 10, SLAM 4
+        waited = iter([0.0, 2e6, 5e6, None])  # µs; the second reading of SLAM's fails
+        with mock.patch.object(rs.subprocess, "call", return_value=1), \
+                mock.patch.object(rs, "time", SimpleNamespace(time=lambda: next(clock))), \
+                mock.patch.object(rs, "cpu_pressure_us", lambda: next(waited)):
+            self.run_main(str(bag), "--results-root", str(self.tmp / "res"))
+        (session,) = (self.tmp / "res" / "sim_bag").iterdir()
+        parts = json.loads((session / "session.json").read_text())["benchmarks"]
+        self.assertEqual(parts["perception"]["box/cpu_wait"], 0.2)
+        self.assertIsNone(parts["slam"]["box/cpu_wait"])
 
     def test_each_benchmark_gets_its_own_overrides(self) -> None:
         bag = fake_bag(self.tmp)

@@ -76,6 +76,14 @@ reports:
     script: tools/sim_benchmark/reports/cones_gained_lost.py
     input: perception_cones.json
     compares: true # also takes the side it is compared with
+  timing:
+    title: Timing
+    about: >-
+      How long each stage takes, mean, p99 and max, and in a mission run the time from LiDAR scan to steering
+      command: the scans over 100 ms, and what the slowest had in common.
+    benchmarks: [sim_bag, missions]
+    script: tools/sim_benchmark/reports/timing.py
+    input: timing.json
 
 # Checks: a launch starts from one (plan "Benchweb v1", tab "Checks and reports"). Each is the run spec
 # (`spec`, or `preset`: a file of `presets`), the metrics that decide it and the reports that explain
@@ -171,7 +179,6 @@ checks:
 planned_reports:
   map-drift: Map and drift
   driving: Driving
-  timing: Timing
   got-worse: What got worse
   trend: The trend
 
