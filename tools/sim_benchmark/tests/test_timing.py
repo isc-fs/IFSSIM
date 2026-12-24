@@ -143,3 +143,8 @@ def test_the_report_of_a_bag_has_its_stage_alone(tmp_path):
 
 def test_a_recording_without_scans_still_makes_a_report(tmp_path):
     assert report(tmp_path, tm.record({"clock": [], "speed": [], "ms": {}, "stamps": {}}))["title"] == "No scan was timed"
+
+
+def test_a_run_with_the_filter_alone_still_has_a_title(tmp_path):
+    r = {"clock": [], "speed": [], "ms": {"/odom_diag/latency_ms": [[WALL, 0.2]]}, "stamps": {}}
+    assert report(tmp_path, tm.record(r))["title"] == "No scan was timed"

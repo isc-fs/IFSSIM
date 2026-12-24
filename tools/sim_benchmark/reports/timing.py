@@ -89,7 +89,7 @@ def build(rec: dict[str, Any], out: Path) -> Path:
         t = stages["total"]
         title = f"{t['p99']:.0f} ms from scan to steering command at p99; {rec['n_over']} of {t['n']} scans over {SCAN_MS} ms"
     elif stages:
-        title = "; ".join(f"{NAMES[k]}: {stages[k]['p99']:.1f} ms at p99" for k, _, _ in pieces if k in stages)
+        title = "; ".join(f"{NAMES[k]}: {stages[k]['p99']:.1f} ms at p99" for k, _, _ in pieces if k in stages) or title
     r = Report(out, ID, title, rec["subject"])
     if mission:
         t = stages.get("total")
