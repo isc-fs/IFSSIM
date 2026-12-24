@@ -218,10 +218,12 @@ def record(raw: dict[str, Any], subject: str = "", kind: str = "mission") -> dic
 def numbers(doc: dict[str, Any]) -> dict[str, float]:
     """The record's metrics by their names in the registry; one that wasn't measured isn't there. SLAM's have
     their own names in a driving run (``@driving``): there it works on its own detections, so they change much
-    more from run to run than on a bag, and need another tolerance. On a bag, the benchmark has the others."""
+    more from run to run than on a bag, and need another tolerance. On a bag they are ``@scans``: until 2026-12-24
+    the bag benchmark's was ``slam/pos_err_mean_m``, over every sample of the true pose with SLAM's last pose held
+    in between, so it also had how far the car drove since the last scan."""
     out: dict[str, float | None] = {}
     if (s := doc["slam"]) and doc["kind"] == "bag":
-        out["slam/pos_jump_max_m"] = s["jump_max_m"]
+        out |= {f"slam/pos_err_{k}@scans_m": v for k, v in s["err_m"].items()} | {"slam/pos_jump_max_m": s["jump_max_m"]}
     elif s:
         out |= {f"slam/pos_err_{k}@driving_m": v for k, v in s["err_m"].items()}
         out |= {"slam/yaw_err_mean@driving_deg": s["yaw_err_deg"]["mean"], "slam/pos_jump_max@driving_m": s["jump_max_m"]}
