@@ -108,7 +108,8 @@ def test_a_bag_has_its_own_names_and_the_origin_slam_says():
     doc = sd.record({**r, "origin": circle(0)}, "bag", "bag")
     assert doc["slam"]["err_m"]["mean"] == pytest.approx(0.5, abs=1e-3)
     n = sd.numbers(doc)
-    assert {k for k in n if k.startswith("slam/")} == {"slam/pos_jump_max_m", *(f"slam/pos_err_{k}@scans_m" for k in ("mean", "p95", "max"))}
+    assert {k for k in n if k.startswith("slam/")} == {"slam/pos_jump_max_m", "slam/pos_err_aligned_mean@scans_m",
+                                                          *(f"slam/pos_err_{k}@scans_m" for k in ("mean", "p95", "max"))}
     # what the report shows, at each scan: the metres driven between two scans aren't in it
     assert n["slam/pos_err_mean@scans_m"] == pytest.approx(0.5, abs=1e-3) == n["slam/pos_err_max@scans_m"]
 
@@ -151,3 +152,10 @@ def test_a_run_with_nothing_measured_still_makes_a_report(tmp_path):
     doc = report(tmp_path, sd.record({"truth": [], "slam": [], "odom": [], "track": [], "map": []}, "x"))
     assert doc["title"] == "SLAM's position was not measured" and {m["value"] for m in doc["metrics"]} == {"not measured"}
     assert all(r[1] == "not measured" for r in doc["sections"][-1]["table"]["rows"])
+
+
+def test_a_map_put_down_shifted_and_turned_has_no_error_once_lined_up():
+    r = raw() | {"origin": (10.0 + 0.3, -4.0, 1.0 + 0.05)}  # SLAM's map taken to start where it didn't
+    n = sd.numbers(sd.record(r, kind="bag"))
+    assert n["slam/pos_err_mean@scans_m"] > 0.2
+    assert n["slam/pos_err_aligned_mean@scans_m"] == pytest.approx(0, abs=1e-3)

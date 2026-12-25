@@ -189,5 +189,66 @@ class ConeNoiseTest(unittest.TestCase):
             self.assertEqual((small.color, small.track_idx), (c.color, c.track_idx))
         self.assertEqual(noisy_cones(cones, 0.0, random.Random(0)), cones)
 
+def _has_slam() -> bool:
+    try:
+        import cone_slam.cone_graph_slam_node  # noqa: F401
+        import rclpy  # noqa: F401
+
+        return _has_gtsam()
+    except ImportError:
+        return False
+
+
+@unittest.skipUnless(_has_slam(), "needs the pipeline's SLAM node (run in the stack's image)")
+class MapOriginTest(unittest.TestCase):
+    """A bag that begins with the car moving: SLAM's map starts at the first scan after the calibration."""
+
+    def test_no_error_from_the_metres_driven_before_the_first_scan(self) -> None:
+        from nav_msgs.msg import Odometry
+        from sensor_msgs.msg import Imu, PointCloud2
+
+        from perception_metrics import WorldCone
+        from slam_metrics import replay_slam
+
+        speed, radius = 5.0, 10.0
+
+        def odom(t_ns: int) -> Odometry:
+            a = speed * t_ns * 1e-9 / radius
+            m = Odometry()
+            m.header.stamp.sec, m.header.stamp.nanosec = divmod(t_ns, 10**9)
+            m.pose.pose.position.x, m.pose.pose.position.y = radius * math.sin(a), radius * (1 - math.cos(a))
+            m.pose.pose.orientation.z, m.pose.pose.orientation.w = math.sin(a / 2), math.cos(a / 2)
+            m.twist.twist.linear.x, m.twist.twist.angular.z = speed, speed / radius
+            return m
+
+        events, truth = [], []
+        start = 10**12
+        for i in range(1200):  # 6 s: 3 of calibration, 3 of mapping
+            t = start + i * 5_000_000
+            imu = Imu()
+            imu.header.stamp = odom(t).header.stamp
+            imu.linear_acceleration.y, imu.linear_acceleration.z = speed**2 / radius, 9.81
+            imu.angular_velocity.z = speed / radius
+            events.append((t, "/imu", imu))
+            if i % 2 == 0:
+                truth.append((t, odom(t)))
+                events += [(t, "/testing_only/odom", odom(t)), (t, "/odom", odom(t))]
+            if i % 20 == 10:  # 10 Hz, half a period off the calibration's end
+                scan = PointCloud2()
+                scan.header.stamp = odom(t).header.stamp
+                events.append((t, "/lidar_points", scan))
+        # a corridor of cones around the circle
+        track = [WorldCone(r * math.sin(a), radius - r * math.cos(a), 0)
+                 for a in (k * math.pi / 12 for k in range(24)) for r in (radius - 2.0, radius + 2.0)]
+
+        out = replay_slam(events, odom_msgs=truth, world_track=track, strategy="trackdrive", sync_ns=start)
+
+        first = out.samples[0]
+        self.assertLess(first.err_m, 0.02)
+        self.assertLess(abs(first.yaw_err_rad), 0.005)
+        self.assertEqual(out.map_stats.false_positive, 0)
+        self.assertLess(out.map_stats.mean_match_err_m, 0.08)
+
+
 if __name__ == "__main__":
     unittest.main()

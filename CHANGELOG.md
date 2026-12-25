@@ -16,7 +16,9 @@ shipping pipeline, documentation.
 
 - **Cone noise in the sim bag's SLAM check** (`sim_bag.settings.cone_noise_m`, `--cone-noise-m`): seeded random
   error on the true cones SLAM gets, the same on every run and on both sides of a comparison. Sweep it to see how
-  SLAM's error grows.
+  SLAM's error grows, in `slam/pos_err_aligned_mean@scans_m`: SLAM's error once its whole path is shifted and
+  turned onto the true one. The plain `slam/pos_err_mean@scans_m` is mostly where the map was put, so it barely
+  moves with the noise, or even falls.
 - **"True cones" for the mission benchmark** (`missions.settings.true_cones`, `--true-cones`): SLAM gets the track's
   real cones instead of perception's (`DV_SLAM_GT_CONES=1` on the benchmark's own stack), to test planning and control
   apart from perception. This PC only: refused on the LattePanda, with the running stack, and with a pipeline that
@@ -38,6 +40,11 @@ shipping pipeline, documentation.
 
 ### Fixed
 
+- **The sim bag's SLAM check counted the car's first metres as SLAM's error.** It took the true pose where the IMU
+  calibration ended, but SLAM's map starts at the first scan after it; a bag that begins with the car moving drives
+  on in between, and every sample carried that shift and turn (on a skidpad bag: 0.46 m mean error and 27 of 64
+  cones "in the map", really 0.18 m and 61). SLAM's and the odometry's error and the map numbers of such bags are
+  not comparable with runs from before.
 - **A sweep, and a repeat of the mission benchmark, no longer write over their own results**: every point and
   repeat keeps its own run folder. A swept setting of one benchmark no longer runs the others again.
 - **A spec with `boards: {mode: hil}` is refused.** Nothing drives the real boards yet: the run used the sim's fake uDV
