@@ -118,6 +118,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     sl.add_argument("--motion-model", choices=("odom", "imu"))
     sl.add_argument("--resynth-odom", action="store_true")
+    sl.add_argument("--cone-noise-m", type=float, help="seeded noise on the true cones SLAM gets (m)")
     sl.add_argument(
         "--slam-args", default="", help="anything else for run_slam_benchmark.py"
     )
@@ -188,6 +189,8 @@ def command(
             cmd += ["--motion-model", args.motion_model]
         if args.resynth_odom:
             cmd.append("--resynth-odom")
+        if args.cone_noise_m:
+            cmd += ["--cone-noise-m", str(args.cone_noise_m)]
         cmd += shlex.split(args.slam_args)
     if args.no_docker:
         cmd.append("--no-docker")

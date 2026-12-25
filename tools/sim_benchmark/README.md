@@ -183,7 +183,7 @@ results/sim_bag/<bag>_<ts>/
 - The ground-truth gating options (`--gt-range-m`, `--gt-hfov-deg`, `--gt-min-range-m`,
   `--gt-scan-period-ms`) go to both benchmarks, so they score against the same cones.
 - Common options have their own flags (`--profile`, `--max-frames`, `--strategy`,
-  `--motion-model`, `--resynth-odom`). Anything else goes through `--perception-args "..."` or
+  `--motion-model`, `--resynth-odom`, `--cone-noise-m`). Anything else goes through `--perception-args "..."` or
   `--slam-args "..."`.
 - A benchmark that fails does not stop the others (`--stop-on-error` to change that). The
   session is then marked `partial`.
@@ -330,6 +330,13 @@ pipeline:                     # parameter overrides, checked against the pipelin
 sweep:                        # one job per value
   pipeline.cone_detection.residual_gate_mse: [0.02, 0.05, 0.1]
 ```
+
+A swept `benchmarks.<name>.…` setting repeats only that benchmark. Each point keeps its own
+results: a mission run's scenario ends in `@<setting>=<value>`, and a repeat of the whole
+benchmark (`repeats`) goes to a folder ending in `@rep2`, so none writes over another.
+
+`benchmarks.sim_bag.settings.cone_noise_m: [0, 0.05, 0.1, 0.2]` adds seeded noise to the true
+cones the SLAM check feeds SLAM, to see how its error grows.
 
 The benchmarks take the overrides as `--pipeline-overrides <file.json>`
 (`pipeline_overrides.py`). A misspelled parameter stops the run before it starts. Each run

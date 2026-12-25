@@ -465,6 +465,7 @@ def expand(spec: dict[str, Any], m: Manifest) -> list[Job]:
     keys = list(sweep)
     points = [dict(zip(keys, vals)) for vals in itertools.product(*sweep.values())]
     jobs = []
+    seen: set[str] = set()
     for point in points or [{}]:
         s = copy.deepcopy(spec)
         for k, v in point.items():
@@ -472,6 +473,11 @@ def expand(spec: dict[str, Any], m: Manifest) -> list[Job]:
         s.pop("sweep", None)
         s = validate(s, m)  # sweep values are checked like any other
         for name, b in s["benchmarks"].items():
+            # a swept setting of another benchmark changes nothing here: that would run the same thing again
+            own = {k: v for k, v in point.items() if not k.startswith("benchmarks.") or k.startswith(f"benchmarks.{name}.")}
+            if (once := json.dumps([name, own], sort_keys=True, default=str)) in seen:
+                continue
+            seen.add(once)
             bench = m.benchmarks[name]
             only = b.get("only")
             comps = bench.components(only)
@@ -480,6 +486,6 @@ def expand(spec: dict[str, Any], m: Manifest) -> list[Job]:
             for bag in b.get("bags") or [None]:
                 for r in range(1, b["repeats"] + 1):
                     jobs.append(
-                        Job(name, bag, r, point, only, b["settings"], pipeline, sid)
+                        Job(name, bag, r, own, only, b["settings"], pipeline, sid)
                     )
     return jobs

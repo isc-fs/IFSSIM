@@ -14,6 +14,9 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **Cone noise in the sim bag's SLAM check** (`sim_bag.settings.cone_noise_m`, `--cone-noise-m`): seeded random
+  error on the true cones SLAM gets, the same on every run and on both sides of a comparison. Sweep it to see how
+  SLAM's error grows.
 - **"True cones" for the mission benchmark** (`missions.settings.true_cones`, `--true-cones`): SLAM gets the track's
   real cones instead of perception's (`DV_SLAM_GT_CONES=1` on the benchmark's own stack), to test planning and control
   apart from perception. This PC only: refused on the LattePanda, with the running stack, and with a pipeline that
@@ -35,6 +38,8 @@ shipping pipeline, documentation.
 
 ### Fixed
 
+- **A sweep, and a repeat of the mission benchmark, no longer write over their own results**: every point and
+  repeat keeps its own run folder. A swept setting of one benchmark no longer runs the others again.
 - **A spec with `boards: {mode: hil}` is refused.** Nothing drives the real boards yet: the run used the sim's fake uDV
   and said HIL.
 - **The offline perception benchmark reads a real car bag that holds message types the image doesn't have** (the

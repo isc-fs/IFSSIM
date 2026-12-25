@@ -469,3 +469,15 @@ def test_hil_is_refused_and_lattepanda_deploy_is_accepted_and_checked(repo: Path
     a = sp.expand(sp.validate(base, m), m)[0].spec_id
     b = sp.expand(sp.validate(base | {"lattepanda": {"deploy": False}}, m), m)[0].spec_id
     assert a == b == sp.DEFAULT_ID
+
+
+def test_a_swept_setting_repeats_only_its_own_benchmark(tmp_path: Path) -> None:
+    bag = tmp_path / "bag_a"
+    bag.mkdir()
+    (bag / "metadata.yaml").write_text("{}")
+    m = mf.load(Path(__file__).resolve().parents[3]).with_paths(bag_dirs={"simulator": tmp_path, "car": tmp_path})
+    noise = "benchmarks.sim_bag.settings.cone_noise_m"
+    spec = sp.validate({"benchmarks": {"sim_bag": {"bags": ["bag_a"]}, "missions": {}}, "sweep": {noise: [0, 0.2]}}, m)
+    jobs = sp.expand(spec, m)
+    assert [(j.benchmark, j.point) for j in jobs] == [("sim_bag", {noise: 0}), ("missions", {}), ("sim_bag", {noise: 0.2})]
+    assert "--cone-noise-m" in m.benchmarks["sim_bag"].settings["cone_noise_m"].args(0.2)

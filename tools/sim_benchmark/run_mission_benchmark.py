@@ -64,11 +64,12 @@ from __future__ import annotations
 import argparse
 import copy
 import csv
+import hashlib
 import json
 import math
 import os
-import hashlib
 import random
+import re
 import shlex
 import shutil
 import signal
@@ -1461,6 +1462,19 @@ def code_state(
     }
 
 
+def point_label(point: dict[str, Any]) -> str:
+    """A sweep point as part of a run's scenario name: ``motion_model=imu``. "" without one. The
+    benchweb names bag runs the same way (benchweb/runs.py point_label)."""
+    words = []
+    for key, value in point.items():
+        if key in ("benchmarks.missions.settings.missions", "benchmarks.missions.settings.tracks"):
+            continue  # already in the scenario's name
+        v = "+".join(map(str, value)) if isinstance(value, list) else str(value)
+        words.append(f"{key.rsplit('.', 1)[-1]}={re.sub(r'[^A-Za-z0-9.+-]+', '-', v)}")
+    label = ",".join(words)
+    return label if len(label) <= 80 else f"{label[:71]}-{hashlib.sha1(label.encode()).hexdigest()[:8]}"
+
+
 def write_run(
     results: Path,
     res: RunResult,
@@ -1472,7 +1486,14 @@ def write_run(
     scenario = f"{r.mission}_{track}" + (
         "_noisy" if m["start_pose"].get("noise") else ""
     )
-    d = results / "mission" / scenario / code["pipeline"]["sha"] / f"seed{r.seed}"
+    spec = os.environ.get("BENCH_SPEC")
+    job = json.loads(Path(spec).read_text()) if spec and Path(spec).is_file() else {}
+    # each sweep point is its own scenario; a repeat of the whole benchmark is the same one, in its own folder
+    if label := point_label(job.get("sweep_point") or {}):
+        scenario += f"@{label}"
+    repeat = int(job.get("repeat") or 1)
+    folder = scenario + (f"@rep{repeat}" if repeat > 1 else "")
+    d = results / "mission" / folder / code["pipeline"]["sha"] / f"seed{r.seed}"
     d.mkdir(parents=True, exist_ok=True)
     ref = res.referee
     manifest = {
@@ -1481,6 +1502,7 @@ def write_run(
         "started_at": res.started.isoformat(),
         "tags": ["mission", f"pipeline_on:{code['pipeline']['ran_on']}", res.outcome],
         "seed": r.seed,
+        "repeat": repeat,
         "scenario": {
             "name": scenario,
             "event": r.mission,
@@ -1554,7 +1576,6 @@ def write_run(
         ],
         ["x", "y", "color"],
     )
-    spec = os.environ.get("BENCH_SPEC")
     if spec and Path(spec).is_file():
         (d / "spec.json").write_text(Path(spec).read_text())
     return d
