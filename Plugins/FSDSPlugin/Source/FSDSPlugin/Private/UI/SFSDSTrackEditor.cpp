@@ -358,6 +358,19 @@ TSharedRef<SWidget> SFSDSTrackEditor::BuildRight()
 			]
 			+ SVerticalBox::Slot().AutoHeight() [ EditorUi::Heading(LOCTEXT("OpenH", "OPEN A DRAWN TRACK")) ]
 			+ SVerticalBox::Slot().AutoHeight() [ SAssignNew(OpenListBox, SBox) [ BuildOpenList() ] ]
+			+ SVerticalBox::Slot().AutoHeight() [ EditorUi::Heading(LOCTEXT("LibraryH", "TEAM LIBRARY")) ]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				EditorUi::Button(LOCTEXT("LibraryShow", "Show / refresh"), EditorUi::PlainBtn, [this]() { RefreshLibrary(); },
+					TAttribute<bool>::CreateLambda([this]() { return !bLibraryBusy && Client.IsValid(); }))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox).MaxDesiredHeight(130.f)
+				[
+					SNew(SScrollBox) + SScrollBox::Slot() [ SAssignNew(LibraryBox, SVerticalBox) ]
+				]
+			]
 			+ SVerticalBox::Slot().AutoHeight() [ BuildRandom() ]
 
 			+ SVerticalBox::Slot().AutoHeight() [ EditorUi::Heading(LOCTEXT("TrackH", "TRACK")) ]
@@ -538,6 +551,20 @@ TSharedRef<SWidget> SFSDSTrackEditor::BuildRight()
 					.Font(EditorUi::EdFont(12, TEXT("Bold"))).ColorAndOpacity(FLinearColor::White)
 				]
 			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+			[
+				EditorUi::Button(TAttribute<FText>::CreateLambda([this]()
+					{
+						return ReplaceLibraryName == State->SavedName && FPlatformTime::Seconds() < ReplaceLibraryUntil
+							? LOCTEXT("LibraryReplace", "Replace in library?") : LOCTEXT("LibrarySave", "Save to team library");
+					}),
+					EditorUi::PlainBtn, [this]() { SaveToLibrary(); },
+					TAttribute<bool>::CreateLambda([this]()
+					{
+						return !bLibraryBusy && Client.IsValid() && !State->SavedName.IsEmpty()
+							&& !FSDSTrackSpec::IsProtectedName(State->SavedName);
+					}))
+			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)
 			[
 				SNew(STextBlock)
@@ -649,6 +676,147 @@ void SFSDSTrackEditor::GenerateRandom()
 			E->State->Spec->Points.Num(), bWasOnVenue ? TEXT(", on the open floor") : TEXT(""));
 		E->bMessageError = false;
 	}, 60.f);
+}
+
+void SFSDSTrackEditor::RefreshLibrary()
+{
+	if (!Client.IsValid() || bLibraryBusy) return;
+	bLibraryBusy = true;
+	LibraryNote = TEXT("Asking the benchweb...");
+	RebuildLibrary();
+	TWeakPtr<SFSDSTrackEditor> Weak = StaticCastSharedRef<SFSDSTrackEditor>(AsShared());
+	Client->Get(TEXT("/api/bench/benchweb/tracks"), [Weak](const FFSDSMcReply& R)
+	{
+		TSharedPtr<SFSDSTrackEditor> E = Weak.Pin();
+		if (!E) return;
+		E->bLibraryBusy = false;
+		E->Library.Reset();
+		const TSharedPtr<FJsonObject> O = R.Object();
+		const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+		if (R.Ok() && O.IsValid() && O->TryGetArrayField(TEXT("tracks"), Arr))
+		{
+			for (const TSharedPtr<FJsonValue>& V : *Arr)
+			{
+				const TSharedPtr<FJsonObject>* T = nullptr;
+				FString Name, Author;
+				if (V->TryGetObject(T) && (*T)->TryGetStringField(TEXT("name"), Name))
+				{
+					(*T)->TryGetStringField(TEXT("author"), Author);
+					E->Library.Emplace(Name, Author);
+				}
+			}
+			E->LibraryNote = E->Library.Num() ? FString() : FString(TEXT("The library is empty."));
+		}
+		// a read needs no API key: 401 is the benchweb sign-in
+		else if (R.Code == 401) E->LibraryNote = TEXT("Sign in to the benchweb on the Benchmarks page first.");
+		else if (R.Code == 404) E->LibraryNote = TEXT("This backend has no track library yet: rebuild it.");
+		else E->LibraryNote = R.Error;
+		E->RebuildLibrary();
+	}, 30.f);
+}
+
+void SFSDSTrackEditor::RebuildLibrary()
+{
+	if (!LibraryBox.IsValid()) return;
+	LibraryBox->ClearChildren();
+	if (!LibraryNote.IsEmpty())
+	{
+		LibraryBox->AddSlot().AutoHeight()
+		[
+			SNew(STextBlock).Text(FText::FromString(LibraryNote)).Font(EditorUi::EdFont(10)).ColorAndOpacity(EditorUi::Muted).AutoWrapText(true)
+		];
+	}
+	for (const TPair<FString, FString>& T : Library)
+	{
+		LibraryBox->AddSlot().AutoHeight().Padding(0, 1)
+		[
+			SNew(SButton)
+			.IsFocusable(false)
+			.ContentPadding(FMargin(8.f, 3.f))
+			.ButtonColorAndOpacity(EditorUi::Off)
+			.OnClicked_Lambda([this, Name = T.Key]() { OpenFromLibrary(Name); return FReply::Handled(); })
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(T.Value.IsEmpty() ? T.Key : FString::Printf(TEXT("%s  (%s)"), *T.Key, *T.Value)))
+				.Font(EditorUi::EdFont(10, TEXT("Bold"))).ColorAndOpacity(EditorUi::Ink)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			]
+		];
+	}
+}
+
+void SFSDSTrackEditor::OpenFromLibrary(const FString& Name)
+{
+	if (!Client.IsValid() || bLibraryBusy) return;
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetBoolField(TEXT("overwrite"), ReplaceLocalName == Name && FPlatformTime::Seconds() < ReplaceLocalUntil);
+	ReplaceLocalName.Reset();
+	bLibraryBusy = true;
+	TWeakPtr<SFSDSTrackEditor> Weak = StaticCastSharedRef<SFSDSTrackEditor>(AsShared());
+	Client->Post(FString::Printf(TEXT("/api/bench/benchweb/tracks/%s/open"), *FFSDSMissionControlClient::EncodeSegment(Name)), Body,
+		[Weak, Name](const FFSDSMcReply& R)
+	{
+		TSharedPtr<SFSDSTrackEditor> E = Weak.Pin();
+		if (!E) return;
+		E->bLibraryBusy = false;
+		E->bMessageError = !R.Ok();
+		if (R.Code == 409)
+		{
+			E->ReplaceLocalName = Name;
+			E->ReplaceLocalUntil = FPlatformTime::Seconds() + EditorUi::ArmS;
+			E->Message = FString::Printf(TEXT("You have another %s here: click it again to replace yours."), *Name);
+			return;
+		}
+		if (!R.Ok())
+		{
+			E->Message = FString::Printf(TEXT("Not opened: %s"), *R.Error);
+			return;
+		}
+		bool bDrawn = false;
+		if (const TSharedPtr<FJsonObject> O = R.Object()) O->TryGetBoolField(TEXT("drawn"), bDrawn);
+		E->OnSaved.ExecuteIfBound();   // the menu reads the tracks folders again, into Tracks
+		const FFSDSMenuTrack* Found = E->Tracks.FindByPredicate([&Name](const FFSDSMenuTrack& T) { return T.Name == Name; });
+		if (bDrawn && Found)
+		{
+			E->Open(FFSDSMenuTrack(*Found));   // a copy: Open rebuilds lists
+			return;
+		}
+		E->Message = FString::Printf(TEXT("%s is in your tracks now. It has no drawing, so it can't be edited here: load it from the Drive page."), *Name);
+	}, 30.f);
+}
+
+void SFSDSTrackEditor::SaveToLibrary()
+{
+	if (!Client.IsValid() || State->SavedName.IsEmpty() || bLibraryBusy) return;
+	const FString Name = State->SavedName;
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetBoolField(TEXT("replace"), ReplaceLibraryName == Name && FPlatformTime::Seconds() < ReplaceLibraryUntil);
+	ReplaceLibraryName.Reset();
+	bLibraryBusy = true;
+	TWeakPtr<SFSDSTrackEditor> Weak = StaticCastSharedRef<SFSDSTrackEditor>(AsShared());
+	Client->Post(FString::Printf(TEXT("/api/bench/benchweb/tracks/%s/save"), *FFSDSMissionControlClient::EncodeSegment(Name)), Body,
+		[Weak, Name](const FFSDSMcReply& R)
+	{
+		TSharedPtr<SFSDSTrackEditor> E = Weak.Pin();
+		if (!E) return;
+		E->bLibraryBusy = false;
+		E->bMessageError = !R.Ok();
+		if (R.Ok())
+		{
+			E->Message = FString::Printf(TEXT("%s is in the team library."), *Name);
+			E->RefreshLibrary();
+			return;
+		}
+		if (R.Code == 409)
+		{
+			E->ReplaceLibraryName = Name;
+			E->ReplaceLibraryUntil = FPlatformTime::Seconds() + EditorUi::ArmS;
+		}
+		// the backend's own words for a benchweb sign-in; a bare 401 is its API key
+		FString Why;
+		if (const TSharedPtr<FJsonObject> O = R.Object()) O->TryGetStringField(TEXT("detail"), Why);
+		E->Message = FString::Printf(TEXT("Not saved to the library: %s"), Why.IsEmpty() ? *R.Error : *Why);
+	}, 30.f);
 }
 
 void SFSDSTrackEditor::RebuildSections()

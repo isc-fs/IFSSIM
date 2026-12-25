@@ -46,6 +46,13 @@ private:
 	TSharedRef<SWidget> BuildLeft();
 	TSharedRef<SWidget> BuildRight();
 	TSharedRef<SWidget> BuildOpenList();
+	/** TEAM LIBRARY: the benchweb's tracks, through Mission Control's sign-in
+	 *  (the Benchmarks page's). Saving sends the track as last saved here;
+	 *  opening copies the library's files into Content/tracks first. */
+	void RefreshLibrary();
+	void RebuildLibrary();
+	void OpenFromLibrary(const FString& Name);
+	void SaveToLibrary();
 	/** Draw on a venue (or none): its backdrop, its lot checks, its name prefix. */
 	void SetVenue(const FString& Name);
 	TSharedPtr<const FSDSVenue::FVenue> FindVenue(const FString& Name) const;
@@ -76,6 +83,13 @@ private:
 	TSharedPtr<SFSDSLocationPicker> VenuePicker;
 	TSharedPtr<SVerticalBox> SectionsBox;
 	TSharedPtr<SVerticalBox> IssuesBox;
+	TSharedPtr<SVerticalBox> LibraryBox;
+	TArray<TPair<FString, FString>> Library;   // name, author
+	FString LibraryNote;
+	bool bLibraryBusy = false;
+	/** A second press within a few seconds replaces: the local track, or the library's. */
+	FString ReplaceLocalName, ReplaceLibraryName;
+	double ReplaceLocalUntil = 0.0, ReplaceLibraryUntil = 0.0;
 
 	TSharedPtr<FSDSTrackSpec::FPreview> Preview;
 	FString PreviewError;

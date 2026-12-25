@@ -14,6 +14,8 @@ the pipeline. The page uses it through this module, with ifsbench (tools/ifsbenc
 * the benchweb's jobs next to the local ones in the queue;
 * "keep in benchweb": a finished local run's results, bundled as a runner would, uploaded as
   a job of the user's own ``local-<login>`` runner;
+* the team's track library, for the sim's track editor: save a local track to it, or copy
+  one of its tracks into this machine's tracks folder;
 
 * Foxglove on a running benchweb job: the backend serves ws://localhost:8767 through the
   benchweb's relay (``serve_foxglove``, the same as ``ifsbench foxglove``), one job at a time.
@@ -38,6 +40,8 @@ from pathlib import Path
 from typing import Any
 
 import benchmark_control_runner as _bcr
+from track_jobs import _own
+from track_validators import TrackNameError, protected_reason, validate_track_stem
 
 CLIENT_NAME = "sim"
 CAPS_STALE_S = 180.0  # a runner sends its capabilities every 30 s
@@ -564,6 +568,91 @@ def _keep_bg(jid: str, job: dict[str, Any]) -> None:
 
 def keep_state(jid: str) -> dict[str, Any]:
     return {"uploading": jid in _uploading, "error": _upload_errors.get(jid)}
+
+
+# ------------------------------------------------------------------ the track library
+# a library file -> the key the benchweb sends it under
+TRACK_FILES = ((".csv", "cones"), (".track.json", "drawing"), (".env.json", "env"))
+TRACK_MAX_BYTES = 256 * 1024  # the benchweb's own limit
+
+
+def _track_stem(name: str, builtins: Any) -> str:
+    """A track name both ends can make a file of, and not one of the repository's own."""
+    try:
+        validate_track_stem(name)
+    except TrackNameError as e:
+        raise LinkError(str(e)) from e
+    reason = protected_reason(f"{name}.csv", builtins)
+    if reason:
+        raise LinkError(reason)
+    return name
+
+
+def library() -> dict[str, Any]:
+    c = client()
+    try:
+        return {"tracks": _call(c.get, "/api/tracks")}
+    finally:
+        c.close()
+
+
+def library_save(name: str, tracks_dir: str, builtins: Any, replace: bool = False) -> dict[str, Any]:
+    """This machine's ``<name>`` files into the library. ``replace``: over the one there, which
+    only its author or an admin may."""
+    stem = _track_stem(name, builtins)
+    body: dict[str, Any] = {"replace": replace}
+    for suffix, key in TRACK_FILES:
+        path = Path(tracks_dir) / f"{stem}{suffix}"
+        if not path.is_file():
+            continue
+        if path.stat().st_size > TRACK_MAX_BYTES:
+            raise LinkError(f"{path.name} is over {TRACK_MAX_BYTES // 1024} KiB")
+        try:
+            body[key] = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError as e:
+            raise LinkError(f"{path.name} isn't text") from e
+    if "cones" not in body:
+        raise LinkError(f"no {stem}.csv here: save the track first", 404)
+    c = client()
+    try:
+        return _call(c.request, "PUT", f"/api/tracks/{stem}", json=body).json()
+    finally:
+        c.close()
+
+
+def library_open(name: str, tracks_dir: str, builtins: Any, overwrite: bool = False) -> dict[str, Any]:
+    """A library track's files into the tracks folder, under its name. Any file of that name
+    there, with other content, is left alone (409) unless ``overwrite``."""
+    stem = _track_stem(name, builtins)
+    c = client()
+    try:
+        doc = _call(c.get, f"/api/tracks/{stem}")
+    finally:
+        c.close()
+    files: list[tuple[Path, str | None]] = []
+    for suffix, key in TRACK_FILES:
+        text = doc.get(key)
+        if text is not None and (not isinstance(text, str) or len(text.encode()) > TRACK_MAX_BYTES):
+            raise LinkError(f"the benchweb sent a {suffix} that isn't a track's", 502)
+        files.append((Path(tracks_dir) / f"{stem}{suffix}", text))
+    if files[0][1] is None:
+        raise LinkError("the benchweb sent no cones", 502)
+    if not overwrite and any(p.exists() for p, _ in files):
+        if any((p.read_bytes() if p.is_file() else None) != (None if t is None else t.encode()) for p, t in files):
+            raise LinkError(f"you have another {stem} here", 409)
+    root = Path(tracks_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    for path, text in (files[1], files[2], files[0]):  # the CSV last: a track listed is complete
+        if text is None:
+            path.unlink(missing_ok=True)  # left from the file of that name replaced
+            continue
+        fd, tmp = tempfile.mkstemp(dir=root, suffix=".tmp")  # its own new file: nothing to follow
+        with os.fdopen(fd, "wb") as f:
+            f.write(text.encode())
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+        _own(path, root)
+    return {"name": stem, "author": doc.get("author"), "drawn": doc.get("drawing") is not None}
 
 
 # ------------------------------------------------------------------ Foxglove on a running job

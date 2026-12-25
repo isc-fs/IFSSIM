@@ -44,6 +44,7 @@ class FakeBenchweb:
         ]
         self.jobs: list[dict] = []
         self.snapshots: list[dict] = []
+        self.tracks: dict[str, dict] = {}
         self.imports: list[dict] = []
         self.bags = {"bags": [{"name": "mission/a/seed1/bag", "kind": "dir", "bytes": 10}], "runner_online": True}
         self.bag_tar = b""
@@ -90,6 +91,16 @@ class FakeBenchweb:
                 return httpx.Response(404, json={"detail": "no such job"})
             job["state"] = "cancelled"
             return httpx.Response(200, json=job)
+        if path == "/api/tracks":
+            return httpx.Response(200, json=[{"name": n, "author": "ana"} for n in self.tracks])
+        if path.startswith("/api/tracks/"):
+            name = path.rsplit("/", 1)[1]
+            if req.method == "PUT":
+                if name in self.tracks and not body["replace"]:
+                    return httpx.Response(409, json={"detail": f"{name} is in the library already"})
+                self.tracks[name] = body
+                return httpx.Response(200, json={"name": name})
+            return httpx.Response(200, json={"author": "ana", "drawing": None, "env": None, **self.tracks[name]})
         if path == "/api/imports":
             self.imports.append({"headers": dict(req.headers), "size": len(req.content)})
             return httpx.Response(201, json={"job": {"id": 77}, "result": {"id": 5}})
@@ -432,3 +443,49 @@ def test_foxglove_needs_a_sign_in(web):
     with pytest.raises(bw.LinkError) as e:
         bw.foxglove_start("bw-40")
     assert e.value.status_code == 401
+
+
+# ------------------------------------------------------------------ the track library
+BUILTINS = {"skidpad.csv": "skidpad"}
+
+
+def test_a_track_saved_to_the_library_is_opened_on_another_machine(signed_in, tmp_path):
+    here, there = tmp_path / "here", tmp_path / "there"
+    here.mkdir()
+    (here / "mine.csv").write_text("blue,0,2\n")
+    (here / "mine.track.json").write_text("{}")
+    bw.library_save("mine", str(here), BUILTINS)
+    with pytest.raises(bw.LinkError) as e:
+        bw.library_save("mine", str(here), BUILTINS)
+    assert e.value.status_code == 409
+    assert [t["name"] for t in bw.library()["tracks"]] == ["mine"]
+
+    assert bw.library_open("mine", str(there), BUILTINS)["drawn"]
+    assert sorted(p.name for p in there.iterdir()) == ["mine.csv", "mine.track.json"]
+    bw.library_open("mine", str(there), BUILTINS)  # the same content: nothing to ask
+
+    (there / "mine.csv").write_text("blue,9,9\n")
+    (there / "mine.env.json").write_text("{}")
+    with pytest.raises(bw.LinkError) as e:
+        bw.library_open("mine", str(there), BUILTINS)
+    assert e.value.status_code == 409 and (there / "mine.csv").read_text() == "blue,9,9\n"
+    bw.library_open("mine", str(there), BUILTINS, overwrite=True)
+    assert (there / "mine.csv").read_text() == "blue,0,2\n" and not (there / "mine.env.json").exists()
+
+
+@pytest.mark.parametrize("lone", ["mine.track.json", "mine.env.json"])
+def test_a_lone_local_drawing_or_surroundings_is_asked_about_too(signed_in, tmp_path, lone):
+    signed_in.tracks["mine"] = {"cones": "blue,0,0\n"}
+    (tmp_path / lone).write_text("{}")
+    with pytest.raises(bw.LinkError) as e:
+        bw.library_open("mine", str(tmp_path), BUILTINS)
+    assert e.value.status_code == 409 and (tmp_path / lone).read_text() == "{}"
+    assert not (tmp_path / "mine.csv").exists()
+
+
+@pytest.mark.parametrize("name", ["skidpad", "stress_x", "..", "../x", "a b", ".x"])
+def test_the_library_never_writes_a_protected_or_unsafe_name(signed_in, tmp_path, name):
+    signed_in.tracks[name] = {"cones": "blue,0,0\n"}
+    with pytest.raises(bw.LinkError):
+        bw.library_open(name, str(tmp_path / "t"), BUILTINS, overwrite=True)
+    assert not (tmp_path / "t").exists()

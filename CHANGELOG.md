@@ -12,6 +12,12 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Added
+
+- **The track editor saves to the team library and opens from it** (the benchweb's, signed in on the Benchmarks page).
+  Opening copies the track into `Content/tracks`, asking before it replaces a different one of that name. A benchweb job
+  can then name the track. Needs the backend rebuilt and a benchweb with the library.
+
 ### Fixed
 
 - **The sim's `/steering_angle` is positive = left, as on the car.** It was positive = right, so the odometry filter
