@@ -26,5 +26,7 @@
  {"why": "a vHIL suite on dev", "spec": {"suite": "unit"}, "code": {}, "name": "vhil unit · dev"},
  {"why": "parts of the wrong shape don't break it", "spec": {"benchmarks": ["missions"], "code": "dev", "pipeline": "x"}, "code": {}, "name": "benchmark · dev · changed"},
  {"why": "bag options of the wrong type", "spec": {"benchmarks": {"sim_bag": {"only": 5, "bags": 5}}}, "code": {}, "name": "bag 5 · dev"},
- {"why": "a vHIL suite of the wrong shape", "spec": {"suite": "smoke", "args": 5, "firmware": ["a"]}, "code": {}, "name": "vhil smoke · dev"}
+ {"why": "a vHIL suite of the wrong shape", "spec": {"suite": "smoke", "args": 5, "firmware": ["a"]}, "code": {}, "name": "vhil smoke · dev"},
+ {"why": "a car bag added to a check of sim bags", "check": "before-merge", "base": {"benchmarks": {"missions": {"settings": {"missions": "all"}}, "sim_bag": {"bags": []}}}, "spec": {"benchmarks": {"missions": {"settings": {"missions": "all"}}, "sim_bag": {"bags": ["a"]}, "car_bag": {"bags": ["b"], "settings": {"profile": true}}}}, "code": {}, "name": "before merge · dev · car bag"},
+ {"why": "true cones", "check": "planning-control", "base": {"benchmarks": {"missions": {"settings": {"missions": "autocross"}}}}, "spec": {"benchmarks": {"missions": {"settings": {"missions": "autocross", "true_cones": true}}}}, "code": {}, "name": "planning control · dev · true cones"}
 ]
