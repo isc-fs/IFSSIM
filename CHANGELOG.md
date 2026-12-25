@@ -35,6 +35,8 @@ shipping pipeline, documentation.
 
 ### Changed
 
+- **The "Before a merge" check says what it is**: for any part, a complete basic check of every mission once plus the bag
+  (it said "Anything").
 - **The SLAM bag benchmark's position error is measured at each scan**, as the "Map and drift" report does. Before, SLAM's
   last position was held between scans while the car drove on, which added about 0.2 m on a skidpad (0.69 m, now 0.46 m).
   It has new names (`slam/pos_err_mean@scans_m`, p95 and max), so a job from before says "not measured".

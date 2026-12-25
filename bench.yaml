@@ -180,7 +180,7 @@ checks:
     reports: [driving, map-drift, timing]
   before-merge:
     title: Before a merge
-    about: Anything.
+    about: "Any part. A complete basic check: every mission once, plus the bag."
     spec:
       benchmarks:
         missions: {settings: {missions: all}} # every mission once
