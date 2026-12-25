@@ -14,6 +14,13 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **"True cones" for the mission benchmark** (`missions.settings.true_cones`, `--true-cones`): SLAM gets the track's
+  real cones instead of perception's (`DV_SLAM_GT_CONES=1` on the benchmark's own stack), to test planning and control
+  apart from perception. This PC only: refused on the LattePanda, with the running stack, and with a pipeline that
+  doesn't read the switch.
+- **"Before a release" checks** (`release-sim`, `release-boards`, `release-car`, marked `part_of: release`): every mission
+  3 times plus the sim bag, every mission with virtual boards, and the real car recording. The benchweb queues the three
+  from one click.
 - **Bags recorded on the real car can be benchmarked**: a `car_bag` benchmark and a "Perception on the real car"
   check run cone detection on a bag in `tools/sim_benchmark/results/car_bags/`. There is no ground truth, so they
   report cones per scan and time, not accuracy. Needs a runner with agent 0.1.18.
@@ -28,6 +35,8 @@ shipping pipeline, documentation.
 
 ### Fixed
 
+- **A spec with `boards: {mode: hil}` is refused.** Nothing drives the real boards yet: the run used the sim's fake uDV
+  and said HIL.
 - **The offline perception benchmark reads a real car bag that holds message types the image doesn't have** (the
   Hesai driver's packet loss): it loads only the types of the topics it reads.
 - **A run that follows a finished one counts its first lap again.** The referee kept the "finished" state across

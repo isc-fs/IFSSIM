@@ -374,6 +374,8 @@ def _board_errors(b: Any, m: Manifest) -> list[str]:
     mode = b.get("mode")
     if mode not in BOARD_MODES:
         return [f"boards.mode: one of {', '.join(BOARD_MODES)}"]
+    if mode == "hil":  # nothing drives the real boards yet: the run would use the sim's fake uDV and say HIL
+        errors.append("boards.mode hil: real boards (HIL) don't work yet; use vhil (virtual boards) or drop boards")
     for k in sorted(set(b) - BOARD_KEYS):
         errors.append(f"boards.{k}: unknown key (known: {', '.join(sorted(BOARD_KEYS))})")
     bench = b.get("bench")

@@ -446,14 +446,15 @@ def test_parse_ref_kinds() -> None:
             sp.parse_ref(bad)
 
 
-def test_hil_bench_and_lattepanda_deploy_are_accepted_and_checked(repo: Path) -> None:
+def test_hil_is_refused_and_lattepanda_deploy_is_accepted_and_checked(repo: Path) -> None:
     m = dataclasses.replace(
         mf.load(repo),
         boards={"firmware": {"ecu": {"repo": "isc-fs/ecu", "default": "dev"}}, "hil": ["ecu"], "vhil": {"ecu": ["ecu"]}},
     )
     base = {"benchmarks": {"sim_bag": {"bags": ["bag_a"]}}}
-    out = sp.validate(base | {"boards": {"mode": "hil", "bench": "bench-01"}, "lattepanda": {"deploy": True}}, m)
-    assert out["boards"]["bench"] == "bench-01" and out["lattepanda"] == {"deploy": True}
+    assert sp.validate(base | {"lattepanda": {"deploy": True}}, m)["lattepanda"] == {"deploy": True}
+    with pytest.raises(sp.SpecError, match="real boards .HIL. don't work yet"):
+        sp.validate(base | {"boards": {"mode": "hil", "bench": "bench-01"}}, m)
     for doc, want in (
         ({"boards": {"mode": "vhil", "system": "ecu", "bench": "bench-01"}}, "boards.bench: only with real boards"),
         ({"boards": {"mode": "hil", "bench": "bench 01"}}, "boards.bench: a HIL bench id"),

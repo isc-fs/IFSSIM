@@ -617,6 +617,34 @@ def test_overrides_are_merged_into_params_yaml_and_recorded(tmp_path, world, doc
     ).read_text() == PARAMS_YAML
 
 
+def test_true_cones_starts_the_stack_with_the_pipelines_switch(tmp_path, world, docker):
+    checkout = _checkout(tmp_path / "c")
+    with pytest.raises(rmb.BenchmarkError, match="doesn't read DV_SLAM_GT_CONES"):
+        _run(tmp_path, world, checkout=str(checkout), true_cones=True)
+    assert not any(c[0] == "run" for c in docker.calls)
+    node = checkout / "pipeline" / rmb.SLAM_NODE
+    node.parent.mkdir(parents=True)
+    node.write_text('self.declare_parameter("debug_gt_cones", _env_truthy("DV_SLAM_GT_CONES"))')
+    rc, _ = _run(tmp_path, world, checkout=str(checkout), true_cones=True)
+    assert rc == 0
+    run = [c for c in docker.calls if c[0] == "run" and "--rm" not in c][-1]
+    assert run[run.index("DV_SLAM_GT_CONES=1") - 1] == "-e"
+    [d] = (tmp_path / "results" / "mission").glob("*/*/seed1")
+    assert json.loads((d / "manifest.json").read_text())["params"] == {"slam_node.debug_gt_cones": True}
+
+
+def test_without_true_cones_the_switch_is_not_passed(tmp_path, world, docker):
+    rc, _ = _run(tmp_path, world)
+    assert rc == 0 and "DV_SLAM_GT_CONES=1" not in docker.run_args()
+
+
+@pytest.mark.parametrize("kw", [{"pipeline_on": "latte_panda", "panda_start": "true", "panda_stop": "true"}, {"stack": "running"}])
+def test_true_cones_needs_the_benchmarks_own_stack_on_this_pc(tmp_path, world, docker, kw):
+    with pytest.raises(rmb.BenchmarkError, match="--true-cones needs --stack own"):
+        _run(tmp_path, world, true_cones=True, **kw)
+    assert not any(c[0] in ("run", "stop") for c in docker.calls)
+
+
 def test_bad_overrides_fail_before_anything_runs(tmp_path, world, docker):
     f = tmp_path / "overrides.json"
     f.write_text(

@@ -142,7 +142,18 @@ def _unusual(o: dict[str, Any], base: dict[str, Any], said: set[str]) -> list[st
     word("missions.settings.laps", f"{o.get('missions.settings.laps', 'own')} laps")
     word("missions.settings.start_noise", "varied start" if o.get("missions.settings.start_noise") else "fixed start")
     for name in ("sim_bag", "car_bag"):
-        word(f"{name}.settings.max_frames", f"{o.get(f'{name}.settings.max_frames', 'all')} frames")
+        frames = f"{o.get(f'{name}.settings.max_frames', 'all')} frames"
+        if frames not in out:
+            word(f"{name}.settings.max_frames", frames)
+        diff.discard(f"{name}.settings.max_frames")
+    # a whole benchmark the check doesn't run, added to it
+    if "car_bag" in diff and "car_bag" in o:
+        word("car_bag", "car bag")
+        diff = {k for k in diff if not k.startswith("car_bag.")}
+    if "missions" in diff and "missions" in o and "sim_bag" in base:
+        word("missions", "with driving")
+    word("missions.settings.true_cones", "true cones" if o.get("missions.settings.true_cones") else "perception's cones")
+    word("sim_bag.settings.resynth_odom", "rebuilt odometry" if o.get("sim_bag.settings.resynth_odom") else "recorded odometry")
     word("missions.settings.pipeline_on", "LattePanda" if o.get("missions.settings.pipeline_on") == "latte_panda" else "bench PC")
     mode = {"hil": "HIL", "vhil": "vHIL"}.get(str(o.get("boards.mode")), "no boards")
     if any(k.startswith("boards.") for k in diff):
