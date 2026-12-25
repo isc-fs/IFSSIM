@@ -1103,6 +1103,20 @@ def track_files(name: str, checkout: Path = REPO) -> dict | None:
     }
 
 
+def sim_gone(sim: Sim, tries: int = 3) -> str:
+    """Why the sim counts as gone, or "" if it answers: one lost reply is not a crash."""
+    for attempt in range(tries):
+        if attempt:
+            time.sleep(1.0)
+        try:
+            if sim.cmd("getSimStatus"):
+                return ""
+            why = "no reply to getSimStatus"
+        except BenchmarkError as e:
+            why = str(e)
+    return why
+
+
 def run_one(
     r: PlannedRun,
     sim: Sim,
@@ -1185,7 +1199,8 @@ def run_one(
 
     while elapsed() < limit and time.monotonic() - t0 < limit * WALL_BACKSTOP:
         state = mc.get("/api/event/state") or {}
-        if "laps" in state:  # a dead sim leaves a reply without the referee's data: keep the last
+        # a dead sim leaves a reply without the referee's data, or with it zeroed: keep the last
+        if "laps" in state and (state["laps"] or not ref.get("laps")):
             ref = state
         st = mc.get("/api/vehicle/state") or {}
         t = time.monotonic() - t0
@@ -1218,11 +1233,7 @@ def run_one(
         if dv_status == DV_EMERGENCY or (seen_driving and as_state == AS_EMERGENCY):
             # EBS fired: the car stays stopped, so waiting out timeout_s
             # (2400 s for trackdrive) only burns the bench's time.
-            try:  # a crashed sim puts the car in AS Emergency too
-                gone = "" if sim.cmd("getSimStatus") else "no reply to getSimStatus"
-            except BenchmarkError as e:
-                gone = str(e)
-            if gone:
+            if gone := sim_gone(sim):  # a crashed sim puts the car in AS Emergency too
                 outcome, error = "error", f"sim crashed: {gone}"
                 log(f"{where}: {error}")
                 break

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import signal
 import subprocess
 import sys
 import time
@@ -486,23 +487,36 @@ def test_a_swept_setting_repeats_only_its_own_benchmark(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
-def test_a_sigterm_reaches_the_benchmark(repo: Path) -> None:
+@pytest.mark.parametrize("cancel", [("SIGTERM",), ("SIGINT", "SIGTERM")])
+def test_a_cancel_waits_for_the_benchmarks_cleanup(repo: Path, cancel) -> None:
     (repo / "fake.py").write_text(
         "import signal, sys, time\n"
         "from pathlib import Path\n"
-        "signal.signal(signal.SIGTERM, lambda *a: (Path('stopped').touch(), sys.exit(0)))\n"
+        "def stop(*a):\n"
+        "    Path('stopping').touch()\n"
+        "    time.sleep(1)\n"
+        "    Path('stopped').touch()\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
         "Path('started').touch()\n"
         "time.sleep(60)\n"
     )
     launcher = subprocess.Popen(
         [sys.executable, str(REPO / "tools/sim_benchmark/run_spec.py"), "base", "--repo", str(repo)]
     )
-    try:
+
+    def seen(name: str) -> None:
         deadline = time.monotonic() + 30
-        while not (repo / "started").exists():
+        while not (repo / name).exists():
             assert launcher.poll() is None and time.monotonic() < deadline
             time.sleep(0.05)
-        launcher.terminate()
+
+    try:
+        seen("started")
+        launcher.send_signal(getattr(signal, cancel[0]))
+        seen("stopping")  # the benchmark is cleaning up: the runner's next signal lands now
+        for name in cancel[1:]:
+            launcher.send_signal(getattr(signal, name))
         launcher.wait(timeout=30)
         assert (repo / "stopped").exists()
     finally:

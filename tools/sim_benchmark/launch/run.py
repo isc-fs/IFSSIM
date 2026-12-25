@@ -22,6 +22,7 @@ the benchmark's overrides flag).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shlex
@@ -110,8 +111,9 @@ def execute(
     out = log.open("a") if log else None
     emulated = None
 
-    # The runner cancels with SIGTERM to this process's group, which the benchmark (its own
-    # session) is not in: turn it into an interrupt, so _wait stops the benchmark too.
+    # The benchmark is in its own session, so signals to this process's group miss it. SIGINT (the
+    # Linux runner's cancel) is already an interrupt, on which _wait stops it; SIGTERM alone
+    # (Windows/WSL cancel, a manual kill) must become one too.
     def on_term(signum, frame):  # noqa: ARG001
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         raise KeyboardInterrupt
@@ -148,20 +150,39 @@ def execute(
         return 3
     finally:
         if emulated is not None:
-            emulated.stop()
+            with _uninterrupted():
+                emulated.stop()
         if out:
             out.close()
         if old_term is not None:
             signal.signal(signal.SIGTERM, old_term)
 
 
-def _stop(proc: subprocess.Popen) -> None:
-    os.killpg(proc.pid, signal.SIGTERM)
+@contextlib.contextmanager
+def _uninterrupted():
+    """Ignore SIGINT and SIGTERM during a cleanup: the runner sends SIGTERM 25 s after its
+    SIGINT, and that must not end the launcher with the benchmark still running."""
+    old = {}
     try:
-        proc.wait(timeout=30)
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            old[sig] = signal.signal(sig, signal.SIG_IGN)
+    except ValueError:  # not the main thread
+        pass
+    try:
+        yield
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
+
+
+def _stop(proc: subprocess.Popen) -> None:
+    with _uninterrupted():
+        os.killpg(proc.pid, signal.SIGTERM)
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
 
 
 def _wait(

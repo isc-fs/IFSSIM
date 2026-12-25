@@ -56,7 +56,7 @@ class FakeWorld:
             self.polls += 1
             if self.polls > self.dies_after:
                 self.dead = True
-                return {"as_state": 1, "dv_status": 5, "bag_state": "none"}
+                return {"laps": 0, "as_state": 1, "dv_status": 5, "bag_state": "none"}
         if self.running and not self.never_finishes:
             self.laps = min(self.required, self.laps + self.laps_per_poll)
         done = self.running and self.laps >= self.required and not self.never_finishes
@@ -864,6 +864,16 @@ def test_a_sim_crash_is_an_error_and_keeps_the_referees_laps(tmp_path):
     assert man["outcome"] == "error" and man["error"].startswith("sim crashed")
     assert man["referee"]["Laps"] == [30.0, 31.0]
     assert len((d / "laps.csv").read_text().splitlines()) == 3
+
+
+def test_one_lost_reply_is_not_a_sim_crash(monkeypatch):
+    monkeypatch.setattr(rmb.time, "sleep", lambda s: None)
+    replies = iter(["", '{"ok": true}'])
+    sim = rmb.Sim()
+    monkeypatch.setattr(sim, "cmd", lambda line: next(replies))
+    assert rmb.sim_gone(sim) == ""
+    monkeypatch.setattr(sim, "cmd", lambda line: "")
+    assert rmb.sim_gone(sim) == "no reply to getSimStatus"
 
 
 # ------------------------------------------------------------------ where the sim is
