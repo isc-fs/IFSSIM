@@ -17,6 +17,8 @@ shipping pipeline, documentation.
 - **The mission benchmark says how a run is going in its log**: `@progress` lines for the run's place (k of N), each
   completed lap and its time, and the cones-hit and off-track counts (at most one every 2 s). The benchweb's job page
   shows them.
+- **The mission benchmark's log lists every planned run at the start and each run's outcome at the end** (`@progress`
+  `plan` and `end` lines), so the benchweb's job page can show one row per run.
 - **The track editor saves to the team library and opens from it** (the benchweb's, signed in on the Benchmarks page).
   Opening copies the track into `Content/tracks`, asking before it replaces a different one of that name. A benchweb job
   can then name the track. Needs the backend rebuilt and a benchweb with the library.

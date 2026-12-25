@@ -317,10 +317,14 @@ def test_a_run_on_the_bench_pc_writes_what_the_sim_pages_read(
     rc, logs = _run(tmp_path, world)
     assert rc == 0
     live = [json.loads(x.removeprefix("@progress ")) for x in logs if x.startswith("@progress ")]
-    assert live[0] == {
-        "v": 1, "event": "run", "k": 1, "n": len([e for e in live if e["event"] == "run"]),
+    runs = [e for e in live if e["event"] == "run"]
+    assert runs[0] == {
+        "v": 1, "event": "run", "k": 1, "n": len(runs),
         "mission": "trackdrive", "track": "t1", "seed": 1, "laps": 2,
     }
+    # every run is listed before the first one starts, and each says how it ended
+    assert live[: len(runs)] == [e | {"event": "plan"} for e in runs]
+    assert [(e["k"], e["outcome"]) for e in live if e["event"] == "end"] == [(e["k"], "finished") for e in runs]
     assert [e["time_s"] for e in live if e["event"] == "lap" and e["k"] == 1] == [30.0, 31.0]
     assert {"v": 1, "event": "count", "k": 1, "cones": 1, "off_track": 0} in live
     # the order the operator panel uses: stop, load, reset with the seed, start, follow, stop
@@ -356,6 +360,7 @@ def test_a_mission_that_doesnt_start_or_finish_is_recorded_as_such(tmp_path):
     w = FakeWorld(start_fails=True)
     rc, logs = _run(tmp_path, w)
     assert rc == 1 and any("error (mission didn't start: 502" in x for x in logs)
+    assert '@progress {"v":1,"event":"end","k":1,"outcome":"error"}' in logs
     w2 = FakeWorld(never_finishes=True)
     rc, logs = _run(tmp_path / "b", w2, timeout_s=0.1)
     assert rc == 1 and any(": timeout" in x for x in logs)

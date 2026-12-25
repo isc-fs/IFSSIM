@@ -1030,6 +1030,7 @@ class Progress:
 
 
 PROGRESS_PREFIX = "@progress "  # the benchweb's job page parses these lines: keep the format
+# events: plan (one per run, all before the first), run, lap, count, end (the run's outcome)
 COUNT_LINE_EVERY_S = 2.0  # a burst of cone hits makes one line, with the totals
 
 
@@ -1597,6 +1598,11 @@ def run(
         )
     runs = plan(missions)
     log(f"{len(runs)} run(s); pipeline on {host.where}")
+    for r in runs:  # every run there will be, so the job's page lists them from the start
+        progress_line(
+            log, "plan", k=r.index + 1, n=len(runs), mission=r.mission,
+            track=Path(r.track).stem, seed=r.seed, laps=int(r.settings["laps"]),
+        )
     speed_was = sim.speed_factor()
     speed_req = getattr(args, "speed_factor", None)
     if speed_req is not None:
@@ -1643,6 +1649,7 @@ def run(
                 + (f" ({res.error})" if res.error else "")
                 + f" -> {d}"
             )
+            progress_line(log, "end", k=r.index + 1, outcome=res.outcome)
             worst = max(worst, 0 if res.outcome == "finished" else 1)
     finally:
         if speed_req is not None and speed_req != (speed_was or 1.0):
