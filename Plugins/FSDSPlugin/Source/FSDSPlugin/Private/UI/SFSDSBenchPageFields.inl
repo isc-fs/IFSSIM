@@ -29,6 +29,7 @@ R"JSON(
     {"path": "name", "tab": "run", "label": "Name", "help": "How it shows in the queue."},
 
     {"path": "benchmarks.*.settings.*", "tab": "run", "label": "", "help": ""},
+    {"path": "benchmarks.*.settings.true_cones", "tab": "run", "label": "True cones", "help": "SLAM gets the track's real cones instead of perception's. Not on the LattePanda."},
     {"path": "benchmarks.*.settings.laps", "tab": "run", "label": "Laps", "help": "For every mission. Empty: each mission's own."},
     {"path": "benchmarks.*.settings.timeout_s", "tab": "run", "label": "Time limit (s)", "help": "Per run, for every mission. Empty: each mission's own."},
     {"path": "benchmarks.*.settings.stack", "tab": "run", "label": "Pipeline stack", "help": "Its own: started from the code being tested. The running one: the stack that's already up.",

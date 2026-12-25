@@ -200,6 +200,38 @@ checks:
         sim_bag: {bags: []}
     metrics: [*perception, *slam, *driving]
     reports: [got-worse, map-drift, timing]
+  # "Before a release": the benchweb queues these three as three jobs from one click (`part_of`).
+  release-sim:
+    part_of: release
+    title: "Release: simulator"
+    about: Every mission 3 times, plus the sim bag.
+    spec:
+      benchmarks:
+        missions: {timeout_s: 28800, settings: {missions: all, repeats: 3}} # over the 4 h default
+        sim_bag: {bags: []}
+    metrics: [*perception, *slam, *driving]
+    reports: [map-drift, driving, timing]
+  release-boards:
+    part_of: release
+    title: "Release: virtual boards"
+    about: Every mission once, with the ECU, AMS and uDV firmware emulated.
+    spec:
+      boards: {mode: vhil, system: ecu-ams-udv}
+      benchmarks:
+        missions: {settings: {missions: all}}
+    metrics: *driving
+    reports: [driving, timing]
+  release-car:
+    part_of: release
+    title: "Release: real car recording"
+    about: "Cone detection on a real car recording: cones per scan and time."
+    spec:
+      benchmarks:
+        car_bag: {bags: [], settings: {profile: true}}
+    metrics:
+      - perception/n_cones_mean
+      - perception/proc_p99_ms
+    reports: [perception-sanity, timing]
   season:
     title: Season
     about: "Nothing: it tracks dev, every Monday."
@@ -339,6 +371,10 @@ benchmarks:
         type: boolean
         flag: --start-noise
         help: start each repeat from a seeded random offset
+      true_cones:
+        type: boolean
+        flag: --true-cones
+        help: SLAM gets the track's real cones instead of perception's (not on the latte panda)
       tracks:
         type: string
         flag: --tracks

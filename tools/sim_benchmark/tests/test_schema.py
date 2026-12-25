@@ -266,7 +266,11 @@ def test_parity_catches_drift(schema: dict) -> None:
 # ------------------------------------------------------------------ the checks
 def test_checks_are_exported(schema: dict) -> None:
     checks = {c["id"]: c for c in schema["x-checks"]}
-    assert list(checks) == ["perception", "slam", "planning-control", "car-bag", "before-merge", "season"]
+    release = ["release-sim", "release-boards", "release-car"]
+    assert list(checks) == ["perception", "slam", "planning-control", "car-bag", "before-merge", *release, "season"]
+    assert [c for c in checks if checks[c].get("part_of") == "release"] == release
+    assert checks["release-sim"]["spec"]["benchmarks"]["missions"]["timeout_s"] == 28800
+    assert checks["release-boards"]["spec"]["boards"] == {"mode": "vhil", "system": "ecu-ams-udv"}
     for c in checks.values():
         assert c["title"] and c["metrics"] and c["reports"], c["id"]
         assert len(c["metrics"]) == len(set(c["metrics"])), c["id"]

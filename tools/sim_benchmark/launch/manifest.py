@@ -144,6 +144,7 @@ class CheckDef:
     about: str = ""
     spec: dict[str, Any] | None = None
     preset: str | None = None
+    part_of: str = ""  # one of several checks a launcher queues together ("release"), not a choice of its own
 
 
 # <domain>/<quantity>[@<qualifier>]_<unit>, counts n_<name> with no unit (metrics.yaml's pattern)
@@ -462,6 +463,7 @@ def _checks(doc: Any, reports: set[str], path: Path) -> dict[str, CheckDef]:
             reports=tuple(c["reports"]),
             spec=c.get("spec"),
             preset=c.get("preset"),
+            part_of=str(c.get("part_of", "")),
         )
     return out
 

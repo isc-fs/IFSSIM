@@ -447,6 +447,7 @@ STACK_UP_TIMEOUT_S = 1200.0  # rebuild (C++ too) + a cold Numba cache
 # colcon when the cached build was made from the same ones.
 BUILD_CACHE = "bench_ws_"
 PARAMS = Path("bringup") / "config" / "params.yaml"
+SLAM_NODE = Path("cone_slam") / "cone_slam" / "cone_graph_slam_node.py"  # reads DV_SLAM_GT_CONES
 BRIDGE_SRC = Path("ros2") / "src"  # the sim bridge's packages, in the IFSSIM checkout
 BRIDGE_PKG = "ifssim_bridge"  # the one a panda run builds: the pipeline is the panda's
 COMPONENT_ALIASES = {"cone_detection": "cone_detection_node"}
@@ -595,6 +596,7 @@ class Stack:
     overrides: dict[str, dict] = field(default_factory=dict)
     replace: bool = False
     changed: dict[str, Any] = field(default_factory=dict)
+    true_cones: bool = False  # SLAM gets the track's real cones instead of perception's
     stopped: list[str] = field(default_factory=list)
     started: bool = False
     tmp: Path | None = None
@@ -618,6 +620,17 @@ class Stack:
             _, self.changed = merged_params(
                 pipeline_dir(self.checkout) / PARAMS, self.overrides
             )
+        if self.true_cones:
+            if self.mode != "own" or self.where != "bench_pc":
+                raise BenchmarkError(
+                    "--true-cones needs --stack own and --pipeline-on bench_pc: it starts the "
+                    "benchmark's own stack with DV_SLAM_GT_CONES=1"
+                )
+            # a pipeline without the switch would ignore it, and the run would pass as "true cones"
+            slam = pipeline_dir(self.checkout) / SLAM_NODE
+            if not slam.is_file() or "DV_SLAM_GT_CONES" not in slam.read_text():
+                raise BenchmarkError(f"--true-cones: this pipeline's {SLAM_NODE} doesn't read DV_SLAM_GT_CONES")
+            self.changed["slam_node.debug_gt_cones"] = True  # kept in the run's record
 
     def up(self, log, wait_s: float = STACK_UP_TIMEOUT_S, poll_s: float = 5.0) -> None:
         if self.mode == "running":
@@ -689,7 +702,8 @@ class Stack:
                 pipeline_dir(self.checkout), src, ignore=shutil.ignore_patterns(".git")
             )
             if self.overrides:
-                text, self.changed = merged_params(src / PARAMS, self.overrides)
+                text, changed = merged_params(src / PARAMS, self.overrides)
+                self.changed.update(changed)
                 (src / PARAMS).write_text(text)
                 log(
                     "pipeline overrides: "
@@ -716,6 +730,8 @@ class Stack:
                 run += ["-v", f"{volume}:{WS}/{folder}"]
             if cache:
                 run += ["-e", f"DV_SRC_HASH={source_hash(self.tmp)}"]
+            if self.true_cones:
+                run += ["-e", "DV_SLAM_GT_CONES=1"]
             run += ["-e", "DV_REBUILD_ON_STARTUP=true", self.image]
             ready = STACK_READY
         else:  # the latte panda runs the pipeline: here only the sim bridge
@@ -1587,6 +1603,7 @@ def run(
         pipeline_overrides,
         args.replace_stack,
         work_dir=Path(args.results_root).resolve(),
+        true_cones=getattr(args, "true_cones", False),
     )
     stack.check()
     sim = sim or Sim(sim_host, sim_port)
@@ -1723,6 +1740,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--pipeline-overrides",
         help="JSON file {node: {param: value}}, merged into params.yaml (see PARAMETER OVERRIDES)",
+    )
+    ap.add_argument(
+        "--true-cones",
+        action="store_true",
+        help="SLAM gets the track's real cones instead of perception's (DV_SLAM_GT_CONES=1)",
     )
     ap.add_argument(
         "--stack",

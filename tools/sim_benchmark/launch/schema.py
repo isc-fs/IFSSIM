@@ -112,6 +112,7 @@ SETTING_WORDS: dict[str, tuple[str, str]] = {
     "profile": ("Time each stage", "Perception's per-stage timings."),
     "strategy": ("SLAM strategy", "Empty: trackdrive."),
     "resynth_odom": ("Rebuild odometry", "SLAM rebuilds /odom from the bag's sensors."),
+    "true_cones": ("True cones", "SLAM gets the track's real cones instead of perception's. Not on the LattePanda."),
 }
 # A string setting with no choices in bench.yaml that the form still offers as a choice.
 SETTING_OPTIONS: dict[str, dict[str, str]] = {
@@ -336,7 +337,7 @@ def check(m: Manifest, name: str) -> dict[str, Any]:
         "metrics": list(c.metrics),
         "reports": [{"id": r, "title": m.reports[r].title if r in m.reports else m.planned_reports[r],
                      "made": r in m.reports} for r in c.reports],
-    }
+    } | ({"part_of": c.part_of} if c.part_of else {})
 
 
 def build(m: Manifest) -> dict[str, Any]:
