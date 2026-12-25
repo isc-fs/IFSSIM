@@ -109,6 +109,17 @@ def execute(
     full_env = {**os.environ, **(env or {}), ENV_SPEC: str(workdir / "spec.json")}
     out = log.open("a") if log else None
     emulated = None
+
+    # The runner cancels with SIGTERM to this process's group, which the benchmark (its own
+    # session) is not in: turn it into an interrupt, so _wait stops the benchmark too.
+    def on_term(signum, frame):  # noqa: ARG001
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        raise KeyboardInterrupt
+
+    try:
+        old_term = signal.signal(signal.SIGTERM, on_term)
+    except ValueError:  # not the main thread (a test)
+        old_term = None
     try:
         board_spec = (rec.get("spec") or {}).get("boards") or {}
         if board_spec.get("mode") == "vhil":
@@ -140,6 +151,8 @@ def execute(
             emulated.stop()
         if out:
             out.close()
+        if old_term is not None:
+            signal.signal(signal.SIGTERM, old_term)
 
 
 def _stop(proc: subprocess.Popen) -> None:

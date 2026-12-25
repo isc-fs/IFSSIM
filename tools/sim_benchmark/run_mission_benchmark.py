@@ -1171,6 +1171,7 @@ def run_one(
     telemetry: list[dict] = []
     outcome = "timeout"
     emergency_at: float | None = None
+    error: str | None = None
     # AS Emergency only counts once this run has been seen driving: the AS
     # state latches, so a value left over from the previous run must not end
     # this one. DV_EMERGENCY comes from the running pipeline's own heartbeat.
@@ -1183,7 +1184,9 @@ def run_one(
         return time.monotonic() - t0 if sim0 is None else sim_now - sim0
 
     while elapsed() < limit and time.monotonic() - t0 < limit * WALL_BACKSTOP:
-        ref = mc.get("/api/event/state") or ref
+        state = mc.get("/api/event/state") or {}
+        if "laps" in state:  # a dead sim leaves a reply without the referee's data: keep the last
+            ref = state
         st = mc.get("/api/vehicle/state") or {}
         t = time.monotonic() - t0
         if st:
@@ -1210,11 +1213,19 @@ def run_one(
         if ref.get("finished"):
             outcome = "finished"
             break
-        as_state, dv_status = ref.get("as_state"), ref.get("dv_status")
+        as_state, dv_status = state.get("as_state"), state.get("dv_status")
         seen_driving = seen_driving or as_state == AS_DRIVING
         if dv_status == DV_EMERGENCY or (seen_driving and as_state == AS_EMERGENCY):
             # EBS fired: the car stays stopped, so waiting out timeout_s
             # (2400 s for trackdrive) only burns the bench's time.
+            try:  # a crashed sim puts the car in AS Emergency too
+                gone = "" if sim.cmd("getSimStatus") else "no reply to getSimStatus"
+            except BenchmarkError as e:
+                gone = str(e)
+            if gone:
+                outcome, error = "error", f"sim crashed: {gone}"
+                log(f"{where}: {error}")
+                break
             outcome = "emergency"
             emergency_at = round(elapsed(), 2)
             log(
@@ -1237,6 +1248,7 @@ def run_one(
         seconds,
         ref,
         offset,
+        error=error,
         telemetry=telemetry,
         sim_seconds=None if sim0 is None else sim_now - sim0,
         sim_start=sim0,

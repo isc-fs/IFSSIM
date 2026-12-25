@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -481,3 +483,27 @@ def test_a_swept_setting_repeats_only_its_own_benchmark(tmp_path: Path) -> None:
     jobs = sp.expand(spec, m)
     assert [(j.benchmark, j.point) for j in jobs] == [("sim_bag", {noise: 0}), ("missions", {}), ("sim_bag", {noise: 0.2})]
     assert "--cone-noise-m" in m.benchmarks["sim_bag"].settings["cone_noise_m"].args(0.2)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+def test_a_sigterm_reaches_the_benchmark(repo: Path) -> None:
+    (repo / "fake.py").write_text(
+        "import signal, sys, time\n"
+        "from pathlib import Path\n"
+        "signal.signal(signal.SIGTERM, lambda *a: (Path('stopped').touch(), sys.exit(0)))\n"
+        "Path('started').touch()\n"
+        "time.sleep(60)\n"
+    )
+    launcher = subprocess.Popen(
+        [sys.executable, str(REPO / "tools/sim_benchmark/run_spec.py"), "base", "--repo", str(repo)]
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while not (repo / "started").exists():
+            assert launcher.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+        launcher.terminate()
+        launcher.wait(timeout=30)
+        assert (repo / "stopped").exists()
+    finally:
+        launcher.kill()
