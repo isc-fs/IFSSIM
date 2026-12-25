@@ -12,6 +12,12 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Added
+
+- **The track editor saves to the team library and opens from it** (the benchweb's, signed in on the Benchmarks page).
+  Opening copies the track into `Content/tracks`, asking before it replaces a different one of that name. A benchweb job
+  can then name the track. Needs the backend rebuilt and a benchweb with the library.
+
 ### Fixed
 
 - **A run that follows a finished one counts its first lap again.** The referee kept the "finished" state across

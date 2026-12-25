@@ -1864,6 +1864,36 @@ def benchweb_foxglove_stop():
     return _benchweb.foxglove_stop()
 
 
+class LibraryOpen(BaseModel):
+    overwrite: bool = False
+
+
+class LibrarySave(BaseModel):
+    replace: bool = False
+
+
+@app.get("/api/bench/benchweb/tracks")
+def benchweb_tracks():
+    """The team's track library on the benchweb."""
+    return _benchweb_call(_benchweb.library)
+
+
+@app.post("/api/bench/benchweb/tracks/{name}/save", dependencies=[Depends(require_api_key)])
+def benchweb_track_save(name: str, req: LibrarySave):
+    """This machine's track (its CSV, drawing and surroundings) into the library."""
+    out = _benchweb_call(_benchweb.library_save, name, TRACKS_DIR, BUILTIN_TRACKS, req.replace)
+    log_event("track_library", f"Saved {name} to the team library")
+    return out
+
+
+@app.post("/api/bench/benchweb/tracks/{name}/open", dependencies=[Depends(require_api_key)])
+def benchweb_track_open(name: str, req: LibraryOpen):
+    """A library track copied into the tracks folder, to load or to edit."""
+    out = _benchweb_call(_benchweb.library_open, name, TRACKS_DIR, BUILTIN_TRACKS, req.overwrite)
+    log_event("track_library", f"Copied {name} from the team library")
+    return out
+
+
 @app.get("/api/bench/presets")
 def bench_presets():
     """The run spec presets (tools/sim_benchmark/specs) and the override files
