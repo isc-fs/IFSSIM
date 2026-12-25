@@ -144,6 +144,19 @@ A report that fails is named in `reports.json` and in the job's log; it never fa
 
    Bags recorded before `/testing_only/track` was added only get latency charts; re-capture to enable GT plots.
 
+## Real car bags
+
+A bag recorded on the car goes in `results/car_bags/<name>/`, apart from the simulator's `results/capture/`:
+the `.mcap` named `<name>_0.mcap` and its `metadata.yaml`. Without one, make it in any ROS 2 shell with
+`ros2 bag reindex -s mcap results/car_bags/<name>` (it needs that file name). The `car_bag` benchmark
+(`run_sim_bag_benchmark.py <bag> --car`, check `car-bag`) runs perception alone on it. There is no ground truth,
+so it reports cones per scan and time per scan and stage, never recall or precision. It holds every LiDAR scan
+in memory (about 8 GB for a 200 s bag of the Hesai).
+
+```bash
+python3 tools/sim_benchmark/run_sim_bag_benchmark.py results/car_bags/<name> --car --profile
+```
+
 ## Simulator bag benchmarks in one command
 
 `run_sim_bag_benchmark.py` runs the perception and SLAM benchmarks on one simulator

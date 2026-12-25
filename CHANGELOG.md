@@ -14,6 +14,9 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **Bags recorded on the real car can be benchmarked**: a `car_bag` benchmark and a "Perception on the real car"
+  check run cone detection on a bag in `tools/sim_benchmark/results/car_bags/`. There is no ground truth, so they
+  report cones per scan and time, not accuracy. Needs a runner with agent 0.1.18.
 - **The mission benchmark says how a run is going in its log**: `@progress` lines for the run's place (k of N), each
   completed lap and its time, and the cones-hit and off-track counts (at most one every 2 s). The benchweb's job page
   shows them.
@@ -25,6 +28,8 @@ shipping pipeline, documentation.
 
 ### Fixed
 
+- **The offline perception benchmark reads a real car bag that holds message types the image doesn't have** (the
+  Hesai driver's packet loss): it loads only the types of the topics it reads.
 - **A run that follows a finished one counts its first lap again.** The referee kept the "finished" state across
   `resetScenario` and `loadTrack`, so it ignored the car appearing on the finish line: a trackdrive then counted 9 of
   its 10 laps and timed out.

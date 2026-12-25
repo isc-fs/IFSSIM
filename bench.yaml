@@ -53,6 +53,9 @@ bags:
   # Folders of bag directories. capture_benchmark_bag.py records here; the
   # central machine points this at its own bag folder (bench-worker --bags).
   simulator: tools/sim_benchmark/results/capture
+  # Bags recorded on the real car (no ground truth), apart from the simulator's: sim_bag needs ground truth
+  # and `bags: all` there must not pick these up. Each is a folder with its .mcap and metadata.yaml.
+  car: tools/sim_benchmark/results/car_bags
 
 # Reports: scripts that turn a finished run into charts and numbers to look at. run_reports.py runs
 # them on a results folder, and the benchweb's runner at the end of each job. The script gets the run
@@ -64,7 +67,7 @@ reports:
     about: >-
       One LiDAR scan through every stage of the cone detector: ground removal, clustering and the cone
       fits, to check by eye what the numbers can't show.
-    benchmarks: [sim_bag] # its perception part
+    benchmarks: [sim_bag, car_bag] # their perception part
     script: tools/sim_benchmark/reports/perception_sanity.py
     input: perception_sanity.json
   cones-gained-lost:
@@ -81,7 +84,7 @@ reports:
     about: >-
       How long each stage takes, mean, p99 and max, and in a mission run the time from LiDAR scan to steering
       command: the scans over 100 ms, and what the slowest had in common.
-    benchmarks: [sim_bag, missions]
+    benchmarks: [sim_bag, car_bag, missions]
     script: tools/sim_benchmark/reports/timing.py
     input: timing.json
   map-drift:
@@ -178,6 +181,16 @@ checks:
       - latency/e2e_p99_ms
       - latency/n_e2e_over_100ms
     reports: [driving, map-drift, timing]
+  car-bag:
+    title: Perception on the real car
+    about: "Cone detection on a real car recording: cones per scan and time. No ground truth, so not accuracy."
+    spec:
+      benchmarks:
+        car_bag: {bags: [], settings: {profile: true}}
+    metrics:
+      - perception/n_cones_mean # shown, not judged: there is no truth to say which way is right
+      - perception/proc_p99_ms
+    reports: [perception-sanity, timing]
   before-merge:
     title: Before a merge
     about: "Any part. A complete basic check: every mission once, plus the bag."
@@ -250,6 +263,32 @@ benchmarks:
         type: boolean
         flag: --resynth-odom
         help: SLAM re-synthesises /odom from the bag's sensors
+  car_bag:
+    title: Real car bag benchmarks
+    description: >-
+      Perception on one bag recorded on the real car. There is no ground truth: it measures cones per scan and
+      time per scan and stage, not accuracy.
+    command:
+      - python3
+      - tools/sim_benchmark/run_sim_bag_benchmark.py
+      - "{bag}"
+      - --car
+      - --results-root
+      - "{results}"
+    bags: car
+    overrides_flag: --pipeline-overrides
+    overrides_for: [cone_detection]
+    needs_topics: [/lidar_points]
+    timeout_s: 7200
+    settings:
+      max_frames:
+        type: integer
+        flag: --max-frames
+        help: perception on the first N LiDAR frames only
+      profile:
+        type: boolean
+        flag: --profile
+        help: perception per-stage timings
   missions:
     title: Mission benchmarks
     description: >-

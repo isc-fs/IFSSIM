@@ -72,13 +72,12 @@ def _open_bag(path: str):
     return r
 
 
-def _topic_classes(reader) -> dict[str, object]:
+def _topic_classes(reader, topics: set[str]) -> dict[str, object]:
+    """The message classes of ``topics`` only: a bag from the car also holds types the image doesn't have
+    (the Hesai driver's packet-loss messages), and loading one of those fails."""
     from rosidl_runtime_py.utilities import get_message
 
-    out: dict[str, object] = {}
-    for tt in reader.get_all_topics_and_types():
-        out[tt.name] = get_message(tt.type)
-    return out
+    return {tt.name: get_message(tt.type) for tt in reader.get_all_topics_and_types() if tt.name in topics}
 
 
 def _pointcloud_to_xyz(msg):
@@ -146,7 +145,7 @@ def _read_bag_by_topic(
     from rclpy.serialization import deserialize_message
 
     reader = _open_bag(bag)
-    classes = _topic_classes(reader)
+    classes = _topic_classes(reader, topics)
     buckets: dict[str, list[tuple[int, object]]] = {t: [] for t in topics}
     while reader.has_next():
         topic, raw, t_ns = reader.read_next()

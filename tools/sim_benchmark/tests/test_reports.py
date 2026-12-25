@@ -228,7 +228,7 @@ def test_the_manifest_lists_the_reports_and_the_schema_carries_them():
     r = m.reports["perception-sanity"]
     assert (REPO / r.script).is_file() and r.input == ps.INPUT and r.name == ps.ID
     (x,) = [x for x in sc.build(m)["x-reports"] if x["id"] == "perception-sanity"]
-    assert x["benchmarks"] == ["sim_bag"] and x["title"] and x["about"]
+    assert x["benchmarks"] == ["sim_bag", "car_bag"] and x["title"] and x["about"]
 
 
 @pytest.mark.parametrize("bad, says", [

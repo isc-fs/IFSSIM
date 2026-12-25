@@ -20,6 +20,11 @@ one report under "Simulator bag benchmarks".
     python tools/sim_benchmark/run_sim_bag_benchmark.py <bag> --skip slam --profile
     python tools/sim_benchmark/run_sim_bag_benchmark.py <bag> --dry-run   (print the commands)
 
+A bag from the real car has no ground truth: ``--car`` runs perception alone on it (cones per scan and time per
+scan, nothing about accuracy) and puts the session in ``results/car_bag/``:
+
+    python tools/sim_benchmark/run_sim_bag_benchmark.py results/car_bags/<bag> --car --profile
+
 Anything a single benchmark accepts can be passed with ``--perception-args``
 or ``--slam-args`` (one quoted string each).
 """
@@ -67,6 +72,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     ap.add_argument(
         "bag", help="simulator bag (under tools/sim_benchmark/ when Docker is used)"
+    )
+    ap.add_argument(
+        "--car",
+        action="store_true",
+        help="a bag from the real car: perception only, no ground truth needed",
     )
     pick = ap.add_argument_group("which benchmarks (default: all)")
     pick.add_argument(
@@ -143,7 +153,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def selected(args: argparse.Namespace) -> list[str]:
-    names = args.only or list(BENCHMARKS)
+    names = args.only or (["perception"] if args.car else list(BENCHMARKS))
     return [n for n in BENCHMARKS if n in names and n not in args.skip]
 
 
@@ -197,6 +207,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     bag = resolve_benchmark_path(args.bag)
     names = selected(args)
+    kind = "car_bag" if args.car else "sim_bag"
+    if args.car and names != ["perception"]:
+        print("--car runs perception only: a real car bag has no ground truth for SLAM.", file=sys.stderr)
+        return 2
     if not names:
         print("Nothing to run: --only / --skip leave no benchmark.", file=sys.stderr)
         return 2
@@ -210,11 +224,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"--pipeline-overrides: {e}", file=sys.stderr)
         return 2
     topics = bag_topic_names(bag)
-    if topics and not {"/testing_only/track", "/testing_only/odom"} <= topics:
+    if not args.car and topics and not {"/testing_only/track", "/testing_only/odom"} <= topics:
         print(
             f"{bag.name} has no ground truth (/testing_only/track and /testing_only/odom). "
             "Record it in the simulator with capture_benchmark_bag.py; for bags from the car "
-            "use run_onboard_replay.py.",
+            "use --car or run_onboard_replay.py.",
             file=sys.stderr,
         )
         return 2
@@ -223,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     label = args.name or bag.name.replace("_indexed", "")
     session = (
         Path(args.results_root).resolve()
-        / "sim_bag"
+        / kind
         / f"{label}_{started:%Y%m%d_%H%M%S}"
     )
     cmds = {n: command(n, args, bag, session, overrides) for n in names}
@@ -243,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
     run_provenance.record(session)
     doc = {
         "schema": 1,
-        "kind": "sim_bag_session",
+        "kind": f"{kind}_session",
         "bag": str(bag),
         "started_at": started.isoformat(timespec="seconds"),
         "requested": names,
@@ -258,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
     failed = []
     for n in names:
         sub = BENCHMARKS[n][1]
-        missing = [t for t in BENCHMARKS[n][2] if topics and t not in topics]
+        missing = [t for t in BENCHMARKS[n][2] if not args.car and topics and t not in topics]
         before = set(run_dirs(session, sub))
         print(f"\n=== {n}: {shlex.join(cmds[n])}", flush=True)
         t0, p0 = time.time(), cpu_pressure_us()

@@ -150,6 +150,7 @@ def test_backend_lists_and_capability_fields(schema: dict) -> None:
     assert by["benchmarks.missions.settings.missions"]["ui"]["options_from"] == "missions"
     assert by["benchmarks.missions.settings.tracks"]["ui"]["options_from"] == "tracks"
     assert by["benchmarks.sim_bag.bags"]["ui"]["options_from"] == "bags:simulator"
+    assert by["benchmarks.car_bag.bags"]["ui"]["options_from"] == "bags:car"
     assert by["pipeline"]["ui"]["options_from"] == "overrides"
     assert by["benchmarks.missions.settings.pipeline_on"]["ui"]["option_needs"] == {"latte_panda": "latte_panda"}
     assert by["boards.mode"]["ui"]["option_needs"] == {"hil": "hil", "vhil": "vhil"}
@@ -265,7 +266,7 @@ def test_parity_catches_drift(schema: dict) -> None:
 # ------------------------------------------------------------------ the checks
 def test_checks_are_exported(schema: dict) -> None:
     checks = {c["id"]: c for c in schema["x-checks"]}
-    assert list(checks) == ["perception", "slam", "planning-control", "before-merge", "season"]
+    assert list(checks) == ["perception", "slam", "planning-control", "car-bag", "before-merge", "season"]
     for c in checks.values():
         assert c["title"] and c["metrics"] and c["reports"], c["id"]
         assert len(c["metrics"]) == len(set(c["metrics"])), c["id"]
@@ -282,11 +283,13 @@ def test_check_specs_validate(manifest: mf.Manifest, schema: dict, tmp_path: Pat
     bag = tmp_path / "bag"
     bag.mkdir()
     (bag / "metadata.yaml").write_text("{}")
-    m = manifest.with_paths(bag_dirs={"simulator": tmp_path})
+    m = manifest.with_paths(bag_dirs={"simulator": tmp_path, "car": tmp_path})
     for c in schema["x-checks"]:
         doc = copy.deepcopy(c["spec"])
         if "sim_bag" in doc["benchmarks"]:
             doc["benchmarks"]["sim_bag"]["bags"] = ["bag"]  # picked at launch
+        if "car_bag" in doc["benchmarks"]:
+            doc["benchmarks"]["car_bag"]["bags"] = ["bag"]
         sp.validate(doc, m)
 
 

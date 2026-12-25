@@ -68,9 +68,40 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(c[-3:], ["--no-vfov-gate", "--bev-samples", "4"])
 
 
+class CarBagTypesTest(unittest.TestCase):
+    def test_only_the_wanted_topics_types_are_loaded(self) -> None:
+        import run_perception_benchmark as rp
+
+        def get_message(name: str) -> str:
+            if name.startswith("hesai"):
+                raise ModuleNotFoundError(name)
+            return name
+
+        utilities = SimpleNamespace(get_message=get_message)
+        reader = SimpleNamespace(get_all_topics_and_types=lambda: [
+            SimpleNamespace(name="/lidar_points", type="sensor_msgs/msg/PointCloud2"),
+            SimpleNamespace(name="/lidar_packets_loss", type="hesai_ros_driver/msg/LossPacket")])
+        with mock.patch.dict(sys.modules, {"rosidl_runtime_py": SimpleNamespace(), "rosidl_runtime_py.utilities": utilities}):
+            self.assertEqual(rp._topic_classes(reader, {"/lidar_points"}), {"/lidar_points": "sensor_msgs/msg/PointCloud2"})
+
+
 class MainTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
+
+    def test_a_car_bag_runs_perception_alone_without_ground_truth(self) -> None:
+        bag = fake_bag(self.tmp, topics=("/lidar_points", "/imu"))
+        root = str(self.tmp / "res")
+        rc, _, err = self.run_main(str(bag), "--results-root", root, "--dry-run")
+        self.assertEqual(rc, 2)
+        self.assertIn("no ground truth", err)
+        rc, out, _ = self.run_main(str(bag), "--car", "--results-root", root, "--dry-run")
+        self.assertEqual(rc, 0)
+        self.assertIn("[perception]", out)
+        self.assertNotIn("[slam]", out)
+        self.assertIn(str(Path("res") / "car_bag"), out)
+        rc, _, err = self.run_main(str(bag), "--car", "--only", "slam", "--results-root", root, "--dry-run")
+        self.assertEqual(rc, 2)
 
     def run_main(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
