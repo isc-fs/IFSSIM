@@ -351,7 +351,7 @@ def take(path: Path | str = ".", user: str = "", push: bool = True, remote: str 
         real = Path(g.out("rev-parse", "--git-path", "index"))
         real = real if real.is_absolute() else top / real
         if real.is_file():
-            shutil.copyfile(real, idx)  # its stat data spares re-hashing unchanged files
+            shutil.copy2(real, idx)  # its stat data spares re-hashing unchanged files
         else:
             Git(top, idx).run("read-tree", "HEAD")
         t = Git(top, idx)

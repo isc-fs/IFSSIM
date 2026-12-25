@@ -146,6 +146,9 @@ A report that fails is named in `reports.json` and in the job's log; it never fa
 
 ## Real car bags
 
+Update the runner's agent to 0.1.18 or newer before putting a bag on a benchweb runner: an older one deletes
+the `car_bags` folder when it cleans its checkout.
+
 A bag recorded on the car goes in `results/car_bags/<name>/`, apart from the simulator's `results/capture/`:
 the `.mcap` named `<name>_0.mcap` and its `metadata.yaml`. Without one, make it in any ROS 2 shell with
 `ros2 bag reindex -s mcap results/car_bags/<name>` (it needs that file name). The `car_bag` benchmark
