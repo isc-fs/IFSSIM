@@ -112,6 +112,7 @@ SETTING_WORDS: dict[str, tuple[str, str]] = {
     "profile": ("Time each stage", "Perception's per-stage timings."),
     "strategy": ("SLAM strategy", "Empty: trackdrive."),
     "resynth_odom": ("Rebuild odometry", "SLAM rebuilds /odom from the bag's sensors."),
+    "cone_noise_m": ("Cone noise (m)", "Random error added to the true cones SLAM gets, the same on every run."),
     "true_cones": ("True cones", "SLAM gets the track's real cones instead of perception's. Not on the LattePanda."),
 }
 # A string setting with no choices in bench.yaml that the form still offers as a choice.

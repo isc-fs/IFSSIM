@@ -171,5 +171,23 @@ class AggregatePoseStepsTest(unittest.TestCase):
     def test_pose_err_and_yaw(self) -> None:
         self.assertAlmostEqual(pose_err_m(0, 0, 3, 4), 5.0)
         self.assertAlmostEqual(abs(yaw_err(0.1, -0.1)), 0.2, places=5)
+
+class ConeNoiseTest(unittest.TestCase):
+    def test_seeded_and_grows_with_the_level(self):
+        import random
+
+        from perception_metrics import Cone2D
+        from slam_metrics import noisy_cones
+
+        cones = [Cone2D(x=1.0, y=2.0, color=1, track_idx=3), Cone2D(x=5.0, y=-1.0)]
+        a = noisy_cones(cones, 0.05, random.Random(0))
+        self.assertEqual(a, noisy_cones(cones, 0.05, random.Random(0)))
+        b = noisy_cones(cones, 0.10, random.Random(0))
+        for c, small, big in zip(cones, a, b):
+            self.assertNotEqual((c.x, c.y), (small.x, small.y))
+            self.assertAlmostEqual(big.x - c.x, 2 * (small.x - c.x))
+            self.assertEqual((small.color, small.track_idx), (c.color, c.track_idx))
+        self.assertEqual(noisy_cones(cones, 0.0, random.Random(0)), cones)
+
 if __name__ == "__main__":
     unittest.main()

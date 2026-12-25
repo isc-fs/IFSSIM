@@ -130,6 +130,12 @@ def main() -> None:
         help="LiDAR period used when offsetting GT cone injection timestamps.",
     )
     ap.add_argument(
+        "--cone-noise-m",
+        type=float,
+        default=0.0,
+        help="Seeded gaussian noise (m, on x and on y) added to the true cones SLAM gets.",
+    )
+    ap.add_argument(
         "--motion-model",
         choices=("odom", "imu"),
         default="odom",
@@ -145,6 +151,8 @@ def main() -> None:
         "Applied after --motion-model, so its motion_model wins.",
     )
     args = ap.parse_args()
+    if not 0.0 <= args.cone_noise_m < float("inf"):
+        ap.error("--cone-noise-m must be 0 or more")
     overrides = pipeline_overrides.load(args.pipeline_overrides)
     pipeline_overrides.only(overrides, "slam_node")
     slam_overrides = overrides.get("slam_node", {})
@@ -214,6 +222,9 @@ def main() -> None:
         )
 
     run_dir = make_run_dir(args.results_root, "slam", args.strategy)
+    subject = Path(args.bag).name
+    if args.cone_noise_m:
+        subject += f" · cone noise {args.cone_noise_m * 100:g} cm"
     gt_kwargs = {
         "gt_range_m": args.gt_range_m,
         "gt_min_range_m": args.gt_min_range_m,
@@ -229,6 +240,7 @@ def main() -> None:
         sync_ns=sync_ns,
         motion_model=args.motion_model,
         param_overrides=slam_overrides,
+        cone_noise_m=args.cone_noise_m,
         **gt_kwargs,
     )
     pipeline_overrides.write_effective(run_dir, "slam_node", res.params, slam_overrides)
@@ -274,13 +286,13 @@ def main() -> None:
     if scan_ms:
         t_s, ms, cones, landmarks = (list(c) for c in zip(*res.scan_ms))
         write_json(run_dir / timing_metrics.FILE, timing_metrics.bag_record("slam", {
-            "t_s": [t - t_s[0] for t in t_s], "slam": ms, "cones": cones, "map_cones": landmarks}, Path(args.bag).name))
+            "t_s": [t - t_s[0] for t in t_s], "slam": ms, "cones": cones, "map_cones": landmarks}, subject))
     # the odometry's part only from the pipeline's own filter: the benchmark's copy says nothing about the code under test
     drift = slam_drift.record({
         "truth": [slam_drift.odom_row(m) for _, m in odom_msgs], "slam": res.slam_rows, "origin": res.origin,
         "odom": res.odom_rows if res.filter_backend == "cpp" else [],
         "track": [[c.x, c.y, c.color] for c in world_track], "map": [[p.x, p.y] for p in res.slam_map],
-    }, Path(args.bag).name, "bag")
+    }, subject, "bag")
     (run_dir / slam_drift.FILE).write_text(json.dumps(drift, separators=(",", ":")))
     summary: dict = {
         "module": "slam",
@@ -290,6 +302,7 @@ def main() -> None:
         "strategy": args.strategy,
         "bag": args.bag,
         "motion_model": motion_model,
+        "cone_noise_m": args.cone_noise_m,
         "has_supervisor_odom": has_supervisor_odom,
         "odom_source": odom_source,
         "cone_trigger": cone_trigger,

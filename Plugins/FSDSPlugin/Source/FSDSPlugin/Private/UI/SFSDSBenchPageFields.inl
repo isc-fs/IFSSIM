@@ -46,6 +46,7 @@ R"JSON(
     {"path": "benchmarks.*.settings.profile", "tab": "run", "label": "Time each stage", "help": "Perception's per-stage timings."},
     {"path": "benchmarks.*.settings.strategy", "tab": "run", "label": "SLAM strategy", "help": "Empty: trackdrive."},
     {"path": "benchmarks.*.settings.resynth_odom", "tab": "run", "label": "Rebuild odometry", "help": "SLAM rebuilds /odom from the bag's sensors."},
+    {"path": "benchmarks.*.settings.cone_noise_m", "tab": "run", "label": "Cone noise (m)", "help": "Random error added to the true cones SLAM gets, the same on every run."},
 
     {"path": "code.ifssim", "tab": "setup", "label": "Sim (IFSSIM)", "help": "The sim's code on the runner. A local run uses this sim, as it is.", "targets": ["runner"]},
     {"path": "benchmarks.*.settings.pipeline_on", "tab": "setup", "label": "Where the pipeline runs", "help": "Not now: the run waits in the queue until it's free.",

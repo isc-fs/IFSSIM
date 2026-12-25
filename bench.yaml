@@ -295,6 +295,10 @@ benchmarks:
         type: boolean
         flag: --resynth-odom
         help: SLAM re-synthesises /odom from the bag's sensors
+      cone_noise_m:
+        type: number
+        flag: --cone-noise-m
+        help: seeded noise (m, on x and on y) on the true cones SLAM gets
   car_bag:
     title: Real car bag benchmarks
     description: >-

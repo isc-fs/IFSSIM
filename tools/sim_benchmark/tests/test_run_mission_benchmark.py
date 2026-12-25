@@ -1134,3 +1134,24 @@ def test_live_lines_laps_and_throttled_counts(monkeypatch):
         {"v": 1, "event": "count", "k": 2, "cones": 1, "off_track": 0},
         {"v": 1, "event": "count", "k": 2, "cones": 4, "off_track": 1},
     ]
+
+
+def test_every_sweep_point_and_repeat_keeps_its_own_results(tmp_path, world, monkeypatch):
+    def job(value, repeat):
+        spec = tmp_path / "spec.json"
+        spec.write_text(json.dumps({"sweep_point": {"pipeline.slam_node.motion_model": value}, "repeat": repeat}))
+        monkeypatch.setenv("BENCH_SPEC", str(spec))
+        _run(tmp_path, world)
+
+    for value in ("imu", "odom"):
+        for repeat in (1, 2):
+            job(value, repeat)
+    runs = sorted((tmp_path / "results" / "mission").glob("*/*/seed1/manifest.json"))
+    got = [(p.parents[2].name, json.loads(p.read_text())["scenario"]["name"], json.loads(p.read_text())["repeat"]) for p in runs]
+    base = got[0][1].split("@")[0]
+    assert got == [
+        (f"{base}@motion_model=imu", f"{base}@motion_model=imu", 1),
+        (f"{base}@motion_model=imu@rep2", f"{base}@motion_model=imu", 2),
+        (f"{base}@motion_model=odom", f"{base}@motion_model=odom", 1),
+        (f"{base}@motion_model=odom@rep2", f"{base}@motion_model=odom", 2),
+    ]

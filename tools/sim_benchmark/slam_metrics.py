@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import math
+import random
 import time
 from bisect import bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from statistics import median
 from typing import Any
 
@@ -775,6 +776,11 @@ def _append_pose_step(
     return prev_filter_err, prev_imu_only_err
 
 
+def noisy_cones(cones: list[Cone2D], sigma_m: float, rng: random.Random) -> list[Cone2D]:
+    """The same cones, each moved by gaussian noise of ``sigma_m`` metres on x and on y."""
+    return [replace(c, x=c.x + rng.gauss(0.0, sigma_m), y=c.y + rng.gauss(0.0, sigma_m)) for c in cones]
+
+
 def replay_slam(
     events: list[tuple[int, str, object]],
     *,
@@ -788,6 +794,7 @@ def replay_slam(
     gt_scan_period_ns: int = 100_000_000,
     motion_model: str = "odom",
     param_overrides: dict | None = None,
+    cone_noise_m: float = 0.0,
 ) -> ReplayResult:
     import numpy as np
     import rclpy
@@ -802,6 +809,7 @@ def replay_slam(
         steering_to_road_wheel_rad,
     )
 
+    rng = random.Random(0)  # seeded: the same bag gets the same noise on every run and every code
     rclpy.init()
     node = ConeGraphSlamNode()
     stub = LifecycleState(StateMsg.PRIMARY_STATE_UNCONFIGURED, "unconfigured")
@@ -1090,6 +1098,8 @@ def replay_slam(
                         min_range_m=gt_min_range_m,
                         hfov_half_deg=gt_hfov_deg,
                     )
+                    if cone_noise_m > 0.0:
+                        body = noisy_cones(body, cone_noise_m, rng)
                     markers = cones_to_marker_array(body, stamp)
                     t0 = time.perf_counter()
                     node._on_cones(markers)
