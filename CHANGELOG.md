@@ -12,6 +12,11 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The pinned pipeline moves to IFS09-DV-PIPELINE `08e55da`** (#53): trackdrive no longer stops after the first lap.
+  It is the only change since the previous pin.
+
 ### Added
 
 - **Cone noise in the sim bag's SLAM check** (`sim_bag.settings.cone_noise_m`, `--cone-noise-m`): seeded random
