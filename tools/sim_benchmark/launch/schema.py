@@ -122,6 +122,8 @@ BENCHMARK_WORDS: dict[str, tuple[str, str]] = {
                  "The sim and Mission Control must be running."),
     "sim_bag": ("Replay recorded bags", "Perception and SLAM run offline on recorded simulator bags, scored against "
                 "the sim's ground truth."),
+    "car_bag": ("Replay real car bags", "Cone detection runs offline on bags recorded on the real car. No ground "
+                "truth: cones per scan and time, not accuracy."),
 }
 # Benchmarks shown first, in this order; then the rest in bench.yaml's.
 BENCHMARK_ORDER = ("missions",)

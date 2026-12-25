@@ -11,7 +11,8 @@ R"JSON(
   "version": 1,
   "benchmarks": {
     "missions": ["Drive the missions", "The pipeline drives the sim through the missions, scored by the referee. The sim and Mission Control must be running."],
-    "sim_bag": ["Replay recorded bags", "Perception and SLAM run offline on recorded simulator bags, scored against the sim's ground truth."]
+    "sim_bag": ["Replay recorded bags", "Perception and SLAM run offline on recorded simulator bags, scored against the sim's ground truth."],
+    "car_bag": ["Replay real car bags", "Cone detection runs offline on bags recorded on the real car. No ground truth: cones per scan and time, not accuracy."]
   },
   "fields": [
     {"path": "benchmarks", "tab": "run", "label": "What to test", "help": "Pick one, or start from a preset above."},

@@ -1,7 +1,7 @@
 # ifsbench, vendored
 
 A verbatim copy of what the sim's Benchmarks page needs from the benchweb's client library
-(`isc-fs/IFS-DV-BENCHWEB`, commit `034cea82265d0c36384881d45e04aa074334fd60`):
+(`isc-fs/IFS-DV-BENCHWEB`, commit `b540eb0002e14f99d095172945f18ee65cb5badd`):
 
 | here          | there                              | used for                                             |
 |---------------|------------------------------------|------------------------------------------------------|

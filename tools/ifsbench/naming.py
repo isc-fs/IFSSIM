@@ -7,7 +7,8 @@ backend. ``cli/ifsbench/naming.py`` is a copy of this file, and IFSSIM's ``tools
 one; ``cli/tests/name_cases.json`` holds the cases every copy is tested with. Never the runner or the person.
 
 - **What**: the check's id or an own check's name; without a check, the missions (``missions``: every one)
-  or the bags' parts (``bag``, ``bag perception``, ``bag quick`` on the first frames only); a vHIL suite is
+  or the bags' parts (``bag``, ``bag perception``, ``bag quick`` on the first frames only; ``car bag`` for the
+  real car's); a vHIL suite is
   ``vhil`` and the suite.
 - **Code**: a PR as ``#51``, a branch by name, a commit by 7 digits, a snapshot as ``my copy``; ``sim``
   before IFSSIM's. A repository on dev isn't named unless both are: then it is ``dev``.
@@ -85,8 +86,8 @@ def options(spec: dict[str, Any]) -> dict[str, Any]:
         walk(b, name)
     if out.get("missions.settings.missions") == "all":  # the same as unset
         del out["missions.settings.missions"]
-    for k in ("sim_bag.bags", "sim_bag.only"):  # one, or a list of one
-        if k in out and not (k == "sim_bag.bags" and out[k] == "all"):
+    for k in ("sim_bag.bags", "sim_bag.only", "car_bag.bags"):  # one, or a list of one
+        if k in out and not (k.endswith(".bags") and out[k] == "all"):
             out[k] = [str(x) for x in (out[k] if isinstance(out[k], list) else [out[k]])]
     return out
 
@@ -97,7 +98,7 @@ def _missions(o: dict[str, Any]) -> str:
 
 def _what(o: dict[str, Any]) -> tuple[str, set[str]]:
     """What runs, for a spec with no check, and the options that says already."""
-    parts, said = [], {"missions", "sim_bag", "sim_bag.only", "missions.settings.missions"}
+    parts, said = [], {"missions", "sim_bag", "sim_bag.only", "car_bag", "missions.settings.missions"}
     if "missions" in o:
         parts.append(_missions(o))
     if "sim_bag" in o:
@@ -106,6 +107,12 @@ def _what(o: dict[str, Any]) -> tuple[str, set[str]]:
         if "sim_bag.settings.max_frames" in o:
             bag += " quick"
             said.add("sim_bag.settings.max_frames")
+        parts.append(bag)
+    if "car_bag" in o:
+        bag = "car bag"
+        if "car_bag.settings.max_frames" in o:
+            bag += " quick"
+            said.add("car_bag.settings.max_frames")
         parts.append(bag)
     return " + ".join(parts) or "benchmark", said
 
@@ -125,15 +132,17 @@ def _unusual(o: dict[str, Any], base: dict[str, Any], said: set[str]) -> list[st
          else f"{len(tracks)} tracks" if tracks else "own tracks")
     only = o.get("sim_bag.only") or ["perception", "slam"]
     word("sim_bag.only", "+".join(only))
-    bags = o.get("sim_bag.bags")
-    if bags == "all" or (isinstance(bags, list) and len(bags) > 1):
-        word("sim_bag.bags", "all bags" if bags == "all" else f"{len(bags)} bags")
-    diff.discard("sim_bag.bags")
-    for k in ("missions.settings.repeats", "missions.repeats", "sim_bag.repeats"):
+    for name, what in (("sim_bag", "bags"), ("car_bag", "car bags")):
+        bags = o.get(f"{name}.bags")
+        if bags == "all" or (isinstance(bags, list) and len(bags) > 1):
+            word(f"{name}.bags", f"all {what}" if bags == "all" else f"{len(bags)} {what}")
+        diff.discard(f"{name}.bags")
+    for k in ("missions.settings.repeats", "missions.repeats", "sim_bag.repeats", "car_bag.repeats"):
         word(k, f"x{o.get(k, 1)}")
     word("missions.settings.laps", f"{o.get('missions.settings.laps', 'own')} laps")
     word("missions.settings.start_noise", "varied start" if o.get("missions.settings.start_noise") else "fixed start")
-    word("sim_bag.settings.max_frames", f"{o.get('sim_bag.settings.max_frames', 'all')} frames")
+    for name in ("sim_bag", "car_bag"):
+        word(f"{name}.settings.max_frames", f"{o.get(f'{name}.settings.max_frames', 'all')} frames")
     word("missions.settings.pipeline_on", "LattePanda" if o.get("missions.settings.pipeline_on") == "latte_panda" else "bench PC")
     mode = {"hil": "HIL", "vhil": "vHIL"}.get(str(o.get("boards.mode")), "no boards")
     if any(k.startswith("boards.") for k in diff):

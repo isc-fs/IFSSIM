@@ -19,6 +19,8 @@
  {"why": "the LattePanda and emulated boards", "spec": {"benchmarks": {"missions": {"settings": {"pipeline_on": "latte_panda"}}}, "boards": {"mode": "vhil", "system": "ecu"}}, "code": {}, "name": "missions · dev · LattePanda · vHIL"},
  {"why": "an own check, by its name", "spec": {"benchmarks": {"missions": {"settings": {"missions": "autocross", "laps": 3}}}}, "code": {"pipeline": "dev"}, "check": "Wet autocross", "base": {"benchmarks": {"missions": {"settings": {"missions": "autocross"}}}}, "name": "Wet autocross · dev · 3 laps"},
  {"why": "missions and a bag", "spec": {"benchmarks": {"missions": {"settings": {"missions": "all"}}, "sim_bag": {"bags": ["a"]}}}, "code": {}, "name": "missions + bag · dev"},
+ {"why": "the real car's bag", "spec": {"benchmarks": {"car_bag": {"bags": ["a"], "settings": {"profile": true}}}}, "code": {"pipeline": "#51"}, "check": "car-bag", "base": {"benchmarks": {"car_bag": {"bags": [], "settings": {"profile": true}}}}, "name": "car bag · #51"},
+ {"why": "car bags without a check", "spec": {"benchmarks": {"car_bag": {"bags": "all", "settings": {"max_frames": 100}}}}, "code": {}, "name": "car bag quick · dev · all car bags"},
  {"why": "a sweep", "spec": {"benchmarks": {"missions": {"settings": {}}}, "sweep": {"pipeline.slam_node.x": [1, 2]}}, "code": {}, "name": "missions · dev · sweep"},
  {"why": "a vHIL suite", "spec": {"suite": "smoke", "args": ["ams"], "firmware": {"ams": "#7"}}, "code": {"vhil": "dev"}, "name": "vhil smoke ams · ams #7"},
  {"why": "a vHIL suite on dev", "spec": {"suite": "unit"}, "code": {}, "name": "vhil unit · dev"},
