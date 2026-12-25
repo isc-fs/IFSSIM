@@ -14,6 +14,9 @@ shipping pipeline, documentation.
 
 ### Fixed
 
+- **A run that follows a finished one counts its first lap again.** The referee kept the "finished" state across
+  `resetScenario` and `loadTrack`, so it ignored the car appearing on the finish line: a trackdrive then counted 9 of
+  its 10 laps and timed out.
 - **The sim's `/steering_angle` is positive = left, as on the car.** It was positive = right, so the odometry filter
   read every turn as wheel slip (98 % of a skidpad bag, about 70 % of an autocross run). `/lws/steering_wheel_angle_rad`
   turns round with it. Bags recorded before keep the old sign: the offline benchmarks detect it from the gyro and flip

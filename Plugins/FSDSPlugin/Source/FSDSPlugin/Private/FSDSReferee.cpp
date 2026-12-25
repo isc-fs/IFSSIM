@@ -392,6 +392,7 @@ void AFSDSReferee::ResetState()
 	State.DooEvents.Empty();
 	State.OffTrackCounter = 0;
 	State.Laps.Empty();
+	State.bFinished = false;
 	State.Cones.Empty();
 	ConeOriginalPositions.Empty();
 	ConeColors.Empty();
@@ -419,6 +420,8 @@ void AFSDSReferee::ResetForRepeatRun()
 	State.DooEvents.Empty();
 	State.OffTrackCounter = 0;
 	State.Laps.Empty();
+	// Before the teleport: a finished run would otherwise ignore the spawn overlap.
+	State.bFinished = false;
 	HitCones.Empty();
 	bLapTimerRunning = false;
 	bVehicleInsideFinishZone = false;
