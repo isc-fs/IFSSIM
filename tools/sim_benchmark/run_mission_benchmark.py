@@ -1052,7 +1052,7 @@ class LiveLines:
             times = [float(x) for x in ref.get("lap_times") or []]
             counts = (int(ref.get("doo_counter") or 0), int(ref.get("oc_counter") or 0))
             of = int(ref.get("required_laps") or 0)
-        except (AttributeError, TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError, ArithmeticError):
             return  # feedback only: never the reason a run breaks
         for lap, t in enumerate(times[self.laps :], self.laps + 1):
             progress_line(self.log, "lap", k=self.k, lap=lap, of=of, time_s=round(t, 3))

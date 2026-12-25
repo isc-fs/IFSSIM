@@ -1094,6 +1094,7 @@ def test_live_lines_laps_and_throttled_counts(monkeypatch):
         live.update(ref | {"lap_times": [41.23456], "doo_counter": doo})
     live.update(ref | {"lap_times": [41.23456], "doo_counter": 4, "oc_counter": 1}, last=True)
     live.update({"lap_times": ["junk"]})  # a bad state is skipped, never raised
+    live.update({"doo_counter": float("inf")})
     events = [json.loads(x.removeprefix("@progress ")) for x in out]
     assert events == [
         {"v": 1, "event": "lap", "k": 2, "lap": 1, "of": 10, "time_s": 41.235},
