@@ -1108,19 +1108,24 @@ def replay_slam(
                     out.n_cone_updates += 1
                     # The "odom" model's map starts at its first scan, not where calibration ended (where the node
                     # takes its true pose): a bag that begins with the car moving drives on between the two, and
-                    # that shift and turn would be counted as SLAM's error on every sample.
+                    # that shift and turn would be counted as SLAM's error on every sample. The model is the node's:
+                    # --pipeline-overrides wins over motion_model here.
                     if (
                         not map_anchored
-                        and motion_model == "odom"
+                        and node._motion_model == "odom"
                         and node._prev_scan_odom_pose is not None
                         and node._gt_init_pose is not None
                     ):
                         map_anchored = True
-                        node._gt_init_pose = odom_to_pose3(odom_at_time(odom_msgs, event_t_ns))
-                        filter_sync_pose = imu_only_sync_pose = wheel_sync_pose = None
-                        prev_filter_err = prev_imu_only_err = None
-                        out.pose_steps.clear()
-                        out.trajectory.clear()
+                        at_scan = odom_to_pose3(odom_at_time(odom_msgs, event_t_ns))
+                        moved = node._gt_init_pose.between(at_scan)
+                        # a car that stood still keeps everything as it was, to the last digit
+                        if math.hypot(moved.x(), moved.y()) > 0.01 or abs(moved.rotation().yaw()) > 0.002:
+                            node._gt_init_pose = at_scan
+                            filter_sync_pose = imu_only_sync_pose = wheel_sync_pose = None
+                            prev_filter_err = prev_imu_only_err = None
+                            out.pose_steps.clear()
+                            out.trajectory.clear()
                     _maybe_latch_filter_sync()
                     if node._gt_init_pose is not None:
                         prev_filter_err, prev_imu_only_err = _append_pose_step(

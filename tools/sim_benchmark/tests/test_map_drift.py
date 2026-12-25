@@ -159,3 +159,10 @@ def test_a_map_put_down_shifted_and_turned_has_no_error_once_lined_up():
     n = sd.numbers(sd.record(r, kind="bag"))
     assert n["slam/pos_err_mean@scans_m"] > 0.2
     assert n["slam/pos_err_aligned_mean@scans_m"] == pytest.approx(0, abs=1e-3)
+
+
+def test_two_samples_are_too_few_to_line_up():
+    r = raw()
+    moving = [row for row in r["slam"] if sd.record(r | {"slam": [row]}, kind="bag")["slam"]]
+    n = sd.numbers(sd.record(r | {"slam": moving[:2]}, kind="bag"))
+    assert "slam/pos_err_mean@scans_m" in n and "slam/pos_err_aligned_mean@scans_m" not in n

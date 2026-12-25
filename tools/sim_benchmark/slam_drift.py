@@ -207,8 +207,9 @@ def record(raw: dict[str, Any], subject: str = "", kind: str = "mission") -> dic
     if rows:
         err, turn = [r[5] for r in rows], [abs(r[6]) for r in rows]
         doc["path"]["rows"] = [[round(v, 3) for v in r] for r in rows]
-        doc["slam"] = {"err_m": _spread(err), "yaw_err_deg": _spread(turn), "jump_max_m": max(r[7] for r in rows), "n": len(rows),
-                       "aligned_err_mean_m": sum(_lined_up_errors(rows)) / len(rows)}
+        doc["slam"] = {"err_m": _spread(err), "yaw_err_deg": _spread(turn), "jump_max_m": max(r[7] for r in rows), "n": len(rows)}
+        if len(rows) >= 3:  # fewer line up onto almost anything: it would read as no error
+            doc["slam"]["aligned_err_mean_m"] = sum(_lined_up_errors(rows)) / len(rows)
     if raw["map"] and origin and raw["track"]:
         cones = [_apply(origin, (x, y, 0.0))[:2] for x, y in raw["map"]]
         m = aggregate_map_match([MapPoint(c[0], c[1]) for c in raw["track"]], [MapPoint(*c) for c in cones])
@@ -236,7 +237,7 @@ def numbers(doc: dict[str, Any]) -> dict[str, float]:
     out: dict[str, float | None] = {}
     if (s := doc["slam"]) and doc["kind"] == "bag":
         out |= {f"slam/pos_err_{k}@scans_m": v for k, v in s["err_m"].items()} | {"slam/pos_jump_max_m": s["jump_max_m"]}
-        out["slam/pos_err_aligned_mean@scans_m"] = s["aligned_err_mean_m"]
+        out["slam/pos_err_aligned_mean@scans_m"] = s.get("aligned_err_mean_m")
     elif s:
         out |= {f"slam/pos_err_{k}@driving_m": v for k, v in s["err_m"].items()}
         out |= {"slam/yaw_err_mean@driving_deg": s["yaw_err_deg"]["mean"], "slam/pos_jump_max@driving_m": s["jump_max_m"]}
