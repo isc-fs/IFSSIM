@@ -16,6 +16,8 @@ shipping pipeline, documentation.
 
 - **The pinned pipeline moves to IFS09-DV-PIPELINE `08e55da`** (#53): trackdrive no longer stops after the first lap.
   It is the only change since the previous pin.
+- **Mission benchmark when the sim crashes or the job is cancelled**: the laps and cones seen before the crash are kept,
+  the run is an error ("sim crashed") instead of an emergency, and a SIGTERM to `run_spec.py` now stops the benchmark too.
 
 ### Added
 

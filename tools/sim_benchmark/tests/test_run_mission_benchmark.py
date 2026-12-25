@@ -29,7 +29,13 @@ class FakeWorld:
         never_finishes=False,
         sim_step=None,
         assi=None,
+        dies_after=None,
     ):
+        # referee polls after which the sim is dead: it stops answering, and Mission Control's
+        # state keeps only what comes from the ROS side
+        self.dies_after = dies_after
+        self.polls = 0
+        self.dead = False
         # (as_state, dv_status) reported on each referee poll while running, the last
         # one repeating; None: Mission Control reports neither (no ROS bridge)
         self.assi = assi
@@ -46,6 +52,11 @@ class FakeWorld:
         self.never_finishes = never_finishes
 
     def referee(self):
+        if self.running and self.dies_after is not None:
+            self.polls += 1
+            if self.polls > self.dies_after:
+                self.dead = True
+                return {"laps": 0, "as_state": 1, "dv_status": 5, "bag_state": "none"}
         if self.running and not self.never_finishes:
             self.laps = min(self.required, self.laps + self.laps_per_poll)
         done = self.running and self.laps >= self.required and not self.never_finishes
@@ -126,6 +137,8 @@ def serve_sim(world: FakeWorld) -> tuple[str, int]:
         def handle(self):
             line = self.rfile.readline().decode().strip()
             world.calls.append(f"SIM {line}")
+            if world.dead:
+                return
             if line == "getStartGatePose":
                 out = {
                     "x": 10.0,
@@ -838,6 +851,29 @@ def test_a_finish_beats_the_emergency_brake_that_follows_it(tmp_path):
     w = FakeWorld(sim_step=1.0, assi=[(3, 3), (1, 5)])
     rc, logs = _run(tmp_path, w, timeout_s=60.0)
     assert rc == 0 and _result(tmp_path)["race/finished"] == 1
+
+
+def test_a_sim_crash_is_an_error_and_keeps_the_referees_laps(tmp_path):
+    w = FakeWorld(sim_step=1.0, dies_after=2)
+    rc, logs = _run(tmp_path, w, laps=10, timeout_s=2400.0)
+    res = _result(tmp_path)
+    assert rc == 1 and any("sim crashed" in x for x in logs)
+    assert res["race/emergency"] == 0 and "race/emergency_at_s" not in res
+    [d] = (tmp_path / "results" / "mission").glob("*/*/seed1")
+    man = json.loads((d / "manifest.json").read_text())
+    assert man["outcome"] == "error" and man["error"].startswith("sim crashed")
+    assert man["referee"]["Laps"] == [30.0, 31.0]
+    assert len((d / "laps.csv").read_text().splitlines()) == 3
+
+
+def test_one_lost_reply_is_not_a_sim_crash(monkeypatch):
+    monkeypatch.setattr(rmb.time, "sleep", lambda s: None)
+    replies = iter(["", '{"ok": true}'])
+    sim = rmb.Sim()
+    monkeypatch.setattr(sim, "cmd", lambda line: next(replies))
+    assert rmb.sim_gone(sim) == ""
+    monkeypatch.setattr(sim, "cmd", lambda line: "")
+    assert rmb.sim_gone(sim) == "no reply to getSimStatus"
 
 
 # ------------------------------------------------------------------ where the sim is
