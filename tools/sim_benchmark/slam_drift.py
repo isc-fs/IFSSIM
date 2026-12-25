@@ -169,6 +169,17 @@ def _spread(values: list[float]) -> dict[str, float]:
     return {"mean": sum(values) / len(values), "p95": percentile(values, 95), "max": max(values)}
 
 
+def _lined_up_errors(rows: list[list[float]]) -> list[float]:
+    """How far each of SLAM's positions is from the true one (:data:`COLUMNS`) once its whole path is shifted and
+    turned onto the true path as well as it goes: the error of the path's shape, without where the map was put."""
+    n = len(rows)
+    tx, ty, sx, sy = (sum(r[i] for r in rows) / n for i in (1, 2, 3, 4))
+    pairs = [(r[3] - sx, r[4] - sy, r[1] - tx, r[2] - ty) for r in rows]
+    a = math.atan2(sum(x * v - y * u for x, y, u, v in pairs), sum(x * u + y * v for x, y, u, v in pairs))
+    c, s = math.cos(a), math.sin(a)
+    return [math.hypot(c * x - s * y - u, s * x + c * y - v) for x, y, u, v in pairs]
+
+
 def record(raw: dict[str, Any], subject: str = "", kind: str = "mission") -> dict[str, Any]:
     """map_drift.json, from :func:`read`'s samples. ``raw["origin"]`` is where SLAM's map starts, when known.
     A part that wasn't recorded is None or missing, never 0."""
@@ -197,6 +208,8 @@ def record(raw: dict[str, Any], subject: str = "", kind: str = "mission") -> dic
         err, turn = [r[5] for r in rows], [abs(r[6]) for r in rows]
         doc["path"]["rows"] = [[round(v, 3) for v in r] for r in rows]
         doc["slam"] = {"err_m": _spread(err), "yaw_err_deg": _spread(turn), "jump_max_m": max(r[7] for r in rows), "n": len(rows)}
+        if len(rows) >= 3:  # fewer line up onto almost anything: it would read as no error
+            doc["slam"]["aligned_err_mean_m"] = sum(_lined_up_errors(rows)) / len(rows)
     if raw["map"] and origin and raw["track"]:
         cones = [_apply(origin, (x, y, 0.0))[:2] for x, y in raw["map"]]
         m = aggregate_map_match([MapPoint(c[0], c[1]) for c in raw["track"]], [MapPoint(*c) for c in cones])
@@ -224,6 +237,7 @@ def numbers(doc: dict[str, Any]) -> dict[str, float]:
     out: dict[str, float | None] = {}
     if (s := doc["slam"]) and doc["kind"] == "bag":
         out |= {f"slam/pos_err_{k}@scans_m": v for k, v in s["err_m"].items()} | {"slam/pos_jump_max_m": s["jump_max_m"]}
+        out["slam/pos_err_aligned_mean@scans_m"] = s.get("aligned_err_mean_m")
     elif s:
         out |= {f"slam/pos_err_{k}@driving_m": v for k, v in s["err_m"].items()}
         out |= {"slam/yaw_err_mean@driving_deg": s["yaw_err_deg"]["mean"], "slam/pos_jump_max@driving_m": s["jump_max_m"]}

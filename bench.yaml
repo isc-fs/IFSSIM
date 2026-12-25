@@ -139,6 +139,7 @@ checks:
       - slam/pos_err_mean@scans_m
       - slam/pos_err_p95@scans_m
       - slam/pos_err_max@scans_m
+      - slam/pos_err_aligned_mean@scans_m # the path's shape: what moves with the noise on the cones
       - slam/map_recall_frac
       - slam/n_map_false_pos
       - slam/pos_jump_max_m
