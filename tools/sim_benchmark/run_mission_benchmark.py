@@ -1029,6 +1029,40 @@ class Progress:
             pass
 
 
+PROGRESS_PREFIX = "@progress "  # the benchweb's job page parses these lines: keep the format
+COUNT_LINE_EVERY_S = 2.0  # a burst of cone hits makes one line, with the totals
+
+
+def progress_line(log, event: str, **fields) -> None:
+    log(PROGRESS_PREFIX + json.dumps({"v": 1, "event": event, **fields}, separators=(",", ":")))
+
+
+class LiveLines:
+    """The run as it goes, in the job's log, from the referee states the run already polls:
+    one line per completed lap, one when the cones-hit or off-track counts change."""
+
+    def __init__(self, k: int, log) -> None:
+        self.k, self.log = k, log
+        self.laps = 0
+        self.counts = (0, 0)
+        self.counted_at = -math.inf
+
+    def update(self, ref: dict, *, last: bool = False) -> None:
+        try:
+            times = [float(x) for x in ref.get("lap_times") or []]
+            counts = (int(ref.get("doo_counter") or 0), int(ref.get("oc_counter") or 0))
+            of = int(ref.get("required_laps") or 0)
+        except (AttributeError, TypeError, ValueError, ArithmeticError):
+            return  # feedback only: never the reason a run breaks
+        for lap, t in enumerate(times[self.laps :], self.laps + 1):
+            progress_line(self.log, "lap", k=self.k, lap=lap, of=of, time_s=round(t, 3))
+        self.laps = max(self.laps, len(times))
+        now = time.monotonic()
+        if counts != self.counts and (last or now - self.counted_at >= COUNT_LINE_EVERY_S):
+            self.counts, self.counted_at = counts, now
+            progress_line(self.log, "count", k=self.k, cones=counts[0], off_track=counts[1])
+
+
 TRACK_MAX_BYTES = 1 << 20  # a track CSV or its .env.json; the largest in the repo is 26 kB
 
 
@@ -1063,6 +1097,11 @@ def run_one(
 ) -> RunResult:
     m = r.settings
     where = f"{r.mission} · {Path(r.track).stem} · seed {r.seed}"
+    live = LiveLines(r.index + 1, log)
+    progress_line(
+        log, "run", k=r.index + 1, n=len(progress.runs), mission=r.mission,
+        track=Path(r.track).stem, seed=r.seed, laps=int(m["laps"]),
+    )
     mc.post("/api/pipeline/stop")  # the previous run's autonomy, if any
     files = track_files(r.track, checkout)
     status, body = mc.post(f"/api/track/{r.track}/load", files, timeout=60)
@@ -1149,6 +1188,7 @@ def run_one(
         progress.report(
             r.index, laps / need, f"{where} · lap {min(laps + 1, need)}/{need}"
         )
+        live.update(ref)
         if ref.get("finished"):
             outcome = "finished"
             break
@@ -1170,6 +1210,7 @@ def run_one(
             sim_now = sim.sim_time() or sim_now  # no answer: the clock holds, the backstop ends it
     seconds = time.monotonic() - t0
     p1 = cpu_pressure_us()
+    live.update(ref, last=True)  # counts still held back by the throttle
     mc.post("/api/pipeline/stop")
     return RunResult(
         r,

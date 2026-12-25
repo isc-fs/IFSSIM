@@ -314,8 +314,15 @@ def test_a_run_on_the_bench_pc_writes_what_the_sim_pages_read(
     tmp_path, world, monkeypatch
 ):
     monkeypatch.setenv("BENCH_PROGRESS_FILE", str(tmp_path / "progress.json"))
-    rc, _ = _run(tmp_path, world)
+    rc, logs = _run(tmp_path, world)
     assert rc == 0
+    live = [json.loads(x.removeprefix("@progress ")) for x in logs if x.startswith("@progress ")]
+    assert live[0] == {
+        "v": 1, "event": "run", "k": 1, "n": len([e for e in live if e["event"] == "run"]),
+        "mission": "trackdrive", "track": "t1", "seed": 1, "laps": 2,
+    }
+    assert [e["time_s"] for e in live if e["event"] == "lap" and e["k"] == 1] == [30.0, 31.0]
+    assert {"v": 1, "event": "count", "k": 1, "cones": 1, "off_track": 0} in live
     # the order the operator panel uses: stop, load, reset with the seed, start, follow, stop
     order = [
         c.split(" ", 2)[1] if c.startswith(("GET", "POST")) else c for c in world.calls
@@ -1073,3 +1080,24 @@ def test_what_the_recording_says_is_added_to_the_run(tmp_path, world, docker, mo
     assert not [k for k in got if k.startswith("odom/")]  # not recorded: missing, not zero
     [f] = (tmp_path / "results").glob("mission/*/*/seed*/map_drift.json")
     assert json.loads(f.read_text())["subject"].endswith("· seed1")
+
+
+def test_live_lines_laps_and_throttled_counts(monkeypatch):
+    out, now = [], [100.0]
+    monkeypatch.setattr(rmb.time, "monotonic", lambda: now[0])
+    live = rmb.LiveLines(2, out.append)
+    ref = {"required_laps": 10, "lap_times": [], "doo_counter": 0, "oc_counter": 0}
+    live.update(ref)
+    assert out == []
+    live.update(ref | {"lap_times": [41.23456], "doo_counter": 1})
+    for doo in (2, 3, 4):  # a burst inside the throttle window
+        live.update(ref | {"lap_times": [41.23456], "doo_counter": doo})
+    live.update(ref | {"lap_times": [41.23456], "doo_counter": 4, "oc_counter": 1}, last=True)
+    live.update({"lap_times": ["junk"]})  # a bad state is skipped, never raised
+    live.update({"doo_counter": float("inf")})
+    events = [json.loads(x.removeprefix("@progress ")) for x in out]
+    assert events == [
+        {"v": 1, "event": "lap", "k": 2, "lap": 1, "of": 10, "time_s": 41.235},
+        {"v": 1, "event": "count", "k": 2, "cones": 1, "off_track": 0},
+        {"v": 1, "event": "count", "k": 2, "cones": 4, "off_track": 1},
+    ]
