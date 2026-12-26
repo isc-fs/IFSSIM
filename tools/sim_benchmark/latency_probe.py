@@ -44,7 +44,8 @@ TAIL_S = 0.5  # the replay's clock stops with the recording: the last scans can'
 COLUMNS = ("t_s", "outcome", "total", "perception", "slam", "planning", "timer_wait", "control", "decode",
            "messages", "cones")
 # decode: from the arrival until the detector's own time starts, nearly all of it unpacking the points.
-# timer_wait: from the path until control's 40 Hz timer. messages: the rest, between the nodes.
+# timer_wait: from the path until control's 40 Hz timer. messages: the rest: passing messages
+# between the nodes, unpacking them, and waiting for a node that is busy with something else.
 WORK = ("perception", "slam", "planning", "control")
 
 
