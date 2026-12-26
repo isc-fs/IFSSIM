@@ -127,6 +127,11 @@ WALL_BACKSTOP = 6.0
 # slower sim gives the pipeline more time per sim second than it has on the car.
 # The sim's HUD shows the same threshold (FFSDSRealTime::GoodFactor).
 REAL_TIME_OK = 0.95
+# How a run the sim crashed under is told apart from one the car failed (benchweb reads it too).
+SIM_CRASHED = "sim crashed"
+# Set by headless_run when it started the sim: where to ask it for a new one (headless_run/orchestrate.py).
+RESTART_ENV = "IFSSIM_SIM_RESTART"
+RESTART_TIMEOUT_S = 1500.0  # a sim's first boot, Mission Control seeing it, and keeping real time
 
 # --speed-factor runs the pipeline's sessions in slow motion (the sim's
 # setSpeedFactor, docs/sim_timing.md): 1 is real time, 0.25 gives the
@@ -1117,6 +1122,32 @@ def sim_gone(sim: Sim, tries: int = 3) -> str:
     return why
 
 
+def restart_sim(request: Path, timeout_s: float = RESTART_TIMEOUT_S, poll_s: float = 1.0) -> str:
+    """Ask whoever started the sim for a new one and wait for it. Why it isn't there, or "" if it is."""
+    done = request.with_suffix(".done")
+    done.unlink(missing_ok=True)
+    request.touch()
+    end = time.monotonic() + timeout_s
+    while time.monotonic() < end:
+        if done.is_file():
+            why = done.read_text().strip()
+            return "" if why == "ok" else why
+        time.sleep(poll_s)
+    return f"no new sim after {timeout_s:.0f} s"
+
+
+def keep_crashed(results: Path, d: Path) -> Path:
+    """Move a crashed attempt that is being retried out of the runs: one file under sim_crashes/, with no
+    results.json of its own, so nothing counts it as a run."""
+    doc = {k: json.loads((d / f"{k}.json").read_text()) for k in ("manifest", "results")}
+    out = results / "sim_crashes" / d.relative_to(results / "mission")
+    out.mkdir(parents=True, exist_ok=True)
+    out = out / f"crash_{datetime.now(timezone.utc):%Y%m%d_%H%M%S_%f}.json"
+    out.write_text(json.dumps(doc, indent=2))
+    shutil.rmtree(d)  # the retry writes this folder again
+    return out
+
+
 def run_one(
     r: PlannedRun,
     sim: Sim,
@@ -1234,7 +1265,7 @@ def run_one(
             # EBS fired: the car stays stopped, so waiting out timeout_s
             # (2400 s for trackdrive) only burns the bench's time.
             if gone := sim_gone(sim):  # a crashed sim puts the car in AS Emergency too
-                outcome, error = "error", f"sim crashed: {gone}"
+                outcome, error = "error", f"{SIM_CRASHED}: {gone}"
                 log(f"{where}: {error}")
                 break
             outcome = "emergency"
@@ -1247,7 +1278,12 @@ def run_one(
         fine = set_off is None or t - set_off < FINE_POLL_FOR_S
         time.sleep(min(poll_s, FINE_POLL_S) if fine else poll_s)
         if sim0 is not None:
-            sim_now = sim.sim_time() or sim_now  # no answer: the clock holds, the backstop ends it
+            t_sim = sim.sim_time()  # no answer: the clock holds
+            if t_sim is None and (gone := sim_gone(sim)):
+                outcome, error = "error", f"{SIM_CRASHED}: {gone}"
+                log(f"{where}: {error}")
+                break
+            sim_now = t_sim or sim_now
     seconds = time.monotonic() - t0
     p1 = cpu_pressure_us()
     live.update(ref, last=True)  # counts still held back by the throttle
@@ -1687,29 +1723,51 @@ def run(
         recorder = None
         if not args.no_record:
             recorder = CONTAINER if stack.mode == "own" else next(iter(running_stacks()), None)
+        restart = os.environ.get(RESTART_ENV)
+        if restart:  # says there is someone here who will ask: the sim's owner then waits for it
+            Path(restart).with_suffix(".armed").touch()
         for r in runs:
-            d = None
-            if recorder:
-                start_recording(recorder, log)
-            try:
-                try:
-                    res = run_one(r, sim, mc, progress, log, poll_s=args.poll_s, checkout=stack.checkout)
-                except BenchmarkError as e:
-                    res = RunResult(
-                        r, "error", datetime.now(timezone.utc), 0.0, error=str(e)
-                    )
-                res.speed_factor = speed
-                d = write_run(results, res, code, stack.changed)
-            finally:  # cancelled or broken too: the running stack outlives the benchmark
+            for attempt in (1, 2):
+                d = None
                 if recorder:
-                    stop_recording(recorder, d, log)
-            laps = res.referee.get("lap_times") or []
-            log(
-                f"{r.mission} · {Path(r.track).stem} · seed {r.seed}: {res.outcome}"
-                + (f", laps {', '.join(f'{x:.1f}' for x in laps)}" if laps else "")
-                + (f" ({res.error})" if res.error else "")
-                + f" -> {d}"
-            )
+                    start_recording(recorder, log)
+                try:
+                    try:
+                        res = run_one(r, sim, mc, progress, log, poll_s=args.poll_s, checkout=stack.checkout)
+                    except BenchmarkError as e:
+                        res = RunResult(
+                            r, "error", datetime.now(timezone.utc), 0.0, error=str(e)
+                        )
+                    # it may have died anywhere: loading the track, starting the mission
+                    crashed = (res.error or "").startswith(SIM_CRASHED)
+                    if res.outcome == "error" and not crashed and (gone := sim_gone(sim)):
+                        res.error, crashed = f"{SIM_CRASHED}: {gone} ({res.error})", True
+                    res.speed_factor = speed
+                    d = write_run(results, res, code, stack.changed)
+                finally:  # cancelled or broken too: the running stack outlives the benchmark
+                    if recorder:
+                        stop_recording(recorder, d, log)
+                laps = res.referee.get("lap_times") or []
+                log(
+                    f"{r.mission} · {Path(r.track).stem} · seed {r.seed}: {res.outcome}"
+                    + (f", laps {', '.join(f'{x:.1f}' for x in laps)}" if laps else "")
+                    + (f" ({res.error})" if res.error else "")
+                    + f" -> {d}"
+                )
+                last = r.index + 1 == len(runs)
+                if not (crashed and restart) or (attempt == 2 and last):  # no run left to need a sim
+                    break
+                log("restarting the sim")
+                why = restart_sim(Path(restart))
+                if why:
+                    progress_line(log, "end", k=r.index + 1, outcome=res.outcome)
+                    raise BenchmarkError(f"the sim crashed and couldn't be restarted ({why}): "
+                                         f"{len(runs) - r.index - 1} run(s) not run")
+                if speed_req is not None:
+                    sim.set_speed_factor(speed_req)
+                if attempt == 2:  # crashed twice: it stays as it is, and the next run gets a new sim
+                    break
+                log(f"retrying the run; the crashed attempt is in {keep_crashed(results, d)}")
             progress_line(log, "end", k=r.index + 1, outcome=res.outcome)
             worst = max(worst, 0 if res.outcome == "finished" else 1)
     finally:

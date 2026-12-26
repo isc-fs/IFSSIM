@@ -320,6 +320,85 @@ def test_exec_a_sim_crash_stops_the_command(tmp_path, backend):
     assert rec["outcome"] == "sim_crashed"
 
 
+# A command that, once the sim is gone, asks for a new one as the mission benchmark does.
+ASKS = """
+import os, socket, sys, time
+from pathlib import Path
+request = Path(os.environ['IFSSIM_SIM_RESTART'])
+host, port = os.environ['IFSSIM_SIM_ADDR'].split(':')
+def up():
+    try:
+        socket.create_connection((host, int(port)), 1).close()
+        return True
+    except OSError:
+        return False
+request.with_suffix('.armed').touch()
+while up():
+    time.sleep(0.05)
+time.sleep(0.5)  # longer than the owner's poll: it must wait, not stop us
+request.touch()
+done = request.with_suffix('.done')
+while not done.exists():
+    time.sleep(0.05)
+sys.exit(0 if done.read_text() == 'ok' and up() else 1)
+"""
+
+
+def _exec_rec(tmp_path):
+    [d] = (tmp_path / "headless").glob("*_exec")
+    return d, json.loads((d / "run.json").read_text())
+
+
+def test_exec_starts_a_new_sim_when_the_command_asks(tmp_path, backend):
+    port = free_port()
+    flag = tmp_path / "died"
+    c = cfg(tmp_path, port, backend)
+    # dies the first time only
+    c.sim_command.argv = [sys.executable, "-c",
+                          "import os, runpy, sys, pathlib; p = pathlib.Path(sys.argv[1]); "
+                          "a = [sys.argv[2], sys.argv[3]] + ([] if p.exists() else ['1.0']); p.touch(); "
+                          "sys.argv = a; runpy.run_path(a[0], run_name='__main__')",
+                          str(flag), str(HERE / "fake_sim.py"), str(port)]
+    assert run_command(c, _cmd(ASKS), log=quiet) == 0
+    d, rec = _exec_rec(tmp_path)
+    assert rec["outcome"] == "finished" and rec["sim_restarts"] == 1 and (d / "sim.crash1.log").exists()
+    assert not port_open("127.0.0.1", port)
+
+
+def test_exec_a_restart_that_fails_is_a_machine_failure(tmp_path, backend):
+    flag = tmp_path / "died"
+    port = free_port()
+    c = cfg(tmp_path, port, backend)
+    c.sim_command.argv = [sys.executable, "-c",
+                          "import os, runpy, sys, pathlib; p = pathlib.Path(sys.argv[1]); "
+                          "p.exists() and sys.exit(7); p.touch(); sys.argv = sys.argv[2:]; "
+                          "runpy.run_path(sys.argv[0], run_name='__main__')",
+                          str(flag), str(HERE / "fake_sim.py"), str(port), "1.0"]
+    assert run_command(c, _cmd(ASKS), log=quiet) == 3
+    _, rec = _exec_rec(tmp_path)
+    assert rec["outcome"] == "sim_crashed" and "exited during startup" in rec["error"] and rec["command_exit"] == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups")
+def test_exec_a_cancel_during_a_restart_stops_the_new_sim_and_the_command(tmp_path, backend):
+    port = free_port()
+    flag = tmp_path / "died"
+    pid = tmp_path / "pid"
+    c = cfg(tmp_path, port, backend)
+    # the second sim writes its pid and takes too long to boot
+    c.sim_command.argv = [sys.executable, "-c",
+                          "import os, runpy, sys, pathlib; p, pid = map(pathlib.Path, sys.argv[1:3]); "
+                          "again = p.exists(); p.touch(); again and pid.write_text(str(os.getpid())); "
+                          "sys.argv = sys.argv[3:5] + (['0', '60'] if again else ['1.0']); "
+                          "runpy.run_path(sys.argv[0], run_name='__main__')",
+                          str(flag), str(pid), str(HERE / "fake_sim.py"), str(port)]
+    t = time.monotonic()
+    assert run_command(c, _cmd(ASKS), log=quiet, should_stop=pid.exists) == 130
+    assert time.monotonic() - t < 30
+    with pytest.raises(ProcessLookupError):
+        os.killpg(int(pid.read_text()), 0)
+
+
 def test_exec_without_a_backend_is_a_machine_failure(tmp_path):
     assert run_command(cfg(tmp_path, free_port(), "http://127.0.0.1:9"), _cmd("pass"), log=quiet) == 3
 

@@ -234,6 +234,55 @@ def bring_up(cfg: RunConfig, sim: SimProcess, rec: Dict, label: str, log,
     return None
 
 
+# How long a sim that died may stay dead before the command is stopped, when the command has said it will
+# ask for a new one: longer than the benchmark can be waiting on a mission's start (330 s).
+RESTART_GRACE_S = 400.0
+
+
+class SimRestart:
+    """Start the sim again when the command asks (run_mission_benchmark.py, after a crash). The command
+    finds ``IFSSIM_SIM_RESTART=<run_dir>/sim_restart``, creates ``.armed`` beside it to say it will ask,
+    then the file itself; the answer is in ``.done``. Not for a sim we didn't start."""
+
+    def __init__(self, cfg: RunConfig, sim: SimProcess, run_dir: Path, rec: Dict, log,
+                 should_stop: Callable[[], bool]):
+        self.cfg, self.sim, self.rec, self.log, self.should_stop = cfg, sim, rec, log, should_stop
+        self.request = run_dir.resolve() / "sim_restart"
+        self.env = {} if sim.attached else {"IFSSIM_SIM_RESTART": str(self.request)}
+        self.dead_since: Optional[float] = None
+
+    def busy(self) -> bool:
+        """Serve a request. True while the sim is not to be judged: just restarted, or being waited for."""
+        if self.sim.attached:
+            return False
+        if self.request.exists():
+            self._restart()
+            return True
+        if self.sim.alive() or not self.request.with_suffix(".armed").exists():
+            return False
+        if self.dead_since is None:
+            self.dead_since = time.monotonic()
+        return time.monotonic() - self.dead_since < RESTART_GRACE_S
+
+    def _restart(self) -> None:
+        n = self.rec["sim_restarts"] = self.rec.get("sim_restarts", 0) + 1
+        self.log(f"[restart {n}] the command asked for a new sim")
+        self.sim.stop()
+        self.sim.proc = None
+        if self.sim.log_path and self.sim.log_path.exists():  # the crash's log: the new sim would write over it
+            self.sim.log_path.replace(self.sim.log_path.with_suffix(f".crash{n}.log"))
+        step: Dict = {}
+        failed = bring_up(self.cfg, self.sim, step, f"restart {n}", self.log, self.should_stop)
+        why = f"{failed}: {step.get('error', '')}" if failed else "ok"
+        if failed:
+            self.rec["sim_restart_failed"] = why
+        self.request.unlink(missing_ok=True)
+        tmp = self.request.with_suffix(".tmp")
+        tmp.write_text(why)
+        tmp.replace(self.request.with_suffix(".done"))
+        self.dead_since = None
+
+
 def run_command(cfg: RunConfig, argv: List[str], log=print,
                 should_stop: Callable[[], bool] = lambda: False) -> int:
     """``exec``: any command around a fresh sim (and Mission Control), e.g. a run spec
@@ -255,7 +304,9 @@ def run_command(cfg: RunConfig, argv: List[str], log=print,
         if failed:
             rec["outcome"] = failed
             return code
-        env = {**os.environ, "IFSSIM_SIM_ADDR": f"{cfg.host}:{cfg.port}", "IFSSIM_MC_URL": cfg.mc_url}
+        restart = SimRestart(cfg, sim, run_dir, rec, log, should_stop)
+        env = {**os.environ, "IFSSIM_SIM_ADDR": f"{cfg.host}:{cfg.port}", "IFSSIM_MC_URL": cfg.mc_url,
+               **restart.env}
         log(f"[exec] $ {' '.join(argv)}")
         proc = subprocess.Popen(argv, cwd=str(REPO), env=env, stdin=subprocess.DEVNULL,
                                 start_new_session=(sys.platform != "win32"))
@@ -265,7 +316,7 @@ def run_command(cfg: RunConfig, argv: List[str], log=print,
                 _terminate(proc)
                 rec["outcome"], code = "interrupted", 130
                 return code
-            if not sim.alive():
+            if not restart.busy() and not sim.alive():
                 _terminate(proc)
                 rec["outcome"], rec["error"] = "sim_crashed", "the sim exited mid-run; see sim.log"
                 return code
@@ -273,9 +324,12 @@ def run_command(cfg: RunConfig, argv: List[str], log=print,
                 _terminate(proc)
                 rec["outcome"] = "run_timeout"
                 return code
+        rec["command_exit"] = proc.returncode
+        if "sim_restart_failed" in rec:
+            rec["outcome"], rec["error"] = "sim_crashed", rec["sim_restart_failed"]
+            return code
         code = proc.returncode
         rec["outcome"] = "finished" if code == 0 else "command_failed"
-        rec["command_exit"] = code
         return code
     except KeyboardInterrupt:
         if proc is not None:
@@ -341,16 +395,18 @@ def run_once(cfg: RunConfig, label: str = "", log=print,
         ] + (["--mc-key", cfg.mc_key] if cfg.mc_key else []) + cfg.benchmark_args
         rec["benchmark_cmd"] = argv
         log(f"[{label or 'run'}] benchmark: {' '.join(argv[1:])}")
+        restart = SimRestart(cfg, sim, run_dir, rec, log, should_stop)
         with open(run_dir / "benchmark.log", "wb") as blog:
             bench = subprocess.Popen(argv, stdout=blog, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                     cwd=str(REPO), start_new_session=(sys.platform != "win32"))
+                                     cwd=str(REPO), env={**os.environ, **restart.env},
+                                     start_new_session=(sys.platform != "win32"))
             while bench.poll() is None:
                 time.sleep(cfg.poll_s)
                 if should_stop():
                     _terminate(bench)
                     rec["outcome"] = "interrupted"
                     return rec
-                if not sim.alive():
+                if not restart.busy() and not sim.alive():
                     _terminate(bench)
                     rec["outcome"] = "sim_crashed"
                     rec["error"] = "the sim exited mid-run; see sim.log"
@@ -360,6 +416,9 @@ def run_once(cfg: RunConfig, label: str = "", log=print,
                     rec["outcome"] = "run_timeout"
                     return rec
         rec["benchmark_exit"] = bench.returncode
+        if "sim_restart_failed" in rec:
+            rec["outcome"], rec["error"] = "sim_crashed", rec["sim_restart_failed"]
+            return rec
         rec["outcome"] = BENCH_OUTCOMES.get(bench.returncode, "benchmark_error")
         # 1 means "a mission didn't finish", but it is also what a Python
         # traceback exits with. No mission run written = the benchmark itself

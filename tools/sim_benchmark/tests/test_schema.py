@@ -280,7 +280,9 @@ def test_checks_are_exported(schema: dict) -> None:
     for name in ("perception", "slam", "planning-control"):
         assert set(checks[name]["metrics"]) <= merged, name
     made = {r["id"] for c in checks.values() for r in c["reports"] if r["made"]}
-    assert made == {"perception-sanity", "cones-gained-lost", "timing", "map-drift", "driving"}
+    assert made == {"perception-sanity", "cones-gained-lost", "timing", "map-drift", "driving", "got-worse", "trend"}
+    # sim bags score cones to 20 m only, so recall beyond it can't decide anything
+    assert not [c for c in checks.values() if "perception/recall@over20m_frac" in c["metrics"]]
 
 
 def test_check_specs_validate(manifest: mf.Manifest, schema: dict, tmp_path: Path) -> None:
