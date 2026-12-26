@@ -11,10 +11,12 @@ and turns what it heard into ``latency.json`` (:func:`record`). It measures; it 
 - A command belongs to the scan whose stamp it carries (the stamp goes scan -> ``/Conos_raw`` ->
   ``/Conos`` -> ``/Path`` -> ``/ctrl/cmd_internal``). The stamp is only a name here: its time isn't used.
 - Counted: every scan from the car's first movement until just before the end.
-- **Over** a limit (50 and 100 ms, or the ones asked for): the first command came too late, the scan was skipped (perception keeps only the
-  newest, planning the last 10), or a newer path replaced its path before control woke up. Without the
-  last two, a pipeline that drops its slow scans would look fast. A scan planning found no path for is
-  counted apart.
+- **Over** a limit (50 and 100 ms, or the ones asked for): the first command came too late, or never came: the
+  scan was skipped (perception keeps only the newest, SLAM gave no map for it, planning keeps the last 10), a
+  newer path replaced its path before control woke up, or planning gave no path for it. Without those, a
+  pipeline that drops its slow scans would look fast.
+- ``run_onboard_replay.py --check`` is the benchmark's timing check: :func:`not_measured` says when the replay
+  can't be trusted, and :func:`result` is its ``results.json``. For information: it passes or fails nothing.
 
 Standard library only, but for listening.
 """
@@ -47,6 +49,8 @@ COLUMNS = ("t_s", "outcome", "total", "perception", "slam", "planning", "timer_w
 # timer_wait: from the path until control's 40 Hz timer. messages: the rest: passing messages
 # between the nodes, unpacking them, and waiting for a node that is busy with something else.
 WORK = ("perception", "slam", "planning", "control")
+PARTS = ("decode", "perception", "slam", "planning", "timer_wait", "control", "messages")  # they add up to total
+STOPPED_S = 2.0  # the commands ending this long before the scans do: control stopped during the replay
 
 
 def header_stamp(data: bytes, markers: bool = False) -> tuple[int, int]:
@@ -201,7 +205,7 @@ def record(raw: dict[str, Any], limits_ms: Sequence[float] = LIMITS_MS,
                     row["messages"] = row["total"] - row["decode"] - row["timer_wait"] - sum(work)
         else:
             row["outcome"] = ("replaced" if scan in paths
-                              else "skipped" if scan not in raws or scan in dropped else "no_path")
+                              else "skipped" if scan not in maps or scan in dropped else "no_path")
         rows.append(row)
 
     timed = [r for r in rows if r["outcome"] == "timed"]
@@ -210,9 +214,10 @@ def record(raw: dict[str, Any], limits_ms: Sequence[float] = LIMITS_MS,
 
     def over(limit: float) -> dict[str, int]:
         late = sum(r["total"] > limit for r in timed)
-        return {"total": late + n["skipped"] + n["replaced"], "late": late, "skipped": n["skipped"],
-                "replaced": n["replaced"],
-                "late_without_timer": sum(r["total"] - (r["timer_wait"] or 0) > limit for r in timed)}
+        calm = sum(r["total"] - (r["timer_wait"] or 0) > limit for r in timed)
+        never = n["skipped"] + n["replaced"] + n["no_path"]  # no command at all
+        return {"total": late + never, "late": late, "skipped": n["skipped"], "replaced": n["replaced"],
+                "no_path": n["no_path"], "late_without_timer": calm, "total_without_timer": calm + never}
 
     def shown(row: dict[str, Any]) -> list:
         return [round(v, 3) if isinstance(v, float) else v for v in row.values()]
@@ -234,14 +239,67 @@ def record(raw: dict[str, Any], limits_ms: Sequence[float] = LIMITS_MS,
     }
 
 
+def not_measured(raw: dict[str, Any], doc: dict[str, Any], died: Sequence[str]) -> str | None:
+    """Why this replay says nothing about the timing, or None. A node that stops takes its scans with it
+    without a trace (the counted window ends at the last command), so that is never a result."""
+    if died:
+        return f"{', '.join(died)} died during the replay"
+    scans = [m[0] for m in raw["stamps"].get(SCAN, [])]
+    commands = [m[0] for m in raw["stamps"].get("/ctrl/cmd_internal", [])]
+    if not scans:
+        return "no LiDAR scan arrived"
+    if not commands:
+        return "control sent no command"
+    if (gap := (max(scans) - max(commands)) / NS) > STOPPED_S:
+        return f"control stopped sending commands {gap:.0f} s before the recording ended"
+    if doc["moved_at_s"] is None:
+        return "the car never moves in this recording"
+    if not doc["scans"]["timed"]:
+        return "no scan got a steering command"
+    return None
+
+
+def clustering(configured: str | None, min_samples: int | None, log: str, has_dbscan: bool) -> dict[str, Any] | None:
+    """The clustering backend perception used: its setting, unless it fell back (cone_detection/clustering/
+    dbscan.py: pypi needs the ``dbscan`` package, grid needs min_samples 2, else sklearn)."""
+    if not configured:
+        return None
+    used = configured
+    if used == "pypi" and (not has_dbscan or "cluster_backend=pypi unavailable" in log):
+        used = "grid"
+    if used == "grid" and min_samples not in (None, 2):
+        used = "sklearn"
+    return {"configured": configured, "used": used}
+
+
+def result(doc: dict[str, Any] | None, not_checked: str | None = None) -> dict[str, Any]:
+    """The timing check's ``results.json``. With ``not_checked`` (why) there are no numbers."""
+    out: dict[str, Any] = {"version": VERSION, "not_checked": not_checked, "limits_ms": list(LIMITS_MS)}
+    if not_checked or doc is None:
+        return out
+    scans, worst, replay = doc["scans"], doc["worst_scan"], doc.get("replay") or {}
+    parts = {k: worst[k] for k in PARTS if worst.get(k) is not None}
+    slowest = max(parts, key=parts.__getitem__) if parts else None
+    return out | {
+        "counted": scans["counted"], "timed": scans["timed"], "scans_in_bag": scans["in_bag"],
+        "arrived": scans["arrived"], "over": doc["over"],
+        "total_ms": doc["ms"].get("total"), "timer_wait_ms": doc["ms"].get("timer_wait"),
+        "ms": {k: doc["ms"][k] for k in PARTS if k in doc["ms"]},
+        "worst": {"total_ms": worst["total"], "timer_wait_ms": worst["timer_wait"], "slowest": slowest,
+                  "slowest_ms": parts.get(slowest) if slowest else None, "at_s": worst["t_s"]},
+        "clustering": replay.get("clustering"), "cpu_wait": replay.get("cpu_wait"),
+    }
+
+
 def describe(doc: dict[str, Any]) -> str:
     """The record in a few lines, for the terminal."""
     s, ms = doc["scans"], doc["ms"]
     out = [f"scans: {s['counted']} counted of {s['arrived']} that arrived ({s['in_bag']} in the recording), "
            f"{s['timed']} got a command, {s['no_path']} gave no path",
            f"commands: {doc['commands']['all']}, {doc['commands']['from_a_path']} of them from a path"]
-    out += [f"over {limit} ms: {o['total']} ({o['late']} late, {o['skipped']} skipped, {o['replaced']} replaced); "
-            f"late without the timer's wait: {o['late_without_timer']}" for limit, o in doc["over"].items()]
+    out += [f"over {limit} ms: {o['total']} ({o['late']} late, {o['skipped']} skipped, {o['replaced']} replaced, "
+            f"{o['no_path']} no path); without the timer's wait: {o['total_without_timer']}"
+            for limit, o in doc["over"].items()]
     out += [f"  {k:<11} mean {v['mean']:7.2f}  p99 {v['p99']:7.2f}  max {v['max']:7.2f} ms" for k, v in ms.items()]
     if doc["worst_scan"]:
         out.append(f"worst scan: {doc['worst_scan']}")

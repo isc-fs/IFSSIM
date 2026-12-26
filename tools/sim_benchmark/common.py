@@ -217,6 +217,7 @@ def maybe_reexec_in_docker(
     *,
     extra_docker_args: list[str] | None = None,
     extra_env: dict[str, str] | None = None,
+    prologue: str = "",
 ) -> None:
     """Re-run this benchmark inside dv_pipeline_stack when host lacks ROS."""
     if os.environ.get("IFSSIM_BENCHMARK_IN_DOCKER") == "1":
@@ -274,6 +275,7 @@ def maybe_reexec_in_docker(
         "set -eo pipefail; "
         "export IFSSIM_BENCHMARK_IN_DOCKER=1; "
         f"{env_exports}"
+        f"{prologue}"
         f"{dv_pipeline_ros_setup_shell()}"
         f"export PYTHONPATH={pythonpath_dirs}:${{PYTHONPATH}}; "
         f"{build}"

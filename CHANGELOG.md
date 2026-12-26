@@ -25,6 +25,11 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **A timing check on a real car recording** (`car_timing` benchmark, `timing` check): the whole pipeline replays the
+  bag and each scan is timed from its arrival to the steering command, against 50 ms: the worst, the scans over (with
+  and without the wait for control's timer), the slowest stage and the clustering backend that ran. For information:
+  it passes or fails nothing. A scan with no map or no path counts as over, and a node that dies during the replay
+  fails the run.
 - **Time from a LiDAR scan's arrival to the steering command, on a replayed car recording**
   (`run_onboard_replay.py --latency`): the worst, the scans over 50 and 100 ms (`--limits-ms`), each stage and the
   wait for control's timer. For information only. The replay also publishes its clock at 200 Hz instead of 40

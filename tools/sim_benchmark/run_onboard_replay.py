@@ -15,12 +15,15 @@ Usage (repo root; auto re-execs in ifssim-dv_pipeline_stack when host has no ROS
     python tools/sim_benchmark/run_onboard_replay.py <bag> --report
 
 ``--latency`` measures the time from each scan's arrival to the first command that uses it, and
-writes it to ``latency.json`` (latency_probe.py says what is counted).
+writes it to ``latency.json`` (latency_probe.py says what is counted). ``--check`` is the timing check of
+the real-car benchmark (run_sim_bag_benchmark.py --car --only timing): ``--latency`` after an untimed
+warm-up, with a ``results.json``, and it fails when the replay can't be measured.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import math
 import os
@@ -40,6 +43,8 @@ from common import (
     default_results_root,
     make_run_dir,
     maybe_reexec_in_docker,
+    pipeline_dir,
+    repo_root,
     resolve_benchmark_path,
     write_json,
 )
@@ -166,7 +171,22 @@ NODES = (
 )
 MARKER_DELETEALL = 3
 # --pipeline-overrides section -> the node that takes it
-OVERRIDE_NODES = {"cone_detection": "cone_detection_node", "slam_node": "slam_node"}
+OVERRIDE_NODES = {"cone_detection": "cone_detection_node", "slam_node": "slam_node",
+                  "control_node": "control_node", "odometry_filter_node": "odometry_filter_node"}
+# The check's untimed replay of the start first: the planner compiles code the warm-up script doesn't reach the
+# first time it drives, and a job's container starts without it (the car keeps it between runs).
+WARMUP_S = 75.0
+# The check builds the pipeline it tests in the container, as the mission benchmark's stack does: the image's own
+# build is from whenever it was made, and newer sources mounted over it may not even start.
+BUILD = (
+    "source /opt/ros/humble/setup.bash; cd /dv_pipeline_stack_ws; "
+    "for p in /pipeline_src/* /ros2_src/*; do if [ -f $p/package.xml ]; then rm -rf src/${p##*/}; cp -r $p src/; fi; done; "
+    "echo '==> building the pipeline'; "
+    "colcon build --symlink-install --event-handlers console_cohesion- --packages-up-to "
+    "odometry_filter_node cone_detection cone_slam path_planning control bringup fs_msgs dv_msgs; "
+    "cd - >/dev/null; "
+)
+PARAMS_FILE = "bringup/config/params.yaml"  # the car's values, as every launch gives them to the nodes
 # The replay's clock drives control's 40 Hz timer: at ros2 bag play's own 40 Hz it would tick up to 25 ms late.
 DEFAULT_CLOCK_HZ = 200.0
 WORKSPACE = Path("/dv_pipeline_stack_ws")
@@ -483,7 +503,7 @@ def _warm_numba(log_dir: Path) -> None:
 
 
 def _start_nodes(
-    log_dir: Path, params: dict[str, Path] | None = None
+    log_dir: Path, params: dict[str, Path] | None = None, params_file: Path | None = None
 ) -> list[tuple[str, subprocess.Popen]]:
     procs: list[tuple[str, subprocess.Popen]] = []
     for package, executable, name, remaps in NODES:
@@ -496,6 +516,8 @@ def _start_nodes(
             "-p",
             "use_sim_time:=true",
         ]
+        if params_file:  # first: a later file (the overrides) wins
+            cmd += ["--params-file", str(params_file)]
         if params and name in params:
             cmd += ["--params-file", str(params[name])]
         for src, dst in remaps:
@@ -645,6 +667,48 @@ def _print_live_connect(port: int) -> None:
     print()
 
 
+def _bring_up(
+    log_dir: Path, mission: str, params: dict[str, Path], procs: list[tuple[str, subprocess.Popen]],
+    params_file: Path | None = None,
+) -> None:
+    """Start the nodes (added to ``procs``, for the caller to stop) and activate them."""
+    print("==> starting autonomy nodes (use_sim_time, car LiDAR remap)")
+    procs += _start_nodes(log_dir, params, params_file)
+    print("==> waiting for ~/setup")
+    time.sleep(4.0)
+    dead = [name for name, proc in procs if proc.poll() is not None]
+    if dead:
+        raise RuntimeError(
+            "nodes died at startup: "
+            + ", ".join(dead)
+            + "\n"
+            + (log_dir / f"{dead[0]}.log").read_text()[-2000:]
+        )
+    _setup_and_activate(mission, log_dir)
+
+
+def _stop_nodes(procs: list[tuple[str, subprocess.Popen]]) -> None:
+    for _, proc in procs:
+        _stop(proc, sig=signal.SIGTERM, wait_s=5.0)
+
+
+def _parameter(node: str, name: str) -> str | None:
+    result = _run(["ros2", "param", "get", f"/{node}", name], timeout=30)
+    found = re.search(r"value is:\s*(\S+)", result.stdout or "")
+    return found[1] if found else None
+
+
+def _clustering(log_dir: Path) -> dict[str, Any] | None:
+    """Which clustering backend perception used (its setting, or the fallback it took)."""
+    min_samples = _parameter("cone_detection_node", "dbscan_min_samples")
+    return latency_probe.clustering(
+        _parameter("cone_detection_node", "cluster_backend"),
+        int(min_samples) if min_samples else None,
+        (log_dir / "cone_detection_node.log").read_text(errors="replace"),
+        importlib.util.find_spec("dbscan") is not None,
+    )
+
+
 def _record_and_play(
     source_bag: Path,
     replay_bag: Path,
@@ -656,6 +720,7 @@ def _record_and_play(
     play_delay_s: float = 0.0,
     record: bool = True,
     clock_hz: float = DEFAULT_CLOCK_HZ,
+    strict: bool = False,
 ) -> None:
     recorder = None
     if record:
@@ -717,6 +782,8 @@ def _record_and_play(
             _stop(player)
         if player.returncode not in (0, None, -signal.SIGINT, -signal.SIGTERM):
             print("  play log tail:\n", (log_dir / "play.log").read_text()[-1500:])
+            if strict:
+                raise RuntimeError(f"the player failed (exit {player.returncode}) during the replay")
     finally:
         if recorder is not None:
             time.sleep(2.0)
@@ -740,6 +807,7 @@ def replay_pipeline(
     overrides: dict[str, dict[str, Any]] | None = None,
     latency: bool = False,
     limits_ms: list[float] | None = None,
+    check: bool = False,
 ) -> Path:
     log_dir = run_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -750,12 +818,24 @@ def replay_pipeline(
         os.environ.setdefault(key, value)
     # Kept between replays, as on the car: the planner compiles more than the warm-up reaches, and does
     # it while driving the first time (2.4 s without a path).
-    cache = Path(os.environ.setdefault("NUMBA_CACHE_DIR", str(run_dir.parent / ".numba_cache")))
+    # The check starts from an empty one every time, so that runs compare.
+    default_cache = Path("/tmp/numba_cache") if check else run_dir.parent / ".numba_cache"
+    cache = Path(os.environ.setdefault("NUMBA_CACHE_DIR", str(default_cache)))
     compiled_before = cache.is_dir() and any(cache.iterdir())
     _warm_numba(log_dir)
+    params = _write_node_params(run_dir, overrides or {})
+    params_file = WORKSPACE / "src" / PARAMS_FILE if check else None
+    if params_file and not params_file.is_file():
+        params_file = None
     try:
-        print("==> starting autonomy nodes (use_sim_time, car LiDAR remap)")
-        procs = _start_nodes(log_dir, _write_node_params(run_dir, overrides or {}))
+        if check:
+            print(f"==> warm-up: the first {WARMUP_S:.0f} s of the recording, not timed")
+            _bring_up(log_dir / "warmup_pass", mission, params, procs, params_file)
+            _record_and_play(source_bag, replay_bag, log_dir / "warmup_pass", rate=rate,
+                             duration_s=WARMUP_S, record=False, clock_hz=clock_hz)
+            _stop_nodes(procs)
+            procs.clear()
+        _bring_up(log_dir, mission, params, procs, params_file)
         if live:
             procs.append(
                 (
@@ -768,17 +848,6 @@ def replay_pipeline(
                 )
             )
             _print_live_connect(foxglove_port)
-        print("==> waiting for ~/setup")
-        time.sleep(4.0)
-        dead = [name for name, proc in procs if proc.poll() is not None]
-        if dead:
-            raise RuntimeError(
-                "nodes died at startup: "
-                + ", ".join(dead)
-                + "\n"
-                + (log_dir / f"{dead[0]}.log").read_text()[-2000:]
-            )
-        _setup_and_activate(mission, log_dir)
         _check_overrides(overrides or {})
         time.sleep(2.0)
         if live:
@@ -828,18 +897,21 @@ def replay_pipeline(
             loop=loop,
             record=record,
             clock_hz=clock_hz,
+            strict=check,
         )
         if probe is not None:
             seconds = time.monotonic() - began
             stalled_end, used_end = cpu_pressure_us(), _cpu_seconds()
             dead = [name for name, proc in procs if proc.poll() is not None]
+            backend = None if "cone_detection_node" in dead else _clustering(log_dir)
             _stop(probe, wait_s=30.0)
             if not arrivals.is_file():
                 raise RuntimeError(
                     "the latency probe wrote nothing:\n" + (log_dir / "latency_probe.log").read_text()[-2000:]
                 )
+            raw = json.loads(arrivals.read_text())
             doc = latency_probe.record(
-                json.loads(arrivals.read_text()),
+                raw,
                 limits_ms or latency_probe.LIMITS_MS,
                 scans_in_bag=bag_topic_counts(source_bag).get(latency_probe.SCAN),
             )
@@ -850,6 +922,7 @@ def replay_pipeline(
                 "clock_hz": clock_hz,
                 "overrides": overrides or {},
                 "nodes_died": dead,
+                "clustering": backend,
                 "compiled_before": compiled_before,
                 "cpu_wait": None
                 if stalled is None or stalled_end is None
@@ -861,10 +934,13 @@ def replay_pipeline(
             write_json(run_dir / latency_probe.FILE, doc)
             print(latency_probe.describe(doc))
             print(f"Wrote {run_dir / latency_probe.FILE}")
+            if check:
+                if why := latency_probe.not_measured(raw, doc, dead):
+                    raise RuntimeError(why)
+                write_json(run_dir / "results.json", latency_probe.result(doc))
     finally:
         _stop(probe)
-        for _, proc in procs:
-            _stop(proc, sig=signal.SIGTERM, wait_s=5.0)
+        _stop_nodes(procs)
     if record and not (replay_bag / "metadata.yaml").is_file():
         raise RuntimeError(
             f"replay bag missing metadata.yaml under {replay_bag}\n"
@@ -948,6 +1024,12 @@ def main() -> None:
         help="Time each scan from its arrival to the first command that uses it (latency.json).",
     )
     ap.add_argument(
+        "--check",
+        action="store_true",
+        help="The benchmark's timing check: --latency after a warm-up, with results.json; fails if it can't measure.",
+    )
+    ap.add_argument("--no-docker", action="store_true", help="run in this (sourced ROS) shell")
+    ap.add_argument(
         "--limits-ms",
         type=float,
         nargs="+",
@@ -965,9 +1047,13 @@ def main() -> None:
         help="JSON file of parameter overrides (pipeline_overrides.py)",
     )
     args = ap.parse_args()
+    if args.check:
+        if args.report or args.live or args.duration_s:
+            raise SystemExit("--check plays the whole recording once: no --report, --live or --duration-s")
+        args.latency, args.limits_ms = True, list(latency_probe.LIMITS_MS)
     if args.latency and (args.loop or args.skip_replay):
         raise SystemExit("--latency needs the recording played once: no --loop, no --skip-replay")
-    overrides = pipeline_overrides.load(args.pipeline_overrides)
+    overrides = pipeline_overrides.load(args.pipeline_overrides, tuple(OVERRIDE_NODES))
     if args.skip_replay and not args.report:
         raise SystemExit("--skip-replay requires --report")
 
@@ -976,8 +1062,20 @@ def main() -> None:
     if not source.is_dir():
         raise SystemExit(f"bag directory not found: {source}")
 
-    run_dir = make_run_dir(args.results_root, "onboard", args.mission)
+    run_dir = make_run_dir(args.results_root, "timing" if args.check else "onboard", args.mission)
     replay_bag = resolve_benchmark_path(args.replay_bag) if args.replay_bag else run_dir / "replay_bag"
+    if args.check:
+        try:
+            replay_pipeline(source, run_dir, mission=args.mission, rate=args.rate, duration_s=0.0,
+                            record=False, clock_hz=args.clock_hz, overrides=overrides, latency=True,
+                            check=True)
+        except Exception as e:
+            why = (str(e).strip() or type(e).__name__).splitlines()[0].rstrip(":")
+            write_json(run_dir / "results.json", latency_probe.result(None, why))
+            print(f"!!! the timing is not checked end to end: {why}\n{e}", file=sys.stderr)
+            raise SystemExit(1) from e
+        return
+
     if not args.skip_replay:
         replay_bag = replay_pipeline(
             source,
@@ -1019,9 +1117,13 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    build = "--check" in sys.argv
+    sources = ["-v", f"{pipeline_dir().resolve()}:/pipeline_src:ro",
+               "-v", f"{(repo_root() / 'ros2' / 'src').resolve()}:/ros2_src:ro"] if build else []
     maybe_reexec_in_docker(
         "run_onboard_replay.py",
-        extra_docker_args=["--name", f"ifssim-onboard-replay-{os.getpid()}", *live_docker_publish_args()],
+        extra_docker_args=["--name", f"ifssim-onboard-replay-{os.getpid()}", *live_docker_publish_args(), *sources],
         extra_env={"ROS_DOMAIN_ID": os.environ.get("ROS_DOMAIN_ID", "42")},
+        prologue=BUILD if build else "",
     )
     main()

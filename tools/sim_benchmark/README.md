@@ -90,7 +90,7 @@ A report that fails is named in `reports.json` and in the job's log; it never fa
 
      Add `--latency` to time every scan from its arrival at the pipeline to the first command
      that uses it (`latency.json`, `latency_probe.py`): the worst, how many went over 50 ms and over
-     100 ms (`--limits-ms` for others), skipped and replaced scans included, the time of each stage,
+     100 ms (`--limits-ms` for others), scans that never got a command included, the time of each stage,
      and the wait for control's 40 Hz timer, which is part of the total. It is for information:
      nothing passes or fails. The first replay into a results folder also compiles the planner's code
      while driving (`replay.compiled_before: false`), so don't judge the times of that one. It is not
@@ -168,6 +168,12 @@ in memory (about 8 GB for a 200 s bag of the Hesai).
 ```bash
 python3 tools/sim_benchmark/run_sim_bag_benchmark.py results/car_bags/<name> --car --profile
 ```
+
+The `car_timing` benchmark (check `timing`, `--car --only timing`) replays the bag through the whole pipeline
+instead and times each scan from its arrival to the steering command, against 50 ms. It plays the first 75 s
+untimed first, to compile the planner's code, and takes about 6 minutes for a 200 s bag. It fails, "not checked
+end to end", when a node dies or control stops during the replay. The time is for information: it passes or
+fails nothing, and it isn't checked on the car's computer.
 
 ## Simulator bag benchmarks in one command
 
