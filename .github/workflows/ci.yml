@@ -231,6 +231,7 @@ jobs:
             tools/sim_benchmark/tests/test_reports.py \
             tools/sim_benchmark/tests/test_cones_gained_lost.py \
             tools/sim_benchmark/tests/test_timing.py \
+            tools/sim_benchmark/tests/test_latency_probe.py \
             tools/sim_benchmark/tests/test_map_drift.py \
             tools/sim_benchmark/tests/test_driving.py
 

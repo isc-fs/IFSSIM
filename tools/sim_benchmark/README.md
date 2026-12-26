@@ -88,6 +88,15 @@ A report that fails is named in `reports.json` and in the job's log; it never fa
      is no second bag. There is no precision/recall — there is no GT.
      `--duration-s 30` clips a long bag; `--rate 1.0` keeps control timing.
 
+     Add `--latency` to time every scan from its arrival at the pipeline to the first command
+     that uses it (`latency.json`, `latency_probe.py`): the worst, how many went over 50 ms and over
+     100 ms (`--limits-ms` for others), skipped and replaced scans included, the time of each stage,
+     and the wait for control's 40 Hz timer, which is part of the total. It is for information:
+     nothing passes or fails. The first replay into a results folder also compiles the planner's code
+     while driving (`replay.compiled_before: false`), so don't judge the times of that one. It is not
+     the car's whole reaction time: the LiDAR's sweep, the CAN bus and the actuators are outside it.
+     `--pipeline-overrides` changes the detector's and SLAM's parameters, as in the other benchmarks.
+
      To watch in Lichtblick / Foxglove while it plays:
 
      ```bash

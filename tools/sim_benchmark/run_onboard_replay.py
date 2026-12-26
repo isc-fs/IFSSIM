@@ -13,11 +13,15 @@ Usage (repo root; auto re-execs in ifssim-dv_pipeline_stack when host has no ROS
         results/capture/manual_20260920_154527_indexed --live
 
     python tools/sim_benchmark/run_onboard_replay.py <bag> --report
+
+``--latency`` measures the time from each scan's arrival to the first command that uses it, and
+writes it to ``latency.json`` (latency_probe.py says what is counted).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import os
 import re
@@ -28,12 +32,16 @@ import time
 from pathlib import Path
 from typing import Any
 
+import latency_probe
+import pipeline_overrides
 from common import (
     bag_storage_id,
+    cpu_pressure_us,
     default_results_root,
     make_run_dir,
     maybe_reexec_in_docker,
     resolve_benchmark_path,
+    write_json,
 )
 from onboard_report import summarize, write_onboard_report
 
@@ -157,6 +165,19 @@ NODES = (
     ("control", "control_node", "control_node", ()),
 )
 MARKER_DELETEALL = 3
+# --pipeline-overrides section -> the node that takes it
+OVERRIDE_NODES = {"cone_detection": "cone_detection_node", "slam_node": "slam_node"}
+# The replay's clock drives control's 40 Hz timer: at ros2 bag play's own 40 Hz it would tick up to 25 ms late.
+DEFAULT_CLOCK_HZ = 200.0
+WORKSPACE = Path("/dv_pipeline_stack_ws")
+# As the stack runs the nodes (docker-compose.yml); anything already set wins.
+STACK_ENV = {
+    "OPENBLAS_NUM_THREADS": "2",
+    "MKL_NUM_THREADS": "2",
+    "OMP_NUM_THREADS": "2",
+    "FASTRTPS_DEFAULT_PROFILES_FILE": str(WORKSPACE / "fastdds_profile.xml"),
+}
+CPU_STAT = Path("/sys/fs/cgroup/cpu.stat")
 
 
 def _open_bag(path: str):
@@ -423,7 +444,47 @@ def _stop(proc: subprocess.Popen | None, sig: int = signal.SIGINT, wait_s: float
             proc.kill()
 
 
-def _start_nodes(log_dir: Path) -> list[tuple[str, subprocess.Popen]]:
+def _write_node_params(run_dir: Path, overrides: dict[str, dict[str, Any]]) -> dict[str, Path]:
+    """A ROS parameters file for each node with overrides. (JSON is YAML too.)"""
+    out: dict[str, Path] = {}
+    for component, values in overrides.items():
+        node = OVERRIDE_NODES[component]
+        out[node] = run_dir / "params" / f"{node}.yaml"
+        out[node].parent.mkdir(parents=True, exist_ok=True)
+        write_json(out[node], {node: {"ros__parameters": values}})
+    return out
+
+
+def _check_overrides(overrides: dict[str, dict[str, Any]]) -> None:
+    """ROS ignores a parameter the node doesn't declare: a typo would silently measure the defaults."""
+    for component, values in overrides.items():
+        node = OVERRIDE_NODES[component]
+        result = _run(["ros2", "param", "list", f"/{node}"], timeout=30)
+        unknown = sorted(set(values) - set((result.stdout or "").split()))
+        if result.returncode != 0 or unknown:
+            raise RuntimeError(f"{node} has no parameter(s) {', '.join(unknown)}\n{result.stderr}")
+
+
+def _cpu_seconds() -> float | None:
+    """CPU time everything in this container has used."""
+    try:
+        return int(CPU_STAT.read_text().split()[1]) / 1e6  # its first line is "usage_usec <n>"
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _warm_numba(log_dir: Path) -> None:
+    """Compile the planner and the detector before playing: up to a minute the first time."""
+    script = WORKSPACE / "warmup_numba.py"
+    if script.is_file():
+        print("==> compiling the numba code")
+        result = _run([sys.executable, str(script)], timeout=600)
+        (log_dir / "warmup.log").write_text((result.stdout or "") + (result.stderr or ""))
+
+
+def _start_nodes(
+    log_dir: Path, params: dict[str, Path] | None = None
+) -> list[tuple[str, subprocess.Popen]]:
     procs: list[tuple[str, subprocess.Popen]] = []
     for package, executable, name, remaps in NODES:
         cmd = [
@@ -435,6 +496,8 @@ def _start_nodes(log_dir: Path) -> list[tuple[str, subprocess.Popen]]:
             "-p",
             "use_sim_time:=true",
         ]
+        if params and name in params:
+            cmd += ["--params-file", str(params[name])]
         for src, dst in remaps:
             cmd += ["-r", f"{src}:={dst}"]
         procs.append((name, _popen(cmd, log_dir / f"{name}.log")))
@@ -592,6 +655,7 @@ def _record_and_play(
     loop: bool = False,
     play_delay_s: float = 0.0,
     record: bool = True,
+    clock_hz: float = DEFAULT_CLOCK_HZ,
 ) -> None:
     recorder = None
     if record:
@@ -622,6 +686,7 @@ def _record_and_play(
         "-s",
         bag_storage_id(source_bag),
         "--clock",
+        str(clock_hz),
         "--rate",
         str(rate),
         "--disable-keyboard-controls",
@@ -671,14 +736,26 @@ def replay_pipeline(
     live_wait_s: float = 20.0,
     loop: bool = False,
     record: bool = True,
+    clock_hz: float = DEFAULT_CLOCK_HZ,
+    overrides: dict[str, dict[str, Any]] | None = None,
+    latency: bool = False,
+    limits_ms: list[float] | None = None,
 ) -> Path:
     log_dir = run_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     replay_bag = run_dir / "replay_bag"
     procs: list[tuple[str, subprocess.Popen]] = []
+    probe = None
+    for key, value in STACK_ENV.items():
+        os.environ.setdefault(key, value)
+    # Kept between replays, as on the car: the planner compiles more than the warm-up reaches, and does
+    # it while driving the first time (2.4 s without a path).
+    cache = Path(os.environ.setdefault("NUMBA_CACHE_DIR", str(run_dir.parent / ".numba_cache")))
+    compiled_before = cache.is_dir() and any(cache.iterdir())
+    _warm_numba(log_dir)
     try:
         print("==> starting autonomy nodes (use_sim_time, car LiDAR remap)")
-        procs = _start_nodes(log_dir)
+        procs = _start_nodes(log_dir, _write_node_params(run_dir, overrides or {}))
         if live:
             procs.append(
                 (
@@ -702,6 +779,7 @@ def replay_pipeline(
                 + (log_dir / f"{dead[0]}.log").read_text()[-2000:]
             )
         _setup_and_activate(mission, log_dir)
+        _check_overrides(overrides or {})
         time.sleep(2.0)
         if live:
             fox = next((p for n, p in procs if n == "foxglove_bridge"), None)
@@ -727,10 +805,20 @@ def replay_pipeline(
                     "the compose stack on 8765 is a different bridge. "
                     "Reconnect if a previous replay died.)"
                 )
+        arrivals = run_dir / "arrivals.json"
+        if latency:
+            script = Path(latency_probe.__file__)
+            probe = _popen([sys.executable, str(script), str(arrivals)], log_dir / "latency_probe.log")
+            time.sleep(3.0)
+            if probe.poll() is not None:
+                raise RuntimeError(
+                    "the latency probe died:\n" + (log_dir / "latency_probe.log").read_text()[-2000:]
+                )
         if record:
             print("==> recording pipeline outputs + playing bag")
         else:
             print("==> playing bag (no output recording; pass --report to record)")
+        began, stalled, used = time.monotonic(), cpu_pressure_us(), _cpu_seconds()
         _record_and_play(
             source_bag,
             replay_bag,
@@ -739,8 +827,42 @@ def replay_pipeline(
             duration_s=duration_s,
             loop=loop,
             record=record,
+            clock_hz=clock_hz,
         )
+        if probe is not None:
+            seconds = time.monotonic() - began
+            stalled_end, used_end = cpu_pressure_us(), _cpu_seconds()
+            dead = [name for name, proc in procs if proc.poll() is not None]
+            _stop(probe, wait_s=30.0)
+            if not arrivals.is_file():
+                raise RuntimeError(
+                    "the latency probe wrote nothing:\n" + (log_dir / "latency_probe.log").read_text()[-2000:]
+                )
+            doc = latency_probe.record(
+                json.loads(arrivals.read_text()),
+                limits_ms or latency_probe.LIMITS_MS,
+                scans_in_bag=bag_topic_counts(source_bag).get(latency_probe.SCAN),
+            )
+            doc["replay"] = {
+                "bag": source_bag.name,
+                "mission": mission,
+                "rate": rate,
+                "clock_hz": clock_hz,
+                "overrides": overrides or {},
+                "nodes_died": dead,
+                "compiled_before": compiled_before,
+                "cpu_wait": None
+                if stalled is None or stalled_end is None
+                else round(min(1.0, (stalled_end - stalled) / 1e6 / seconds), 3),
+                "cores_used": None
+                if used is None or used_end is None
+                else round((used_end - used) / seconds, 2),
+            }
+            write_json(run_dir / latency_probe.FILE, doc)
+            print(latency_probe.describe(doc))
+            print(f"Wrote {run_dir / latency_probe.FILE}")
     finally:
+        _stop(probe)
         for _, proc in procs:
             _stop(proc, sig=signal.SIGTERM, wait_s=5.0)
     if record and not (replay_bag / "metadata.yaml").is_file():
@@ -820,7 +942,32 @@ def main() -> None:
         action="store_true",
         help="Loop bag play (useful with --live). Ctrl-C stops playback.",
     )
+    ap.add_argument(
+        "--latency",
+        action="store_true",
+        help="Time each scan from its arrival to the first command that uses it (latency.json).",
+    )
+    ap.add_argument(
+        "--limits-ms",
+        type=float,
+        nargs="+",
+        default=list(latency_probe.LIMITS_MS),
+        help="With --latency: count the scans over each of these. For information: nothing passes or fails.",
+    )
+    ap.add_argument(
+        "--clock-hz",
+        type=float,
+        default=DEFAULT_CLOCK_HZ,
+        help="How often the replay publishes /clock, which drives control's 40 Hz timer.",
+    )
+    ap.add_argument(
+        "--pipeline-overrides",
+        help="JSON file of parameter overrides (pipeline_overrides.py)",
+    )
     args = ap.parse_args()
+    if args.latency and (args.loop or args.skip_replay):
+        raise SystemExit("--latency needs the recording played once: no --loop, no --skip-replay")
+    overrides = pipeline_overrides.load(args.pipeline_overrides)
     if args.skip_replay and not args.report:
         raise SystemExit("--skip-replay requires --report")
 
@@ -843,6 +990,10 @@ def main() -> None:
             live_wait_s=args.live_wait_s,
             loop=args.loop,
             record=args.report,
+            clock_hz=args.clock_hz,
+            overrides=overrides,
+            latency=args.latency,
+            limits_ms=args.limits_ms,
         )
     elif not (replay_bag / "metadata.yaml").is_file():
         raise SystemExit(f"--skip-replay needs a recorded bag at {replay_bag}")
@@ -870,7 +1021,7 @@ def main() -> None:
 if __name__ == "__main__":
     maybe_reexec_in_docker(
         "run_onboard_replay.py",
-        extra_docker_args=live_docker_publish_args(),
+        extra_docker_args=["--name", f"ifssim-onboard-replay-{os.getpid()}", *live_docker_publish_args()],
         extra_env={"ROS_DOMAIN_ID": os.environ.get("ROS_DOMAIN_ID", "42")},
     )
     main()
