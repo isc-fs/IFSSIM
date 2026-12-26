@@ -336,8 +336,8 @@ def check(m: Manifest, name: str) -> dict[str, Any]:
         "id": c.name, "title": c.title, "about": c.about,
         "spec": sp.load_file(preset) if preset else c.spec,  # None: the preset isn't there
         "metrics": list(c.metrics),
-        "reports": [{"id": r, "title": m.reports[r].title if r in m.reports else m.planned_reports[r],
-                     "made": r in m.reports} for r in c.reports],
+        "reports": [{"id": r, "title": m.reports[r].title if r in m.reports else m.page_reports[r],
+                     "made": r in m.reports or r in m.page_reports} for r in c.reports],
     } | ({"part_of": c.part_of} if c.part_of else {})
 
 

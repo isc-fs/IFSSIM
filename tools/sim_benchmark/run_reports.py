@@ -37,7 +37,7 @@ sys.path.insert(0, str(HERE))
 from launch import manifest as mf  # noqa: E402
 from reports import format as rf  # noqa: E402
 
-SKIP = {".git", ".bench", "__pycache__", "reports", "node_modules"}
+SKIP = {".git", ".bench", "__pycache__", "reports", "node_modules", "sim_crashes"}
 MAX_MEMBER = 64 * 1024 * 1024
 TIMEOUT_S = 300
 

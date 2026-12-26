@@ -187,7 +187,7 @@ class Manifest:
     boards: dict[str, Any] = field(default_factory=dict)
     reports: dict[str, ReportDef] = field(default_factory=dict)
     checks: dict[str, CheckDef] = field(default_factory=dict)
-    planned_reports: dict[str, str] = field(default_factory=dict)  # {id: title}
+    page_reports: dict[str, str] = field(default_factory=dict)  # {id: title}
 
     def with_paths(
         self, results: Path | None = None, bag_dirs: dict[str, Path] | None = None
@@ -388,7 +388,7 @@ def load(root: Path | str) -> Manifest:
             local_tag=img.get("local_tag", "bench-local:{sha}"),
         )
     reports = _reports(doc.get("reports"), benchmarks, path)
-    planned = {str(k): str(v) for k, v in (doc.get("planned_reports") or {}).items()}
+    pages = {str(k): str(v) for k, v in (doc.get("page_reports") or {}).items()}
     return Manifest(
         root=root,
         results=root / doc["results"],
@@ -401,8 +401,8 @@ def load(root: Path | str) -> Manifest:
         image=image,
         boards=_boards(doc.get("boards"), path),
         reports=reports,
-        checks=_checks(doc.get("checks"), {*reports, *planned}, path),
-        planned_reports=planned,
+        checks=_checks(doc.get("checks"), {*reports, *pages}, path),
+        page_reports=pages,
     )
 
 

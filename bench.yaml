@@ -125,7 +125,6 @@ checks:
       - perception/pos_err_p95_m
       - perception/recall@10m_frac # the 0-10 m band, registered already
       - perception/recall@10-20m_frac
-      - perception/recall@over20m_frac
       - perception/n_false_big_orange
       - perception/proc_p99_ms
     reports: [cones-gained-lost, perception-sanity, timing]
@@ -240,8 +239,9 @@ checks:
     metrics: *driving
     reports: [trend]
 
-# Reports the checks name that no script makes yet; one moves to `reports:` with its script.
-planned_reports:
+# Reports the checks name that no script makes: the benchweb's own pages show them, from the runs' numbers
+# (the answer's list on a job's page, and the Season page).
+page_reports:
   got-worse: What got worse
   trend: The trend
 

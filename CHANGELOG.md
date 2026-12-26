@@ -18,6 +18,10 @@ shipping pipeline, documentation.
   It is the only change since the previous pin.
 - **Mission benchmark when the sim crashes or the job is cancelled**: the laps and cones seen before the crash are kept,
   the run is an error ("sim crashed") instead of an emergency, and a SIGTERM to `run_spec.py` now stops the benchmark too.
+- **A sim crash no longer ends a mission benchmark**: when `headless_run` started the sim, it starts a new one, the run is
+  retried once and the remaining runs carry on. The crashed attempt, bag and all, is kept in `results/sim_crashes/`.
+- **Recall beyond 20 m no longer decides any check** (sim bags only score cones up to 20 m), and "What got worse" and
+  the season's trend count as reports the benchweb already makes.
 
 ### Added
 

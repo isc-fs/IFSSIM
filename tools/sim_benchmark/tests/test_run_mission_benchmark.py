@@ -876,6 +876,93 @@ def test_one_lost_reply_is_not_a_sim_crash(monkeypatch):
     assert rmb.sim_gone(sim) == "no reply to getSimStatus"
 
 
+def _crashing_run(tmp_path, monkeypatch, restarts, **kw):
+    """Two runs under headless_run. The sim dies in the first; ``restarts``: for each restart asked for,
+    why it failed ("" is a new sim, True one that dies again)."""
+    w = FakeWorld(sim_step=1.0, dies_after=2)
+    asked = []
+
+    def restart(request):
+        asked.append(request)
+        assert request.with_suffix(".armed").exists()
+        how = restarts[len(asked) - 1]
+        if isinstance(how, BaseException):
+            raise how
+        w.dead, w.polls, w.running = False, 0, False
+        w.dies_after = 2 if how is True else None
+        return "" if how is True else how
+
+    monkeypatch.setenv(rmb.RESTART_ENV, str(tmp_path / "sim_restart"))
+    monkeypatch.setattr(rmb, "restart_sim", restart)
+    monkeypatch.setattr(rmb, "sim_gone", lambda sim: "no reply" if w.dead else "")
+    return w, asked, lambda: _run(tmp_path, w, repeats=2, laps=10, timeout_s=2400.0, **kw)
+
+
+def _outcomes(tmp_path):
+    docs = [json.loads(p.read_text()) for p in sorted((tmp_path / "results" / "mission").rglob("manifest.json"))]
+    return [(d["seed"], d["outcome"]) for d in docs]
+
+
+def _crash_records(tmp_path):
+    return [{k: json.loads((p.parent / f).read_text()) for k, f in (("manifest", "manifest.json"), ("results", "crash_results.json"))}
+            for p in (tmp_path / "results" / "sim_crashes").rglob("crash_results.json")]
+
+
+def test_a_crashed_run_is_retried_on_a_new_sim_and_the_rest_follow(tmp_path, monkeypatch):
+    _, asked, go = _crashing_run(tmp_path, monkeypatch, [""])
+    rc, logs = go()
+    assert rc == 0 and len(asked) == 1
+    assert _outcomes(tmp_path) == [(1, "finished"), (2, "finished")]
+    [crash] = _crash_records(tmp_path)
+    assert crash["manifest"]["error"].startswith(rmb.SIM_CRASHED) and crash["manifest"]["referee"]["Laps"]
+    assert not list((tmp_path / "results" / "sim_crashes").rglob("results.json"))  # not a run
+    [kept] = (tmp_path / "results" / "sim_crashes").rglob("manifest.json")
+    assert (kept.parent / "telemetry.csv").is_file() and (kept.parent / "cones.csv").is_file()
+
+
+def test_a_retry_that_crashes_too_stays_a_sim_crash_and_the_next_run_goes_on(tmp_path, monkeypatch):
+    _, asked, go = _crashing_run(tmp_path, monkeypatch, [True, ""])
+    rc, _ = go()
+    assert rc == 1 and len(asked) == 2  # one retry only; the second restart is for the next run
+    assert _outcomes(tmp_path) == [(1, "error"), (2, "finished")]
+    assert len(_crash_records(tmp_path)) == 1 and _result(tmp_path)["race/emergency"] == 0
+
+
+def test_a_sim_that_cannot_be_restarted_ends_the_benchmark_with_the_crash_recorded(tmp_path, monkeypatch):
+    _, _, go = _crashing_run(tmp_path, monkeypatch, ["sim_failed_to_start: boom"])
+    with pytest.raises(rmb.BenchmarkError, match="couldn't be restarted .*boom.*1 run"):
+        go()
+    assert _outcomes(tmp_path) == [(1, "error")] and not _crash_records(tmp_path)
+
+
+def test_a_cancel_during_the_restart_keeps_the_crashed_run_and_cleans_up(tmp_path, monkeypatch, docker):
+    _, _, go = _crashing_run(tmp_path, monkeypatch, [KeyboardInterrupt()])
+    with pytest.raises(KeyboardInterrupt):
+        go()
+    assert _outcomes(tmp_path) == [(1, "error")]
+    assert docker.calls.count(["rm", "-f", rmb.CONTAINER]) == 2  # before the stack's start, and at the end
+
+
+def test_a_sim_that_dies_before_its_clock_is_first_read_is_noticed(tmp_path, monkeypatch):
+    w = FakeWorld(never_finishes=True)  # no sim_time, as when the sim is gone at the first reading
+    monkeypatch.setattr(rmb, "sim_gone", lambda sim: "no reply")
+    rc, logs = _run(tmp_path, w, timeout_s=2400.0)
+    assert rc == 1 and any(f"{rmb.SIM_CRASHED}: no reply" in x for x in logs)
+    assert _outcomes(tmp_path) == [(1, "error")]
+
+
+def test_restart_sim_waits_for_the_answer(tmp_path):
+    request = tmp_path / "sim_restart"
+    done = request.with_suffix(".done")
+    done.write_text("ok")  # a stale answer is not this request's
+    assert rmb.restart_sim(request, timeout_s=0.05, poll_s=0.01).startswith("no new sim")
+    for answer, why in (("ok", ""), ("backend_unreachable: x", "backend_unreachable: x")):
+        t = threading.Timer(0.1, done.write_text, [answer])
+        t.start()
+        assert rmb.restart_sim(request, timeout_s=5.0, poll_s=0.01) == why
+        t.join()
+
+
 # ------------------------------------------------------------------ where the sim is
 def test_a_given_sim_address_is_used_as_is(monkeypatch):
     monkeypatch.setattr(rmb, "wsl_windows_host", lambda: pytest.fail("no lookup"))
