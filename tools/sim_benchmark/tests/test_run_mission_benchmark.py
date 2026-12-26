@@ -904,7 +904,8 @@ def _outcomes(tmp_path):
 
 
 def _crash_records(tmp_path):
-    return [json.loads(p.read_text()) for p in (tmp_path / "results" / "sim_crashes").rglob("crash_*.json")]
+    return [{k: json.loads((p.parent / f).read_text()) for k, f in (("manifest", "manifest.json"), ("results", "crash_results.json"))}
+            for p in (tmp_path / "results" / "sim_crashes").rglob("crash_results.json")]
 
 
 def test_a_crashed_run_is_retried_on_a_new_sim_and_the_rest_follow(tmp_path, monkeypatch):
@@ -915,6 +916,8 @@ def test_a_crashed_run_is_retried_on_a_new_sim_and_the_rest_follow(tmp_path, mon
     [crash] = _crash_records(tmp_path)
     assert crash["manifest"]["error"].startswith(rmb.SIM_CRASHED) and crash["manifest"]["referee"]["Laps"]
     assert not list((tmp_path / "results" / "sim_crashes").rglob("results.json"))  # not a run
+    [kept] = (tmp_path / "results" / "sim_crashes").rglob("manifest.json")
+    assert (kept.parent / "telemetry.csv").is_file() and (kept.parent / "cones.csv").is_file()
 
 
 def test_a_retry_that_crashes_too_stays_a_sim_crash_and_the_next_run_goes_on(tmp_path, monkeypatch):
@@ -938,6 +941,14 @@ def test_a_cancel_during_the_restart_keeps_the_crashed_run_and_cleans_up(tmp_pat
         go()
     assert _outcomes(tmp_path) == [(1, "error")]
     assert docker.calls.count(["rm", "-f", rmb.CONTAINER]) == 2  # before the stack's start, and at the end
+
+
+def test_a_sim_that_dies_before_its_clock_is_first_read_is_noticed(tmp_path, monkeypatch):
+    w = FakeWorld(never_finishes=True)  # no sim_time, as when the sim is gone at the first reading
+    monkeypatch.setattr(rmb, "sim_gone", lambda sim: "no reply")
+    rc, logs = _run(tmp_path, w, timeout_s=2400.0)
+    assert rc == 1 and any(f"{rmb.SIM_CRASHED}: no reply" in x for x in logs)
+    assert _outcomes(tmp_path) == [(1, "error")]
 
 
 def test_restart_sim_waits_for_the_answer(tmp_path):

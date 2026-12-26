@@ -1137,14 +1137,13 @@ def restart_sim(request: Path, timeout_s: float = RESTART_TIMEOUT_S, poll_s: flo
 
 
 def keep_crashed(results: Path, d: Path) -> Path:
-    """Move a crashed attempt that is being retried out of the runs: one file under sim_crashes/, with no
-    results.json of its own, so nothing counts it as a run."""
-    doc = {k: json.loads((d / f"{k}.json").read_text()) for k in ("manifest", "results")}
+    """Move a crashed attempt that is being retried (its bag, telemetry and all) out of the runs, to
+    sim_crashes/. Its results.json is renamed, so nothing counts it as a run."""
     out = results / "sim_crashes" / d.relative_to(results / "mission")
-    out.mkdir(parents=True, exist_ok=True)
-    out = out / f"crash_{datetime.now(timezone.utc):%Y%m%d_%H%M%S_%f}.json"
-    out.write_text(json.dumps(doc, indent=2))
-    shutil.rmtree(d)  # the retry writes this folder again
+    out = out.with_name(f"{out.name}_{datetime.now(timezone.utc):%Y%m%d_%H%M%S_%f}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    d.rename(out)
+    (out / "results.json").rename(out / "crash_results.json")
     return out
 
 
@@ -1277,13 +1276,13 @@ def run_one(
             break
         fine = set_off is None or t - set_off < FINE_POLL_FOR_S
         time.sleep(min(poll_s, FINE_POLL_S) if fine else poll_s)
-        if sim0 is not None:
-            t_sim = sim.sim_time()  # no answer: the clock holds
-            if t_sim is None and (gone := sim_gone(sim)):
-                outcome, error = "error", f"{SIM_CRASHED}: {gone}"
-                log(f"{where}: {error}")
-                break
-            sim_now = t_sim or sim_now
+        t_sim = None if sim0 is None else sim.sim_time()  # no answer: the clock holds
+        # also with no clock to miss: an older build, or one that died just before it was first read
+        if t_sim is None and (gone := sim_gone(sim)):
+            outcome, error = "error", f"{SIM_CRASHED}: {gone}"
+            log(f"{where}: {error}")
+            break
+        sim_now = t_sim or sim_now
     seconds = time.monotonic() - t0
     p1 = cpu_pressure_us()
     live.update(ref, last=True)  # counts still held back by the throttle
