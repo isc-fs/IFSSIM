@@ -25,6 +25,11 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **Time from a LiDAR scan's arrival to the steering command, on a replayed car recording**
+  (`run_onboard_replay.py --latency`): the worst, the scans over 50 and 100 ms (`--limits-ms`), each stage and the
+  wait for control's timer. For information only. The replay also publishes its clock at 200 Hz instead of 40
+  (`--clock-hz`), takes `--pipeline-overrides`, runs the nodes with the stack's settings, and keeps the compiled code
+  between replays.
 - **Cone noise in the sim bag's SLAM check** (`sim_bag.settings.cone_noise_m`, `--cone-noise-m`): seeded random
   error on the true cones SLAM gets, the same on every run and on both sides of a comparison. Sweep it to see how
   SLAM's error grows, in `slam/pos_err_aligned_mean@scans_m`: SLAM's error once its whole path is shifted and
