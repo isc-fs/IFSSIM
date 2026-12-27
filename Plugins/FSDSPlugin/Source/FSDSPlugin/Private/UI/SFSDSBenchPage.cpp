@@ -640,14 +640,14 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 							[
 								SNew(SButton)
 								.IsFocusable(false)
-								.ButtonColorAndOpacity(BenchUi::GoBtn)
+								.ButtonStyle(&FSDSTheme::GoldButton())
 								.ContentPadding(FMargin(18.f, 9.f))
 								.IsEnabled_Lambda([this]() { return CanQueue(); })
 								.OnClicked_Lambda([this]() { Launch(); return FReply::Handled(); })
 								[
 									SNew(STextBlock)
 									.Text_Lambda([this]() { return bLaunching ? LOCTEXT("Queueing", "QUEUEING...") : LOCTEXT("QueueIt", "QUEUE"); })
-									.Font(BenchUi::Font(13, TEXT("Bold"))).ColorAndOpacity(FLinearColor::White)
+									.Font(BenchUi::Font(13, TEXT("Bold"))).ColorAndOpacity(FSlateColor::UseForeground())
 								]
 							]
 						]
@@ -2287,10 +2287,10 @@ void SFSDSBenchPage::FetchPresets()
 		});
 		if (Page->Presets.Num() == 0) Page->PresetsNote = TEXT("No tests in bench.yaml's checks.");
 		Page->RebuildPresets();
-		// Keep what is being edited; start from the first preset otherwise.
+		// Keep what is being edited; start from FirstPick otherwise.
 		if (!Page->Chosen() || !Page->bEdited)
 		{
-			const FString Pick = Page->Chosen() ? Page->PresetName : Page->Presets.Num() > 0 ? Page->Presets[0].Name : FString();
+			const FString Pick = Page->Chosen() ? Page->PresetName : Page->FirstPick();
 			if (!Pick.IsEmpty()) Page->PickPreset(Pick);
 		}
 		else
@@ -2504,8 +2504,15 @@ void SFSDSBenchPage::RebuildPresets()
 			[this, Name = P.Name]() { PickPreset(Name); }, FText::FromString(P.About), true, P.bOwn ? 10 : 12);
 		(P.bOwn ? OwnBox : PresetBox)->AddSlot() [ Card ];
 	}
-	// The picked preset went (signed out, deleted on the benchweb): back to the first test.
-	if (!PresetName.IsEmpty() && !Chosen() && Presets.Num() > 0) PickPreset(Presets[0].Name);
+	// The picked preset went (signed out, deleted on the benchweb): back to the starting test.
+	if (!PresetName.IsEmpty() && !Chosen() && Presets.Num() > 0) PickPreset(FirstPick());
+}
+
+FString SFSDSBenchPage::FirstPick() const
+{
+	// Planning and control needs no recorded bag, so it can be queued at once.
+	if (Presets.ContainsByPredicate([](const FPreset& P) { return P.Name == TEXT("planning-control"); })) return TEXT("planning-control");
+	return Presets.Num() > 0 ? Presets[0].Name : FString();
 }
 
 void SFSDSBenchPage::FetchOwnPresets()
