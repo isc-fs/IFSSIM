@@ -322,7 +322,7 @@ class Sim:
         commit = info.get("commit")
         if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{7,40}", commit):
             return dict(SIM_BUILD_NOT_RECORDED)
-        dirty = info.get("dirty") is True
+        dirty = info.get("dirty") if isinstance(info.get("dirty"), bool) else None  # None: not said
         return {
             "id": commit + ("+dirty" if dirty else ""),
             "plugin_sha": commit,

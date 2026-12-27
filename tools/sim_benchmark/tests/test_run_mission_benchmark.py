@@ -1315,6 +1315,7 @@ def test_the_probe_notes_arrivals_and_stops_with_the_recorder(tmp_path, world, d
         ({"error": "unknown method"}, "", "not recorded"),
         ({"error": "no build.json"}, "", "not recorded"),
         ({"commit": "unknown"}, "", "not recorded"),
+        ({"commit": "0123456789ab"}, "0123456789ab", "0123456789ab"),
     ],
 )
 def test_sim_build_comes_from_the_running_build(reply, sha, id_):
