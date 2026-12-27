@@ -190,9 +190,11 @@ def _verdict(job: dict, runs: list[dict], bags: list[tuple[str, bool]], found: b
 
 
 def _reports(root: Path, results: Path, folders: list[Path], out: Path) -> tuple[list[dict], list[str]]:
-    """The benchmark reports of these runs, made once (run_reports.py): (their data, what failed)."""
+    """The benchmark reports of these runs (run_reports.py): (their data, what failed). Kept once all
+    are made; while one fails they are made again the next time."""
     listing = out / "reports.json"
-    if not listing.is_file():
+    kept = _read(listing).get("reports")
+    if kept is None or any(r.get("error") for r in kept):
         import run_reports  # noqa: PLC0415
         from launch import manifest as mf  # noqa: PLC0415
 

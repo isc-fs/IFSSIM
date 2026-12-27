@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,6 +17,7 @@ sys.path.insert(0, str(HERE))
 import run_page  # noqa: E402
 from launch import localq as lq  # noqa: E402
 from reports import format as rf  # noqa: E402
+from test_reports import record  # noqa: E402
 
 
 def write(path: Path, doc) -> None:
@@ -81,6 +84,42 @@ def test_no_results(tmp_path):
     assert run["verdict"] == "Failed: the sim didn't start" and run["groups"] == []
     with pytest.raises(KeyError):
         run_page.write(tmp_path, "none", HERE.parents[1])
+
+
+def container(tmp_path: Path) -> Path:
+    """Mission Control's container: tools/ at /ifssim_tools and bench.yaml beside it, no repository."""
+    root = tmp_path / "container"
+    shutil.copytree(HERE, root / "ifssim_tools" / "sim_benchmark",
+                    ignore=shutil.ignore_patterns("results", "tests", "__pycache__"))
+    shutil.copy(HERE.parents[1] / "bench.yaml", root / "bench.yaml")
+    return root
+
+
+def test_reports_in_the_containers_layout(tmp_path):
+    root, results = container(tmp_path), tmp_path / "results"
+    jid = queued(results)
+    session = results / "sim_bag" / "lap_1"
+    write(session / "spec.json", {"batch_id": jid})
+    write(session / "perception" / "base" / "perception_sanity.json", record())
+
+    def page() -> dict:
+        script = root / "ifssim_tools" / "sim_benchmark" / "run_page.py"
+        subprocess.run([sys.executable, str(script), jid, "--results", str(results)], check=True, timeout=60)
+        return data(results / ".bench" / "queue" / jid / "results.html")
+
+    got = page()
+    assert got["run"]["failed"] == [] and [r["doc"]["id"] for r in got["reports"]] == ["perception-sanity"]
+
+
+def test_a_failed_report_is_made_again(tmp_path):
+    jid = queued(tmp_path)
+    run = tmp_path / "sim_bag" / "lap_1"
+    write(run / "spec.json", {"batch_id": jid})
+    write(run / "perception_sanity.json", "not json yet")
+    assert data(run_page.write(tmp_path, jid, HERE.parents[1]))["run"]["failed"]
+    write(run / "perception_sanity.json", record())
+    got = data(run_page.write(tmp_path, jid, HERE.parents[1]))
+    assert got["run"]["failed"] == [] and got["reports"]
 
 
 @pytest.mark.parametrize("installed", ["window.Plotly={}", None])
