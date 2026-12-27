@@ -2471,7 +2471,8 @@ void SFSDSBenchPage::Check()
 		Self->CheckErrors.Reset();
 		Self->CheckLabels.Reset();
 		Self->CheckLines.Reset();
-		if (!R.Ok() || !O.IsValid())
+		// An invalid draft answers {"ok": false, "errors": [...]}, which the client calls a failure.
+		if (!O.IsValid() || !O->HasField(TEXT("errors")))
 		{
 			Self->CheckErrors.Add(Self->Unreachable(TEXT("Couldn't check it"), R));
 			return;
