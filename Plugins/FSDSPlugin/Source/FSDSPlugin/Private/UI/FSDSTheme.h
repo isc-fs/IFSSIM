@@ -1,10 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Brushes/SlateColorBrush.h"
 #include "Fonts/CompositeFont.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+#include "Styling/SlateTypes.h"
 #include "Styling/CoreStyle.h"
 
 /**
@@ -36,6 +38,22 @@ namespace FSDSTheme
 	inline const FLinearColor PlainBtn = Rgb(58, 88, 72);
 	// Flat fills (no button brush): a choice that is off, and under the mouse.
 	inline const FLinearColor ChoiceOffHover = Rgb(62, 92, 76);
+
+	/** The main action (START, QUEUE): a flat gold fill with dark text, dim when disabled.
+	 *  Its text takes FSlateColor::UseForeground(). */
+	inline const FButtonStyle& GoldButton()
+	{
+		static const FButtonStyle Style = FButtonStyle()
+			.SetNormal(FSlateColorBrush(Gold))
+			.SetHovered(FSlateColorBrush(Rgb(255, 204, 92)))
+			.SetPressed(FSlateColorBrush(Rgb(217, 156, 22)))
+			.SetDisabled(FSlateColorBrush(Soft))
+			.SetNormalForeground(GreenDeep)
+			.SetHoveredForeground(GreenDeep)
+			.SetPressedForeground(GreenDeep)
+			.SetDisabledForeground(Edge);
+		return Style;
+	}
 
 	/** Weight: "Regular", "Bold", "Title" (Jost) or "Mono". The fonts are bundled
 	 *  (Resources/Fonts); without them, the engine's. */

@@ -272,9 +272,11 @@ TSharedRef<SWidget> SFSDSMenu::MakeChoice(TAttribute<FText> Label, TFunction<boo
 TSharedRef<SWidget> SFSDSMenu::MakeBigButton(const FText& Label, FLinearColor Color, FSimpleDelegate OnClick,
 	TAttribute<bool> Enabled)
 {
+	const bool bGold = Color == FSDSTheme::Gold;   // the main action: its own flat style
 	return SNew(SButton)
 		.IsFocusable(false)
-		.ButtonColorAndOpacity(Color)
+		.ButtonStyle(bGold ? &FSDSTheme::GoldButton() : &FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
+		.ButtonColorAndOpacity(bGold ? FLinearColor::White : Color)
 		.ContentPadding(FMargin(16.f, 10.f))
 		.HAlign(HAlign_Center)
 		.IsEnabled(Enabled)
@@ -284,7 +286,8 @@ TSharedRef<SWidget> SFSDSMenu::MakeBigButton(const FText& Label, FLinearColor Co
 			return FReply::Handled();
 		})
 		[
-			SNew(STextBlock).Text(Label).Font(MenuUi::MenuFont(13, TEXT("Bold"))).ColorAndOpacity(FLinearColor::White)
+			SNew(STextBlock).Text(Label).Font(MenuUi::MenuFont(13, TEXT("Bold")))
+			.ColorAndOpacity(bGold ? FSlateColor::UseForeground() : FSlateColor(FLinearColor::White))
 		];
 }
 
@@ -599,7 +602,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(3, 14, 3, 0)
 				[
-					MakeBigButton(LOCTEXT("Start", "START"), MenuUi::GoBtn,
+					MakeBigButton(LOCTEXT("Start", "START"), FSDSTheme::Gold,
 						FSimpleDelegate::CreateLambda([this]()
 						{
 							if (!Tracks.IsValidIndex(Selected)) return;

@@ -134,6 +134,8 @@ private:
 
 	// --- the draft spec ------------------------------------------------------
 	void PickPreset(const FString& Name);
+	/** The test picked when none is, or the picked one has gone. */
+	FString FirstPick() const;
 	/** The draft's benchmarks.<Bench>, made when bCreate. */
 	TSharedPtr<FJsonObject> BenchObj(const FString& Bench, bool bCreate = false) const;
 	TSharedPtr<FJsonObject> SettingsObj(const FString& Bench, bool bCreate = false) const;

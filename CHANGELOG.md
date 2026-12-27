@@ -16,6 +16,8 @@ shipping pipeline, documentation.
 
 - **Sim menu:** Benchmarks shows why a run can't be queued, not "Couldn't check it: the backend said no"; Settings
   scrolls, so PIPELINE CODE is reachable in a small window; the Track editor's description sits under its title.
+- **Sim menu:** Benchmarks opens on Planning and control, which can be queued without a recorded bag; START and QUEUE
+  are gold, so they no longer look disabled.
 
 ### Changed
 
