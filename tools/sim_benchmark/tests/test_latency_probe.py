@@ -67,7 +67,7 @@ def test_the_total_is_from_arrival_and_the_parts_add_up_to_it():
     assert (row["decode"], row["messages"]) == (2, 2)
     assert row["cones"] == 12
     assert doc["transport_ms"]["mean"] == 2
-    assert doc["over"]["50"] == {"total": 0, "late": 0, "skipped": 0, "replaced": 0, "late_without_timer": 0}
+    assert not any(doc["over"]["50"].values())
 
 
 def test_scans_before_the_car_moves_and_at_the_very_end_are_not_counted():
@@ -78,9 +78,10 @@ def test_scans_before_the_car_moves_and_at_the_very_end_are_not_counted():
     assert doc["over"]["50"]["total"] == 0
 
 
-def test_a_late_a_skipped_and_a_replaced_scan_are_over_and_one_without_a_path_is_not():
+def test_a_late_a_skipped_a_replaced_scan_and_one_without_a_path_are_over():
     doc = lp.record(raw(slow={15: 21, 16: 30}, skipped=(18, 19), replaced=(21,), no_path=(23,)))
-    assert doc["over"]["50"] == {"total": 5, "late": 2, "skipped": 2, "replaced": 1, "late_without_timer": 0}
+    assert doc["over"]["50"] == {"total": 6, "late": 2, "skipped": 2, "replaced": 1, "no_path": 1,
+                                 "late_without_timer": 0, "total_without_timer": 4}
     assert (doc["scans"]["counted"], doc["scans"]["timed"], doc["scans"]["no_path"]) == (25, 21, 1)
     assert doc["worst_scan"]["total"] == 60 and doc["worst_scan"]["slam"] == 35
 
@@ -89,7 +90,50 @@ def test_a_map_planning_never_looked_at_is_skipped_not_without_a_path():
     # planning falls behind, drops 14 and 15, then finds no path for 16
     doc = lp.record(raw(unplanned=(14, 15), no_path=(16, 25)))
     assert [r["t_s"] for r in rows(doc) if r["outcome"] == "skipped"] == [1.4, 1.5]
-    assert doc["scans"]["no_path"] == 2 and doc["over"]["50"]["total"] == doc["over"]["50"]["skipped"] == 2
+    over = doc["over"]["50"]
+    assert doc["scans"]["no_path"] == over["no_path"] == over["skipped"] == 2 and over["total"] == 4
+
+
+def test_a_scan_slam_gave_no_map_for_is_over_not_only_without_a_path():
+    heard = raw()
+    for topic in ("/Conos", "/Path", "/ctrl/cmd_internal"):
+        stamp = heard["stamps"]["/Conos_raw"][20][1]
+        heard["stamps"][topic] = [m for m in heard["stamps"][topic] if m[1] != stamp]
+    doc = lp.record(heard)
+    over = doc["over"]["50"]
+    assert over["skipped"] == over["total"] == over["total_without_timer"] == 1 and doc["scans"]["no_path"] == 0
+
+
+def test_a_replay_that_cant_be_measured_says_why():
+    heard = raw()
+    assert lp.not_measured(heard, lp.record(heard), []) is None
+    assert lp.not_measured(heard, lp.record(heard), ["slam_node"]) == "slam_node died during the replay"
+    cut = raw()
+    last = cut["stamps"][lp.SCAN][-1][0]
+    cut["stamps"]["/ctrl/cmd_internal"] = [m for m in cut["stamps"]["/ctrl/cmd_internal"] if m[0] < last - 3 * lp.NS]
+    assert "control stopped sending commands" in lp.not_measured(cut, lp.record(cut), [])
+    silent = raw()
+    silent["stamps"]["/ctrl/cmd_internal"] = []
+    assert lp.not_measured(silent, lp.record(silent), []) == "control sent no command"
+
+
+def test_the_checks_result_has_the_worst_scan_and_its_slowest_stage():
+    doc = lp.record(raw(slow={15: 75}))
+    doc["replay"] = {"clustering": {"configured": "pypi", "used": "grid"}, "cpu_wait": 0.01}
+    out = lp.result(doc)
+    assert out["not_checked"] is None and out["over"]["50"]["total"] == out["over"]["50"]["late"] == 1
+    assert out["worst"]["total_ms"] == out["total_ms"]["max"] and out["worst"]["slowest"] in lp.PARTS
+    assert out["clustering"]["used"] == "grid"
+    assert lp.result(None, "why")["not_checked"] == "why" and "over" not in lp.result(None, "why")
+
+
+def test_the_clustering_backend_is_the_one_that_ran():
+    fell = "WARNING cluster_backend=pypi unavailable (ModuleNotFoundError()); falling back"
+    assert lp.clustering("pypi", 2, fell, True)["used"] == "grid"
+    assert lp.clustering("pypi", 2, "", False)["used"] == "grid"
+    assert lp.clustering("pypi", 3, "", False)["used"] == "sklearn"
+    assert lp.clustering("pypi", 2, "", True)["used"] == "pypi"
+    assert lp.clustering(None, 2, "", True) is None
 
 
 def test_exactly_the_limit_is_not_over_and_a_slow_stage_is_over_without_the_timer():

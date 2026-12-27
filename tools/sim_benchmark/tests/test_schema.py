@@ -267,12 +267,12 @@ def test_parity_catches_drift(schema: dict) -> None:
 def test_checks_are_exported(schema: dict) -> None:
     checks = {c["id"]: c for c in schema["x-checks"]}
     release = ["release-sim", "release-boards", "release-car"]
-    assert list(checks) == ["perception", "slam", "planning-control", "car-bag", "before-merge", *release, "season"]
+    assert list(checks) == ["perception", "slam", "planning-control", "car-bag", "before-merge", *release, "timing", "season"]
     assert [c for c in checks if checks[c].get("part_of") == "release"] == release
     assert checks["release-sim"]["spec"]["benchmarks"]["missions"]["timeout_s"] == 28800
     assert checks["release-boards"]["spec"]["boards"] == {"mode": "vhil", "system": "ecu-ams-udv"}
     for c in checks.values():
-        assert c["title"] and c["metrics"] and c["reports"], c["id"]
+        assert c["title"] and c["metrics"] and (c["reports"] or c["id"] == "timing"), c["id"]
         assert len(c["metrics"]) == len(set(c["metrics"])), c["id"]
     assert checks["perception"]["spec"]["benchmarks"]["sim_bag"]["only"] == ["perception"]
     assert checks["season"]["spec"]["benchmarks"]["missions"]["settings"]["repeats"] == 5  # the preset's
@@ -294,8 +294,9 @@ def test_check_specs_validate(manifest: mf.Manifest, schema: dict, tmp_path: Pat
         doc = copy.deepcopy(c["spec"])
         if "sim_bag" in doc["benchmarks"]:
             doc["benchmarks"]["sim_bag"]["bags"] = ["bag"]  # picked at launch
-        if "car_bag" in doc["benchmarks"]:
-            doc["benchmarks"]["car_bag"]["bags"] = ["bag"]
+        for name in ("car_bag", "car_timing"):
+            if name in doc["benchmarks"]:
+                doc["benchmarks"][name]["bags"] = ["bag"]
         sp.validate(doc, m)
 
 

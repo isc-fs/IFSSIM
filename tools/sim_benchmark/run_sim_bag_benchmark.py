@@ -25,6 +25,9 @@ scan, nothing about accuracy) and puts the session in ``results/car_bag/``:
 
     python tools/sim_benchmark/run_sim_bag_benchmark.py results/car_bags/<bag> --car --profile
 
+``--car --only timing`` replays that bag through the whole pipeline instead (run_onboard_replay.py --check):
+the time from each scan's arrival to the steering command. For information: it passes or fails nothing.
+
 Anything a single benchmark accepts can be passed with ``--perception-args``
 or ``--slam-args`` (one quoted string each).
 """
@@ -59,9 +62,15 @@ BENCHMARKS = {
         "slam",
         ("/testing_only/track", "/testing_only/odom", "/imu"),
     ),
+    "timing": ("run_onboard_replay.py", "timing", ("/lidar_points", "/imu", "/motor_rpm")),
 }
+CAR = ("perception", "timing")  # what a real car bag can run; timing only there
 # which --pipeline-overrides section each benchmark applies (pipeline_overrides.py)
-COMPONENT = {"perception": "cone_detection", "slam": "slam_node"}
+COMPONENTS = {
+    "perception": ("cone_detection",),
+    "slam": ("slam_node",),
+    "timing": ("cone_detection", "slam_node", "control_node", "odometry_filter_node"),
+}
 # Options both benchmarks take, forwarded to each so their ground truth is gated the same way.
 SHARED = ("gt_range_m", "gt_hfov_deg", "gt_min_range_m", "gt_scan_period_ms")
 
@@ -76,7 +85,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument(
         "--car",
         action="store_true",
-        help="a bag from the real car: perception only, no ground truth needed",
+        help="a bag from the real car: perception (and, with --only timing, the timing check), no ground truth",
     )
     pick = ap.add_argument_group("which benchmarks (default: all)")
     pick.add_argument(
@@ -154,7 +163,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def selected(args: argparse.Namespace) -> list[str]:
-    names = args.only or (["perception"] if args.car else list(BENCHMARKS))
+    names = args.only or (["perception"] if args.car else ["perception", "slam"])
     return [n for n in BENCHMARKS if n in names and n not in args.skip]
 
 
@@ -171,8 +180,10 @@ def command(
 ) -> list[str]:
     script = BENCHMARKS[name][0]
     cmd = [sys.executable, str(HERE / script), str(bag), "--results-root", str(session)]
-    if (overrides or {}).get(COMPONENT[name]):
+    if any((overrides or {}).get(c) for c in COMPONENTS[name]):
         cmd += ["--pipeline-overrides", str(overrides_file(session, name))]
+    if name == "timing":
+        return cmd + ["--check"] + (["--no-docker"] if args.no_docker else [])
     for k in SHARED:
         if getattr(args, k) is not None:
             cmd += [f"--{k.replace('_', '-')}", str(getattr(args, k))]
@@ -211,8 +222,11 @@ def main(argv: list[str] | None = None) -> int:
     bag = resolve_benchmark_path(args.bag)
     names = selected(args)
     kind = "car_bag" if args.car else "sim_bag"
-    if args.car and names != ["perception"]:
-        print("--car runs perception only: a real car bag has no ground truth for SLAM.", file=sys.stderr)
+    if args.car and set(names) - set(CAR):
+        print("--car runs perception and timing only: a real car bag has no ground truth for SLAM.", file=sys.stderr)
+        return 2
+    if not args.car and "timing" in names:
+        print("timing replays a real car bag: add --car.", file=sys.stderr)
         return 2
     if not names:
         print("Nothing to run: --only / --skip leave no benchmark.", file=sys.stderr)
@@ -221,8 +235,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Bag not found: {bag}", file=sys.stderr)
         return 2
     try:
-        overrides = pipeline_overrides.load(args.pipeline_overrides)
-        pipeline_overrides.only(overrides, *(COMPONENT[n] for n in names))
+        used = tuple(c for n in names for c in COMPONENTS[n])
+        overrides = pipeline_overrides.load(args.pipeline_overrides, COMPONENTS["timing"])
+        pipeline_overrides.only(overrides, *used)
     except pipeline_overrides.OverrideError as e:
         print(f"--pipeline-overrides: {e}", file=sys.stderr)
         return 2
@@ -252,10 +267,10 @@ def main(argv: list[str] | None = None) -> int:
 
     session.mkdir(parents=True, exist_ok=True)
     for n in names:
-        if overrides.get(COMPONENT[n]):
+        if mine := {c: overrides[c] for c in COMPONENTS[n] if overrides.get(c)}:
             f = overrides_file(session, n)
             f.parent.mkdir(exist_ok=True)
-            f.write_text(json.dumps({COMPONENT[n]: overrides[COMPONENT[n]]}, indent=2))
+            f.write_text(json.dumps(mine, indent=2))
     # the session's own record; each benchmark also writes one
     run_provenance.record(session)
     doc = {

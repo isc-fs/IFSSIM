@@ -35,7 +35,7 @@ class OverrideError(ValueError):
     pass
 
 
-def load(path: str | Path | None) -> dict[str, dict[str, Any]]:
+def load(path: str | Path | None, components: tuple[str, ...] = COMPONENTS) -> dict[str, dict[str, Any]]:
     """The overrides in ``path`` ({} for none), checked for shape."""
     if not path:
         return {}
@@ -46,9 +46,9 @@ def load(path: str | Path | None) -> dict[str, dict[str, Any]]:
     if not isinstance(data, dict):
         raise OverrideError(f"{path}: expected an object of components")
     for comp, values in data.items():
-        if comp not in COMPONENTS:
+        if comp not in components:
             raise OverrideError(
-                f"{path}: unknown component {comp!r} (known: {', '.join(COMPONENTS)})"
+                f"{path}: unknown component {comp!r} (known: {', '.join(components)})"
             )
         if not isinstance(values, dict):
             raise OverrideError(f"{path}: {comp} must map parameter names to values")

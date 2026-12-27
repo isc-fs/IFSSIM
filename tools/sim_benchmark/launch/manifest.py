@@ -443,7 +443,7 @@ def _checks(doc: Any, reports: set[str], path: Path) -> dict[str, CheckDef]:
     for name, c in (doc or {}).items():
         where = f"{path}: checks.{name}"
         c = c or {}
-        missing = [k for k in ("title", "metrics", "reports") if not c.get(k)]
+        missing = [k for k in ("title", "metrics") if not c.get(k)] + ([] if "reports" in c else ["reports"])
         if missing:
             raise ManifestError(f"{where}: {', '.join(missing)} is required")
         if bool(c.get("spec")) == bool(c.get("preset")):

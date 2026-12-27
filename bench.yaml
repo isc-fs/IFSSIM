@@ -232,6 +232,20 @@ checks:
       - perception/n_cones_mean
       - perception/proc_p99_ms
     reports: [perception-sanity, timing]
+  timing:
+    title: Timing
+    about: >-
+      From a LiDAR scan's arrival to the steering command, on a real car recording, against 50 ms. For
+      information: it passes or fails nothing. Not checked on the car's computer.
+    spec:
+      benchmarks:
+        car_timing: {bags: []}
+    metrics: # shown on the job's page; none decides
+      - latency/arrival_to_cmd_max_ms
+      - latency/n_arrival_over_50ms
+      - latency/n_arrival_over_100ms
+      - latency/n_arrival_over_50ms_no_wait
+    reports: [] # the job's page shows the numbers itself
   season:
     title: Season
     about: "Nothing: it tracks dev, every Monday."
@@ -326,6 +340,25 @@ benchmarks:
         type: boolean
         flag: --profile
         help: perception per-stage timings
+  car_timing:
+    title: Timing on a real car bag
+    description: >-
+      One bag recorded on the real car replayed through the whole pipeline: the time from each LiDAR scan's
+      arrival to the steering command, against 50 ms. For information: it passes or fails nothing.
+    command:
+      - python3
+      - tools/sim_benchmark/run_sim_bag_benchmark.py
+      - "{bag}"
+      - --car
+      - --only
+      - timing
+      - --results-root
+      - "{results}"
+    bags: car
+    overrides_flag: --pipeline-overrides
+    overrides_for: [cone_detection, slam_node, control_node, odometry_filter_node]
+    needs_topics: [/lidar_points, /imu, /motor_rpm]
+    timeout_s: 3600
   missions:
     title: Mission benchmarks
     description: >-
