@@ -260,3 +260,16 @@ def test_commits_of_a_branch_or_a_pr(results, monkeypatch):
     assert "sha=feat%2Fa" in seen[-1]
     pr = bq.commits("isc-fs/IFS09-DV-PIPELINE", "#88")
     assert "pulls/88/commits" in seen[-1] and [c["sha"] for c in pr["commits"]] == ["ddddddd", "ccccccc"]  # newest first
+
+
+def test_a_finished_local_run_gets_its_results_page(results):
+    jid = bq.localq().enqueue(results, {"benchmarks": {"missions": {}}}, requested_by="t", name="x")
+    with pytest.raises(bq.LaunchError) as e:
+        bq.results_page(jid)
+    assert e.value.status_code == 409  # not finished
+    bq.localq().set_state(results, jid, state="failed", error="boom")
+    assert bq.results_page(jid) == {"file": "results.html"}
+    assert "Failed: boom" in (results / ".bench" / "queue" / jid / "results.html").read_text()
+    for bad in ("none", "../x", ".hidden"):
+        with pytest.raises(bq.LaunchError):
+            bq.results_page(bad)

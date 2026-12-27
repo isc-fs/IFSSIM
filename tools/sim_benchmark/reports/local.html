@@ -1,4 +1,5 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+__CSP__
 <title>Benchmark reports</title>
 <style>
 :root { color-scheme: light dark; }
@@ -13,18 +14,84 @@ h1, h2 { font-family: Jost, "Century Gothic", Futura, "Trebuchet MS", Arial, san
 .fig { background: var(--card); border: 1px solid var(--line); } .fig img { max-width: 100%; }
 table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--line); }
 article { min-width: 0; } .wide { overflow-x: auto; }
+#all h1 { font-size: 1.4rem; } #run { max-width: 70rem; } .verdict { font-size: 1.2rem; font-weight: 600; margin: .2rem 0; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+.maps { display: flex; flex-wrap: wrap; gap: 1rem; } .maps > div { flex: 1 1 18rem; max-width: 34rem; }
+svg.map { width: 100%; max-height: 26rem; background: var(--card); border: 1px solid var(--line); }
+.maps img { max-width: 100%; } summary { cursor: pointer; }
 </style>
+<div id=run></div>
 <div id=all></div>
-<script src="__PLOTLY__" integrity="__SRI__" crossorigin="anonymous"></script>
+__PLOTLY__
 <script>
 "use strict";
 const D = __DATA__, dark = matchMedia("(prefers-color-scheme: dark)");
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 const paint = (v) => typeof v === "string" ? (v[0] === "$" && D.colours[v.slice(1)] ? D.colours[v.slice(1)][+dark.matches] : v)
   : Array.isArray(v) ? v.map(paint) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, paint(x)])) : v;
+const cell = (v) => v === null || v === undefined ? "–" : typeof v === "number" ? String(Math.round(v * 1000) / 1000) : v;
+function table(columns, rows) {
+  const w = el("div", "wide"), t = el("table"), h = el("tr"); w.append(t); t.append(h);
+  columns.forEach((c) => h.append(el("th", "", c)));
+  for (const r of rows) { const tr = el("tr"); r.forEach((c) => tr.append(el("td", "", cell(c)))); t.append(tr); }
+  return w;
+}
+// cones (by the sim's colour code) and the driven path, north up: as the benchweb's result page draws it
+const CONES = ["#c9a200", "#2563eb", "#e8590c", "#7c7c7c"];
+function map(d) {
+  const s = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const pts = [...d.cones, ...d.path];
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const ext = Math.max(x1 - x0, y1 - y0, 10), pad = ext * 0.06, r = ext * 0.007;
+  const svg = s("svg", { viewBox: `${x0 - pad} ${-(y1 + pad)} ${x1 - x0 + 2 * pad} ${y1 - y0 + 2 * pad}`, class: "map", role: "img", "aria-label": "track map: cones and the driven path" });
+  for (const [x, y, c] of d.cones) svg.append(s("circle", { cx: x, cy: -y, r, fill: CONES[c] || CONES[3] }));
+  if (d.path.length > 1) {
+    svg.append(s("polyline", { points: d.path.map(([x, y]) => `${x},${-y}`).join(" "), fill: "none", stroke: "currentColor", "stroke-width": r * 0.9 }));
+    const a = d.path[0], b = d.path[d.path.length - 1];
+    svg.append(s("circle", { cx: a[0], cy: -a[1], r: r * 2.2, fill: "var(--ok)" }), s("circle", { cx: b[0], cy: -b[1], r: r * 2.2, fill: "var(--bad)" }));
+  }
+  return svg;
+}
+function summary() {
+  const run = D.run, top = document.getElementById("run");
+  if (!run) return;
+  document.title = run.title;
+  top.replaceChildren(el("h1", "", run.title), el("p", "verdict " + run.level, run.verdict), el("p", "sub", run.sub));
+  for (const g of run.groups) {
+    top.append(el("h2", "", g.title), table(g.columns, g.rows));
+    if (g.maps.length) {
+      const m = el("div", "maps"); top.append(m);
+      for (const x of g.maps) {
+        const d = el("div"); m.append(d);
+        if (x.cones.length || x.path.length) d.append(el("p", "note", x.label + " · from green (start) to red (end), north up"), map(x));
+        for (const src of x.pictures) { const i = el("img"); i.src = src; i.alt = "map from the benchmark, " + x.label; d.append(i); }
+      }
+    }
+  }
+  if (D.reports.length) top.append(el("h2", "", "Reports"));
+  for (const f of run.failed) top.append(el("p", "bad", "A report couldn't be made: " + f));
+}
+// A browser keeps about 16 WebGL views and a run can have more 3D charts: a chart is drawn when it
+// comes near the screen, and the ones off screen are taken down past MAX_LIVE.
+const MAX_LIVE = 8, charts = new Map(), live = [];
+const watcher = new IntersectionObserver((seen) => {
+  for (const s of seen) {
+    const c = charts.get(s.target); c.near = s.isIntersecting;
+    if (!c.near || live.includes(s.target)) continue;
+    c.draw(); live.push(s.target);
+    while (live.length > MAX_LIVE) {
+      const old = live.findIndex((x) => !charts.get(x).near);
+      if (old < 0) break;
+      const [gone] = live.splice(old, 1); Plotly.purge(gone);
+    }
+  }
+}, { rootMargin: "300px" });
 function draw() {
   for (const [k, v] of Object.entries(D.colours)) document.documentElement.style.setProperty("--" + k, v[+dark.matches]);
   const all = document.getElementById("all"); all.replaceChildren();
+  watcher.disconnect(); charts.clear(); for (const d of live.splice(0)) Plotly.purge(d);
+  summary();
   for (const { doc, figures } of D.reports) {
     const a = el("article"); all.append(a);
     a.append(el("h1", "", doc.title), el("p", "sub", doc.id + (doc.subject ? " · " + doc.subject : "")));
@@ -34,21 +101,24 @@ function draw() {
       a.append(el("h2", "", s.title), el("p", "", s.text || ""));
       const f = s.figure && figures[s.figure];
       if (typeof f === "string") { const d = el("div", "fig"), i = el("img"); i.src = f; i.alt = s.title; d.append(i); a.append(d); }
-      else if (f && !window.Plotly) a.append(el("p", "note", "This chart needs Plotly, which didn't load: it comes from " + "__PLOTLY__" + ", so the page needs internet."));
+      else if (f && !window.Plotly) a.append(el("p", "note", "This chart can't be drawn: the chart library didn't load."));
       else if (f) {
         const d = el("div", "fig"); a.append(d);
-        const narrow = d.clientWidth < 600 ? f.narrow : {}, { height, ...more } = narrow;
-        const base = { paper_bgcolor: "$card", plot_bgcolor: "$card", font: { color: "$fg", family: "IBM Plex Sans, Segoe UI, Arial", size: 12 }, height: height || f.height };
-        Plotly.newPlot(d, paint(f.data), paint({ ...base, ...f.layout }), { responsive: true, displaylogo: false })
-          .then(() => Object.keys(more).length && Plotly.relayout(d, paint(more)));
+        d.style.minHeight = (f.height || 480) + "px";
+        charts.set(d, { draw() {
+          const narrow = d.clientWidth < 600 ? f.narrow || {} : {}, { height, ...more } = narrow;
+          const base = { paper_bgcolor: "$card", plot_bgcolor: "$card", font: { color: "$fg", family: "IBM Plex Sans, Segoe UI, Arial", size: 12 }, height: height || f.height };
+          Plotly.newPlot(d, paint(f.data), paint({ ...base, ...f.layout }), { responsive: true, displaylogo: false })
+            .then(() => Object.keys(more).length && Plotly.relayout(d, paint(more)));
+        } });
+        watcher.observe(d);
       }
       if (s.table) {
-        const w = el("div", "wide"), t = el("table"), h = el("tr"); w.append(t); t.append(h); a.append(w);
-        s.table.columns.forEach((c) => h.append(el("th", "", c)));
-        for (const r of s.table.rows) { const tr = el("tr"); r.forEach((c) => tr.append(el("td", "", c === null ? "–" : c))); t.append(tr); }
+        const d = el("details"); d.append(el("summary", "", `Table (${s.table.rows.length} rows)`), table(s.table.columns, s.table.rows)); a.append(d);
       }
     }
   }
 }
+if (D.run) document.getElementById("all").style.gridTemplateColumns = "minmax(0, 70rem)";
 draw(); dark.addEventListener("change", draw);
 </script></html>

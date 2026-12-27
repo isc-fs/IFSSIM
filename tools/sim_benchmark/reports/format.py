@@ -33,7 +33,8 @@ from typing import Any
 
 FORMAT = 1
 FIGURE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(json|svg|png)")
-# only for the local page; the benchweb serves its own copy
+# only for the local pages: from the installed plotly package, written into the page so it opens with no
+# internet; without the package, from the web. The benchweb serves its own copy.
 PLOTLY_JS = "https://cdn.plot.ly/plotly-4.1.1.min.js"
 PLOTLY_SRI = "sha384-AFNp2MtSm5/oZbEs/J19F/Ah57MEiVsoed8nE3fq2Wnccdl1u/EkyJ9XKKU8rt7+"
 
@@ -131,8 +132,8 @@ def check(folder: Path) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------- the local page
-def local_page(out: Path, folders: list[Path]) -> Path:
-    """``<out>/index.html``: these reports on one page, side by side when there are several."""
+def page_data(folders: list[Path]) -> list[dict[str, Any]]:
+    """Each report with its figures' data, for the local page."""
     import base64
 
     reports = []
@@ -146,13 +147,46 @@ def local_page(out: Path, folders: list[Path]) -> Path:
             raw = (folder / "figures" / name).read_bytes()
             if name.endswith(".json"):
                 figs[name] = json.loads(raw)
+                figs[name].get("layout", {}).pop("images", None)  # a chart loads nothing from elsewhere
             else:
                 mime = "image/svg+xml" if name.endswith(".svg") else "image/png"
                 figs[name] = f"data:{mime};base64,{base64.b64encode(raw).decode()}"
         reports.append({"doc": doc, "figures": figs})
+    return reports
+
+
+def installed_plotly() -> str | None:
+    """plotly.min.js of the installed ``plotly`` package, or None."""
+    try:
+        from importlib.resources import files
+
+        return (files("plotly") / "package_data" / "plotly.min.js").read_text(encoding="utf-8")
+    except (ImportError, OSError):
+        return None
+
+
+# nothing on an inlined page may come from the network
+CSP = ('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' '
+       '\'unsafe-eval\'; style-src \'unsafe-inline\'; img-src data: blob:; worker-src blob:">')
+
+
+def render(data: dict[str, Any]) -> str:
+    """local.html with ``data`` (reports, and a run's summary for run_page.py) in it."""
+    charts = any(name.endswith(".json") for r in data["reports"] for name in r["figures"])
+    js = installed_plotly() if charts else None
+    if js is not None or not charts:
+        csp, tag = CSP, f"<script>{js}</script>" if js else ""
+    else:
+        csp, tag = "", f'<script src="{PLOTLY_JS}" integrity="{PLOTLY_SRI}" crossorigin="anonymous"></script>'
     # "</script>" inside a string would end the script element
-    data = json.dumps({"reports": reports, "colours": COLOURS}, separators=(",", ":")).replace("<", "\\u003c")
+    text = json.dumps({**data, "colours": COLOURS}, separators=(",", ":")).replace("<", "\\u003c")
+    page = (Path(__file__).parent / "local.html").read_text(encoding="utf-8")
+    # the data last: nothing in it is taken for a placeholder
+    return page.replace("__CSP__", csp).replace("__PLOTLY__", tag).replace("__DATA__", text)
+
+
+def local_page(out: Path, folders: list[Path]) -> Path:
+    """``<out>/index.html``: these reports on one page, side by side when there are several."""
     path = out / "index.html"
-    path.write_text((Path(__file__).parent / "local.html").read_text(encoding="utf-8")
-                    .replace("__PLOTLY__", PLOTLY_JS).replace("__SRI__", PLOTLY_SRI).replace("__DATA__", data), encoding="utf-8")
+    path.write_text(render({"reports": page_data(folders)}), encoding="utf-8")
     return path

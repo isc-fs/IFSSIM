@@ -1969,6 +1969,15 @@ def bench_cancel(job_id: str):
     return {"id": job_id, "state": state}
 
 
+@app.post("/api/bench/results/{job_id}/page", dependencies=[Depends(require_api_key)])
+def bench_results_page(job_id: str):
+    """Write a finished local run's results page, which opens with no internet."""
+    try:
+        return _bench.results_page(job_id)
+    except _bench.LaunchError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e))
+
+
 @app.get("/api/bench/rig")
 def bench_rig():
     """What this machine can run now (sim, Docker, LattePanda, HIL), for the component boxes."""

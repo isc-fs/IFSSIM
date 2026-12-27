@@ -7,5 +7,6 @@ shapely>=2.1.2
 gpxpy>=1.6.2
 pyyaml>=6.0  # bench_queue.presets() and launch/rig.py
 httpx>=0.27  # benchweb_link.py: tools/ifsbench's client
+plotly>=6  # run_page.py writes plotly.min.js into a results page, so it opens with no internet
 # --- Dev / CI ---
 pytest>=8.0
