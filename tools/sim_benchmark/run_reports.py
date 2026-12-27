@@ -96,6 +96,16 @@ def make(report: mf.ReportDef, script: Path, runs: list[Path], dest: Path,
     return None
 
 
+def script_path(m: mf.Manifest, script: str) -> Path:
+    """Where a report's script is. bench.yaml names it from the repository's root; Mission Control's
+    container has no repository, only tools/ (at /ifssim_tools) with this file in it."""
+    path = m.root / script
+    parts = Path(script).parts
+    if not path.is_file() and parts[:1] == ("tools",):
+        return HERE.parent.joinpath(*parts[1:])
+    return path
+
+
 def run(m: mf.Manifest, roots: list[tuple[str, Path]], out: Path, only: list[str] | None = None,
         compare: Path | None = None) -> list[dict[str, Any]]:
     """Every report of the runs under ``roots`` ((name, folder) pairs); what was made, in order. ``compare``:
@@ -121,7 +131,7 @@ def run(m: mf.Manifest, roots: list[tuple[str, Path]], out: Path, only: list[str
             while s in used:
                 s, k = f"{base}-{k}", k + 1
             used.add(s)
-            error = make(rep, m.root / rep.script, folders, out / name / s, others)
+            error = make(rep, script_path(m, rep.script), folders, out / name / s, others)
             made.append({"id": name, "run": label, "path": f"{name}/{s}", "error": error})
             print(f"{name}: {label}: " + (f"FAILED: {error}" if error else "ok"), flush=True)
     return made
