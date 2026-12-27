@@ -117,6 +117,17 @@ def test_names_follow_the_benchwebs_rule():
         assert bq.job_name(c["spec"], c["code"], c.get("check"), c.get("base")) == c["name"], c["why"]
 
 
+def test_planning_and_control_changed_is_named_by_what_it_drives():
+    def spec(**settings):
+        return {"benchmarks": {"missions": {"settings": settings}}}
+
+    base = spec(missions="autocross", tracks="a.csv")
+    name = lambda s: bq.launch_name(s, {}, "planning-control", base)  # noqa: E731
+    assert name(spec(missions="autocross", tracks="b.csv")).startswith("planning control")
+    assert name(spec(missions="trackdrive", tracks="a.csv")).startswith("trackdrive")
+    assert name(spec(missions="autocross")).startswith("autocross")
+
+
 def test_a_preset_that_isnt_yaml_says_so(tmp_path, monkeypatch):
     (tmp_path / "good.yaml").write_text("# Fine.\nname: good\nbenchmarks: {missions: {}}\n")
     (tmp_path / "bad.yaml").write_text("name: [\n")

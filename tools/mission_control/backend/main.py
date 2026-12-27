@@ -1952,7 +1952,7 @@ class BenchName(BaseModel):
 def bench_name(req: BenchName):
     """The name a launch gets until someone types one: the benchweb's rule (tools/ifsbench/naming.py)."""
     try:
-        return {"name": _bench.job_name(req.spec, req.code, req.check, req.base)}
+        return {"name": _bench.launch_name(req.spec, req.code, req.check, req.base)}
     except _benchweb.LinkError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e))
     except (AttributeError, TypeError, KeyError, IndexError) as e:

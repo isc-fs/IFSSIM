@@ -669,6 +669,22 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 							.ColorAndOpacity_Lambda([this]() { return FSlateColor(bCheckOk && NeverHere().IsEmpty() ? BenchUi::Muted : BenchUi::Bad); })
 							.Font(BenchUi::Font(10)).AutoWrapText(true)
 						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+						[
+							SNew(STextBlock)
+							.Text_Lambda([this]()
+							{
+								TArray<FString> From = ChosenOverrides;
+								if (Draft->HasField(TEXT("pipeline")) || Draft->HasField(TEXT("sweep"))) From.Insert(TEXT("the preset's own"), 0);
+								return FText::FromString(TEXT("With parameter changes: ") + FString::Join(From, TEXT(", ")));
+							})
+							.Visibility_Lambda([this]()
+							{
+								return ChosenOverrides.Num() > 0 || Draft->HasField(TEXT("pipeline")) || Draft->HasField(TEXT("sweep"))
+									? EVisibility::Visible : EVisibility::Collapsed;
+							})
+							.ColorAndOpacity(BenchUi::Accent).Font(BenchUi::Font(10, TEXT("Bold"))).AutoWrapText(true)
+						]
 						+ SVerticalBox::Slot().AutoHeight() [ SAssignNew(BwBox, SVerticalBox) ]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
 						[
@@ -959,6 +975,7 @@ void SFSDSBenchPage::PickPreset(const FString& Name)
 	bNameTouched = false;
 	DraftName.Reset();
 	bTracksOpen = false;
+	ChosenOverrides.Reset();   // parameter changes belong to the test they were picked for
 	CheckDueAt = FPlatformTime::Seconds();   // check the preset as it is
 	bChecked = false;
 	FillBags();
@@ -2079,8 +2096,9 @@ TSharedRef<SWidget> SFSDSBenchPage::MakePicker()
 				{
 					if (bPickerLoading) return LOCTEXT("AskingGitHub", "Asking GitHub...");
 					if (!PickerError.IsEmpty()) return FText::FromString(PickerError);
-					return FText::Format(LOCTEXT("BranchHelp", "Type to see the matching ones: {0} open {0}|plural(one=PR,other=PRs), {1} branches. Empty: the default branch."),
-						FText::AsNumber(PickerPulls.Num()), FText::AsNumber(PickerBranches.Num()));
+					return FText::Format(LOCTEXT("BranchHelp", "Type to see the matching ones: {0} open {0}|plural(one=PR,other=PRs), {1} branches. Empty: {2}."),
+						FText::AsNumber(PickerPulls.Num()), FText::AsNumber(PickerBranches.Num()),
+						FText::FromString(PickerDefault));
 				}))
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
@@ -2485,6 +2503,8 @@ void SFSDSBenchPage::RebuildPresets()
 			[this, Name = P.Name]() { PickPreset(Name); }, FText::FromString(P.About), true, P.bOwn ? 10 : 12);
 		(P.bOwn ? OwnBox : PresetBox)->AddSlot() [ Card ];
 	}
+	// The picked preset went (signed out, deleted on the benchweb): back to the first test.
+	if (!PresetName.IsEmpty() && !Chosen() && Presets.Num() > 0) PickPreset(Presets[0].Name);
 }
 
 void SFSDSBenchPage::FetchOwnPresets()

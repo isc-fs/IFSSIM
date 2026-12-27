@@ -419,6 +419,23 @@ def job_name(spec: dict[str, Any], code: dict[str, Any] | None = None, check: st
     return naming.job_name(spec, code, check, base)
 
 
+def launch_name(spec: dict[str, Any], code: dict[str, Any] | None = None, check: str | None = None,
+                base: dict[str, Any] | None = None) -> str:
+    """:func:`job_name` as a launch asks for it (benchweb/launch.py's ``name``)."""
+    if check == "planning-control" and base is not None and not _as_the_check(spec, base):
+        check, base = None, None  # another mission, or no tracks: named by what it drives
+    return job_name(spec, code, check, base)
+
+
+def _as_the_check(spec: dict[str, Any], base: dict[str, Any]) -> bool:
+    """benchweb/launch.py's rule: the mission planning-control drives, on tracks it names."""
+    def of(s: dict[str, Any]) -> tuple[Any, bool]:
+        got = ((s.get("benchmarks") or {}).get("missions") or {}).get("settings") or {}
+        return got.get("missions"), bool(got.get("tracks"))
+
+    return "missions" not in (spec.get("benchmarks") or {}) or of(spec) == of(base)
+
+
 # ------------------------------------------------------------------ checking and queueing
 class LaunchError(ValueError):
     """A launch request that can't be queued (HTTP 400, or 501 for a target to come)."""
