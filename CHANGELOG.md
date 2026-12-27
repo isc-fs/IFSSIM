@@ -12,6 +12,11 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sim menu:** Benchmarks shows why a run can't be queued, not "Couldn't check it: the backend said no"; Settings
+  scrolls, so PIPELINE CODE is reachable in a small window; the Track editor's description sits under its title.
+
 ### Changed
 
 - **The sim's menu is clearer and in the team's style.** Benchmarks comes first, then Drive, Track editor and

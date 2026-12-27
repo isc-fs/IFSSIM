@@ -222,7 +222,7 @@ TSharedRef<SWidget> SFSDSMenu::GraphicsRow(const FText& Label, const TArray<FGra
 	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 		[
-			SNew(SBox).WidthOverride(200.f)
+			SNew(SBox).WidthOverride(230.f)
 			[
 				SNew(STextBlock).Text(Label).Font(MenuUi::MenuFont(11, TEXT("Bold"))).ColorAndOpacity(MenuUi::Ink)
 			]
@@ -908,7 +908,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
-				SNew(SBox).WidthOverride(200.f)
+				SNew(SBox).WidthOverride(230.f)
 				[
 					SNew(STextBlock).Text(Key).Font(MenuUi::MenuFont(11, TEXT("Bold"))).ColorAndOpacity(MenuUi::Ink)
 				]
@@ -927,7 +927,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 	Row(LauncherKey, LOCTEXT("KPanelW", "Mission Control panel (for engineers)"));
 	Row(LOCTEXT("KPad", "Gamepad"), LOCTEXT("KPadW", "Right trigger throttle, left trigger brake, left stick steer"));
 
-	return SNew(SVerticalBox)
+	TSharedRef<SVerticalBox> Content = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(STextBlock).Text(LOCTEXT("SettingsTitle", "Settings"))
@@ -946,7 +946,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
-				SNew(SBox).WidthOverride(200.f)
+				SNew(SBox).WidthOverride(230.f)
 				[
 					SNew(STextBlock).Text(LOCTEXT("MenuFps", "Menu frame rate"))
 					.Font(MenuUi::MenuFont(11, TEXT("Bold"))).ColorAndOpacity(MenuUi::Ink)
@@ -982,7 +982,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
-				SNew(SBox).WidthOverride(200.f)
+				SNew(SBox).WidthOverride(230.f)
 				[
 					SNew(STextBlock).Text(LOCTEXT("HudDetail", "What it shows"))
 					.Font(MenuUi::MenuFont(11, TEXT("Bold"))).ColorAndOpacity(MenuUi::Ink)
@@ -1074,7 +1074,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
-				SNew(SBox).WidthOverride(200.f)
+				SNew(SBox).WidthOverride(230.f)
 				[
 					SNew(STextBlock).Text(LOCTEXT("UThis", "This build")).Font(MenuUi::MenuFont(11, TEXT("Bold"))).ColorAndOpacity(MenuUi::Ink)
 				]
@@ -1242,6 +1242,8 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 				"to skip this menu, or set \"Menu\": {\"Enabled\": false}."))
 			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
 		];
+	// Taller than a 900-pixel window: without this the last sections are out of reach.
+	return SNew(SScrollBox) + SScrollBox::Slot() [ Content ];
 }
 
 // ---------------------------------------------------------------------------

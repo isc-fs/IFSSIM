@@ -188,11 +188,6 @@ void SFSDSTrackEditor::Construct(const FArguments& InArgs)
 TSharedRef<SWidget> SFSDSTrackEditor::BuildLeft()
 {
 	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
-		[
-			SNew(STextBlock).Text(LOCTEXT("About", "Draw or generate tracks, to drive and to benchmark on."))
-			.Font(EditorUi::EdFont(10)).ColorAndOpacity(EditorUi::Muted)
-		]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
@@ -232,6 +227,11 @@ TSharedRef<SWidget> SFSDSTrackEditor::BuildLeft()
 			[
 				EditorUi::Button(LOCTEXT("New", "New track"), EditorUi::PlainBtn, [this]() { NewTrack(); })
 			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 6)
+		[
+			SNew(STextBlock).Text(LOCTEXT("About", "Draw or generate tracks, to drive and to benchmark on."))
+			.Font(EditorUi::EdFont(10)).ColorAndOpacity(EditorUi::Muted)
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f).Padding(0, 10, 0, 0)
 		[
