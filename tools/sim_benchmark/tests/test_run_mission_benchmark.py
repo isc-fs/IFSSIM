@@ -257,7 +257,7 @@ class FakeDocker:
                 raise rmb.BenchmarkError("docker run: timed out")
             if self.wipe_fails:
                 code, err = 1, "docker: no such image"
-        elif args[0] == "cp":  # the recording, copied out of the stack
+        elif args[0] == "cp" and ":" in args[1]:  # the recording, copied out of the stack
             bag = Path(args[2])
             bag.mkdir(parents=True)
             (bag / "metadata.yaml").write_text(
@@ -1154,7 +1154,8 @@ def test_each_run_is_recorded_without_point_clouds_and_counted(tmp_path, world, 
     topics = json.loads(man.read_text())["recording"]["topics"]
     assert topics["/odom"] == 7 and topics["/Path"] == 0 and set(topics) == set(rmb.BAG_TOPICS)
     assert not [t for t in rmb.BAG_TOPICS if "lidar" in t]
-    [rec] = [c for c in docker.calls if c[:2] == ["exec", "-d"]]
+    [rec, probe] = [c for c in docker.calls if c[:2] == ["exec", "-d"]]
+    assert "latency_probe.py" in probe[-1]
     assert rec[2] == rmb.CONTAINER and "ros2 bag record -s mcap " in rec[-1] and " -a" not in rec[-1]
 
 
@@ -1174,7 +1175,7 @@ def test_a_cancelled_run_stops_the_recorder_in_the_running_stack(tmp_path, world
         _run(tmp_path, world, stack="running")
     [kill] = _kills(docker)
     assert kill[1] == "ifssim-dv_pipeline_stack-1"
-    assert not [c for c in docker.calls if c[0] == "cp"]
+    assert not [c for c in docker.calls if c[0] == "cp" and ":" in c[1]]  # no bag copied out
 
 
 def test_the_recordings_timing_joins_the_results(tmp_path, world, docker, monkeypatch):
@@ -1201,7 +1202,7 @@ def test_a_recording_that_cant_be_read_only_warns(tmp_path, world):
 
 def test_a_truncated_recording_only_warns(tmp_path, world, docker, monkeypatch):
     def cp(*args, timeout=120.0):
-        if args[0] != "cp":
+        if args[0] != "cp" or ":" not in args[1]:
             return docker(*args, timeout=timeout)
         Path(args[2]).mkdir(parents=True)
         (Path(args[2]) / "metadata.yaml").write_text("rosbag2_bagfile_information: {topics: [")
@@ -1216,8 +1217,8 @@ def test_a_truncated_recording_only_warns(tmp_path, world, docker, monkeypatch):
 
 def test_the_recording_leaves_the_stack_once_copied(tmp_path, world, docker):
     _run(tmp_path, world)
-    after = docker.calls[[c[0] for c in docker.calls].index("cp") + 4]  # timing, SLAM's error and the driving are read in between
-    assert after == ["exec", rmb.CONTAINER, "rm", "-rf", rmb.BAG_IN_STACK]
+    after = docker.calls[[c[0] == "cp" and ":" in c[1] for c in docker.calls].index(True) + 4]  # timing, SLAM's error and the driving are read in between
+    assert after == ["exec", rmb.CONTAINER, "rm", "-rf", rmb.BAG_IN_STACK, rmb.PROBE_IN_STACK]
 
 
 def test_what_the_recording_says_is_added_to_the_run(tmp_path, world, docker, monkeypatch):
@@ -1278,3 +1279,23 @@ def test_every_sweep_point_and_repeat_keeps_its_own_results(tmp_path, world, mon
         (f"{base}@motion_model=odom", f"{base}@motion_model=odom", 1),
         (f"{base}@motion_model=odom@rep2", f"{base}@motion_model=odom", 2),
     ]
+
+
+def test_the_probe_notes_arrivals_and_stops_with_the_recorder(tmp_path, world, docker, monkeypatch):
+    stamp = 100_000_000
+    heard = {"stamps": {"/lidar_points": [[1_000_000, stamp, 0]], "/ctrl/cmd_internal": [[31_000_000, stamp, 0]]}}
+
+    def timed(*args, timeout=120.0):
+        r = docker(*args, timeout=timeout)
+        if "timing.json" in args[-1]:
+            r.stdout = json.dumps({"clock": [], "speed": [], "ms": {}, "stamps": {"/Conos_raw": [[2, stamp, 3]]}})
+        elif args[-1].endswith("arrivals.json") and args[2] == "cat":
+            r.stdout = json.dumps(heard)
+        return r
+
+    monkeypatch.setattr(rmb, "docker", timed)
+    _run(tmp_path, world)
+    [doc] = (tmp_path / "results").glob("mission/*/*/seed*/timing.json")
+    assert json.loads(doc.read_text())["scans"]["rows"][0][-1] == 30
+    assert any(c[0] == "exec" and "latency_probe.py /tmp" in c[-1] for c in docker.calls)
+    assert all("kill -INT $q" in k[-1] for k in _kills(docker))

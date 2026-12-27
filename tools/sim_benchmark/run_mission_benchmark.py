@@ -88,6 +88,7 @@ from typing import Any
 import yaml
 
 import driving_metrics
+import latency_probe
 import slam_drift
 import timing_metrics
 from common import cpu_pressure_us
@@ -908,9 +909,12 @@ ROS_IN_STACK = (
 )
 BAG_IN_STACK = "/tmp/bench_bag"  # inside the stack's container, copied to the run's folder after
 
+PROBE_IN_STACK = "/tmp/bench_probe"  # latency_probe.py and what it imports; it writes arrivals.json there
+
 
 def start_recording(container: str, log) -> None:
-    """``ros2 bag record`` of ``BAG_TOPICS`` in the stack's container. Never fails the run."""
+    """``ros2 bag record`` of ``BAG_TOPICS`` in the stack's container, and next to it latency_probe.py, which
+    notes when each scan and command arrives (the recording has no point clouds). Never fails the run."""
     record = (
         f"{ROS_IN_STACK} && "
         f"rm -rf {BAG_IN_STACK} && echo $$ > {BAG_IN_STACK}.pid && "
@@ -923,6 +927,15 @@ def start_recording(container: str, log) -> None:
             log(f"warning: the run isn't recorded: {(r.stderr or r.stdout).strip()[:200]}")
     except BenchmarkError as e:
         log(f"warning: the run isn't recorded: {e}")
+    try:
+        docker("exec", container, "bash", "-c", f"rm -rf {PROBE_IN_STACK} && mkdir {PROBE_IN_STACK}")
+        for mod in (latency_probe, timing_metrics):
+            docker("cp", mod.__file__, f"{container}:{PROBE_IN_STACK}/")
+        docker("exec", "-d", container, "bash", "-c",
+               f"{ROS_IN_STACK} && echo $$ > {PROBE_IN_STACK}/pid && "
+               f"exec python3 {PROBE_IN_STACK}/latency_probe.py {PROBE_IN_STACK}/arrivals.json")
+    except BenchmarkError as e:
+        log(f"warning: the scans' arrivals aren't noted: {e}")
 
 
 def add_metrics(container: str, run_dir: Path, log) -> None:
@@ -935,7 +948,10 @@ def add_metrics(container: str, run_dir: Path, log) -> None:
                        timeout=300)
             if r.returncode != 0:
                 raise BenchmarkError((r.stderr or r.stdout).strip()[-300:])
-            doc = mod.record(json.loads(r.stdout), f"{run_dir.parents[1].name} · {run_dir.name}")
+            raw = json.loads(r.stdout)
+            if mod is timing_metrics:
+                raw["arrivals"] = read_arrivals(container, log)
+            doc = mod.record(raw, f"{run_dir.parents[1].name} · {run_dir.name}")
             results = json.loads((run_dir / "results.json").read_text()) | mod.numbers(doc)
         except (BenchmarkError, OSError, ValueError, KeyError, TypeError, ZeroDivisionError) as e:
             log(f"warning: this run's {what} isn't measured: {e}")
@@ -944,15 +960,26 @@ def add_metrics(container: str, run_dir: Path, log) -> None:
         (run_dir / "results.json").write_text(json.dumps(results, indent=2))
 
 
+def read_arrivals(container: str, log) -> dict:
+    """What the probe heard; {} (the time from arrival is "not measured") when it wrote nothing."""
+    try:
+        return json.loads(docker("exec", container, "cat", f"{PROBE_IN_STACK}/arrivals.json").stdout)
+    except (BenchmarkError, ValueError) as e:
+        log(f"warning: the time from the scans' arrival isn't measured: {e}")
+        return {}
+
+
 def stop_recording(container: str, run_dir: Path | None, log) -> None:
     """Close the recording, move it to ``run_dir/bag`` and note in the manifest how many
     messages each topic had. ``run_dir`` None (the run was cut short): only close it.
     Never fails the run."""
     try:
-        # SIGINT, then wait (at most 20 s) for the recorder to write its metadata
+        # SIGINT, then wait (at most 20 s) for the recorder to write its metadata and the probe its file
         docker("exec", container, "bash", "-c",
+               f"q=$(cat {PROBE_IN_STACK}/pid 2>/dev/null); rm -f {PROBE_IN_STACK}/pid; [ -n \"$q\" ] && kill -INT $q; "
                f"p=$(cat {BAG_IN_STACK}.pid) && rm {BAG_IN_STACK}.pid && kill -INT $p && "
-               "for i in $(seq 100); do kill -0 $p 2>/dev/null || exit 0; sleep 0.2; done; kill -9 $p")
+               "for i in $(seq 100); do ! kill -0 $p 2>/dev/null && ! kill -0 ${q:-$p} 2>/dev/null && exit 0; "
+               "sleep 0.2; done; kill -9 $p $q")
         if run_dir is None:
             return
         bag = run_dir / "bag"
@@ -966,7 +993,7 @@ def stop_recording(container: str, run_dir: Path | None, log) -> None:
         return
     finally:  # so a later run whose recorder didn't start can't copy this one's bag
         try:
-            docker("exec", container, "rm", "-rf", BAG_IN_STACK)
+            docker("exec", container, "rm", "-rf", BAG_IN_STACK, PROBE_IN_STACK)
         except BenchmarkError as e:
             log(f"warning: {e}")
     manifest = run_dir / "manifest.json"

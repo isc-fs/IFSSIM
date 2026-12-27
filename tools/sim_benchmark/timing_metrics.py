@@ -13,6 +13,8 @@
   (``/ctrl/cmd_internal``'s header: control copies it from ``/Path``, and planning from ``/Conos``).
   It is in the sim's time and includes the waiting between stages. A pipeline from before that has
   empty stamps: its total is left out ("not measured"), never 0.
+- ``from_arrival`` of a scan starts when the pipeline receives it (the recording has no point clouds, so
+  latency_probe.py listens during the run): the part software can change.
 
 Standard library only, but for reading the bag.
 """
@@ -116,12 +118,14 @@ def _near(series: Samples, t: float, before: bool) -> float | None:
 
 
 COLUMNS = ("t_s", "total", "before", "perception", "slam", "planning", "control", "between",
-           "cones", "near_cones", "speed_mps")
+           "cones", "near_cones", "speed_mps", "from_arrival")
 
 
 def record(raw: dict[str, Any], subject: str = "") -> dict[str, Any]:
     """timing.json of a mission run, from :func:`read`'s samples. ``before``: from the scan's stamp until
-    the detector starts on it; ``between``: the other waiting. The stages and the two add up to the total."""
+    the detector starts on it; ``between``: the other waiting. The stages and the two add up to the total.
+    ``from_arrival``: from the pipeline's receipt of the scan until the receipt of its first command, in the
+    computer's own time, not the sim's, as latency_probe.py's total (``raw["arrivals"]`` is what that heard)."""
     ms, stamps = raw["ms"], raw["stamps"]
     series = {k: ms.get(t, []) for k, t in STAGES.items()}
     series |= {k: next((ms[t] for t in ts if ms.get(t)), []) for k, ts in PARTS.items()}
@@ -133,6 +137,12 @@ def record(raw: dict[str, Any], subject: str = "") -> dict[str, Any]:
                 first[topic].setdefault(m[1], m)
     raws, maps, paths, cmds = (first[t] for t in STAMPED)
     to_sim = sim_time(raw["clock"])
+    heard: dict[str, dict[int, int]] = {}  # topic -> {scan: when the probe first received it}
+    for topic in ("/lidar_points", "/ctrl/cmd_internal"):
+        heard[topic] = {}
+        for at, stamp, _ in raw.get("arrivals", {}).get("stamps", {}).get(topic, []):
+            heard[topic].setdefault(stamp, at)
+    arrived, answered = heard.values()
     paths_at = [[m[0], m[0]] for m in stamps.get("/Path", [])]
     start = min((m[0] for ms_ in stamps.values() for m in ms_), default=0)
     rows = []
@@ -153,6 +163,8 @@ def record(raw: dict[str, Any], subject: str = "") -> dict[str, Any]:
             if None not in work:
                 row["before"] = (to_sim(at) - scan) / 1e6 - row["perception"]
                 row["between"] = row["total"] - row["before"] - sum(work)
+        if scan and scan in arrived and scan in answered:
+            row["from_arrival"] = (answered[scan] - arrived[scan]) / 1e6
         rows.append([None if row[c] is None else round(row[c], 2) for c in COLUMNS])
     stages = {k: s for k, v in series.items() if (s := stats([x for _, x in v]))}
     totals = [(to_sim(m[0]) - scan) / 1e6 for scan, m in cmds.items()]
