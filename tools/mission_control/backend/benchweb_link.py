@@ -119,7 +119,9 @@ def _bundle() -> Any:
 def _http(url: str) -> Any:
     import httpx  # noqa: PLC0415
 
-    return httpx.Client(base_url=url, timeout=30.0, follow_redirects=False, transport=TRANSPORT)
+    # a short connect: with no internet the queue, which asks the benchweb too, must still answer the sim
+    return httpx.Client(base_url=url, timeout=httpx.Timeout(30.0, connect=3.0), follow_redirects=False,
+                        transport=TRANSPORT)
 
 
 def saved_url() -> str:

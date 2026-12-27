@@ -12,6 +12,14 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Added
+
+- **Benchmark runs on the sim's Results page**, this PC's and yours on runners, each finished one with *Open results*.
+- **A page for every local benchmark run**, uploaded or not: the verdict, laps, maps, main numbers and reports in one
+  HTML file that opens with no internet. Needs Mission Control rebuilt
+  (`docker compose up -d --build mission_control_backend`). `run_reports.py`'s page also works offline when the
+  `plotly` package is installed.
+
 ### Fixed
 
 - **The pinned pipeline moves to IFS09-DV-PIPELINE `08e55da`** (#53): trackdrive no longer stops after the first lap.

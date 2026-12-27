@@ -43,8 +43,13 @@ python3 tools/sim_benchmark/run_reports.py bundle.tar.gz --out from-a-job    # a
 python3 tools/sim_benchmark/run_reports.py --list
 ```
 
-Then open `reports/index.html` in the run's folder (it loads Plotly from its CDN, so it needs
-internet). It runs with the PC's own Python and PyYAML: no Docker, no ROS.
+Then open `reports/index.html` in the run's folder. With the `plotly` Python package installed the
+chart library is written into the page and it opens with no internet; without it the page loads it
+from Plotly's CDN. It runs with the PC's own Python and PyYAML: no Docker, no ROS.
+
+A queued run also has a page of its own, laps, maps, main numbers and reports in one file:
+`python3 tools/sim_benchmark/run_page.py <queue id>` writes `results/.bench/queue/<id>/results.html`.
+The sim's *Results* page does the same on *Open results*.
 
 To add one:
 
@@ -464,6 +469,8 @@ on this machine (mode 600, git-ignored). Backend: `tools/mission_control/backend
   `run_spec.py --snapshot --user <login>` (uncommitted and untracked files too, pushed as
   `refs/bench/<login>/<id>`, the pipeline submodule included), and the job carries that code.
 - **Queue:** your benchweb jobs are listed with the local ones; *Open in benchweb* opens the job.
+- **Results:** the sim's *Results* page lists this PC's runs and yours on runners. *Open results* opens
+  a runner's run in the benchweb, and a local run's `results.html`, which needs no internet.
 - **Keep in benchweb:** the switch next to *This machine* (or the button on a finished local run)
   uploads a local run's results as a job of your `local-<login>` runner; it needs a benchweb with
   `POST /api/imports`.

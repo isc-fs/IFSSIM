@@ -2,6 +2,7 @@
 
 #include "UI/SFSDSTrackMap.h"
 #include "UI/SFSDSLogsPage.h"
+#include "UI/SFSDSBenchRuns.h"
 #include "UI/FSDSGraphics.h"
 #include "UI/FSDSHud.h"
 #include "UI/FSDSPipelineView.h"
@@ -844,14 +845,21 @@ TSharedRef<SWidget> SFSDSMenu::BuildResultsPage()
 		[
 			SNew(STextBlock)
 			.Text(LOCTEXT("ResultsHint",
-				"Runs since the sim started, newest first. Autonomous runs show Mission Control's FS score: the time "
-				"with the cone and off-course penalties, and the points against a reference time when the event has one."))
+				"Newest first. Drives are those since the sim started; autonomous ones show Mission Control's FS score: the "
+				"time with the cone and off-course penalties, and the points against a reference time when the event has one."))
 			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f)
 		[
 			SNew(SScrollBox)
-			+ SScrollBox::Slot() [ MakeHeading(LOCTEXT("Runs", "RUNS")) ]
+			+ SScrollBox::Slot() [ MakeHeading(LOCTEXT("Benchmarks", "BENCHMARKS")) ]
+			+ SScrollBox::Slot()
+			[
+				SNew(SFSDSBenchRuns)
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Results; })
+				.Client(Client)
+			]
+			+ SScrollBox::Slot() [ MakeHeading(LOCTEXT("Runs", "DRIVES")) ]
 			+ SScrollBox::Slot() [ List ]
 			+ SScrollBox::Slot() [ MakeHeading(LOCTEXT("SessionLog", "SESSION LOG")) ]
 			+ SScrollBox::Slot()

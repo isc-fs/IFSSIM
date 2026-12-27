@@ -24,6 +24,7 @@ import copy
 import importlib
 import importlib.util
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -574,6 +575,27 @@ def stop_worker() -> dict[str, Any]:
     lq = localq()
     lq.request_stop(results_root())
     return {"stopping": True, "worker": lq.worker(results_root())}
+
+
+def results_page(job_id: str) -> dict[str, Any]:
+    """Write a finished local run's page (tools/sim_benchmark/run_page.py): ``{file}``, its name in
+    the job's queue folder, which the sim opens from the host."""
+    if "/" in job_id or "\\" in job_id or job_id.startswith("."):
+        raise LaunchError(f"no queued spec {job_id}", 404)
+    job = localq().job(results_root(), job_id)
+    if job is None:
+        raise LaunchError(f"no queued spec {job_id}", 404)
+    if job["state"] not in ("done", "failed", "cancelled"):
+        raise LaunchError(f"{job_id} hasn't finished ({job['state']})", 409)
+    script = _bcr._tools_dir() / "sim_benchmark" / "run_page.py"
+    try:
+        r = subprocess.run([sys.executable, str(script), job_id, "--results", str(results_root())],
+                           capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise LaunchError(f"couldn't write the results page: {e}", 500) from e
+    if r.returncode != 0:
+        raise LaunchError(f"couldn't write the results page: {(r.stderr or r.stdout).strip()[-400:]}", 500)
+    return {"file": "results.html"}
 
 
 def rig() -> dict[str, Any]:
