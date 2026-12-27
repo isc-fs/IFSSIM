@@ -68,7 +68,7 @@ def test_bag_run(tmp_path):
     write(session / "perception" / "base" / "results.json",
           {"module": "perception", "bag": "/x/lap", "mean_cones_per_frame": 9, "gt_metrics": {"recall": 0.875}})
     write(session / "perception" / "base" / "spec.json", {"batch_id": jid})  # inside the session: not a second run
-    assert run_page.run_folders(tmp_path, jid) == [session]
+    assert lq.run_folders(tmp_path, jid) == [session]
     run = data(run_page.write(tmp_path, jid, HERE.parents[1]))["run"]
     assert run["verdict"] == "slam failed · perception finished"
     (group,) = run["groups"]

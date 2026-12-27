@@ -20,6 +20,15 @@ shipping pipeline, documentation.
   (`docker compose up -d --build mission_control_backend`). `run_reports.py`'s page also works offline when the
   `plotly` package is installed.
 
+### Changed
+
+- **Signed in to the benchweb, local benchmark runs are uploaded** when they finish, unless *Keep this one on my PC* is
+  on; a run finished offline uploads once the benchweb can be reached. Uploads carry the reports.
+
+### Fixed
+
+- **Local bag benchmarks can be uploaded to the benchweb** (only mission runs could).
+
 ### Fixed
 
 - **The pinned pipeline moves to IFS09-DV-PIPELINE `08e55da`** (#53): trackdrive no longer stops after the first lap.

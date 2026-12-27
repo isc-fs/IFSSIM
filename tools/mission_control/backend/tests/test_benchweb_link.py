@@ -325,7 +325,7 @@ def test_keeping_a_local_run_uploads_its_runs_as_a_bundle(signed_in, tmp_path):
     bq.localq().set_state(tmp_path, jid, state="done")
     job = bq.localq().job(tmp_path, jid)
     assert job["keep_in_benchweb"] is True
-    assert [p.parent.parent.name for p in bw.run_folders(tmp_path, run)] == ["acceleration_acceleration"]
+    assert [p.parent.parent.name for p in bq.localq().run_folders(tmp_path, run)] == ["acceleration_acceleration"]
     out = bw.keep(jid, job)
     assert out["job"] == 77 and out["url"] == f"{URL}/jobs/77"
     assert len(signed_in.imports) == 1
@@ -376,6 +376,82 @@ def test_a_run_that_did_not_ask_is_not_uploaded(signed_in, tmp_path):
     finished_local_run(tmp_path, jid)
     bq.localq().set_state(tmp_path, jid, state="done")
     bq.queue()
+    assert signed_in.imports == []
+
+
+def bag_run(tmp_path, jid):
+    session = tmp_path / "sim_bag" / "lap_1"
+    run = session / "perception" / "base"
+    run.mkdir(parents=True)
+    (session / "spec.json").write_text(json.dumps({"batch_id": jid}))
+    (session / "session.json").write_text(json.dumps({"benchmarks": {"perception": {"status": "finished"}}}))
+    (run / "results.json").write_text(json.dumps({"module": "perception", "mean_cones_per_frame": 9}))
+    (session / "copy.mcap").write_bytes(b"x")
+
+
+def test_a_local_bag_benchmark_uploads(signed_in, tmp_path):
+    jid = bq.launch(SPEC, "local")["id"]
+    bag_run(tmp_path, jid)
+    bq.localq().set_state(tmp_path, jid, state="done")
+    out, _bags = bw.build_bundle(tmp_path, jid, bq.localq().job(tmp_path, jid), tmp_path / "x")
+    with tarfile.open(out) as t:
+        names = set(t.getnames())
+    assert "results/sim_bag/lap_1/perception/base/results.json" in names and "results/reports/reports.json" in names
+    assert not any(n.endswith(".mcap") for n in names)
+    assert bw.keep(jid, bq.localq().job(tmp_path, jid))["job"] == 77
+
+
+def wait_for_uploads():
+    for _ in range(100):
+        if not bw._uploading:
+            return
+        time.sleep(0.05)
+
+
+def test_an_upload_that_could_not_reach_the_benchweb_is_tried_again(signed_in, tmp_path, monkeypatch):
+    jid = bq.launch(SPEC, "local", keep=True)["id"]
+    finished_local_run(tmp_path, jid)
+    bq.localq().set_state(tmp_path, jid, state="done")
+    calls = []
+
+    def offline(j, job):
+        calls.append(j)
+        raise bw.LinkError("can't reach the benchweb", 502)
+
+    real = bw._upload
+    monkeypatch.setattr(bw, "_upload", offline)
+    bw.retry_uploads()
+    wait_for_uploads()
+    bw.retry_uploads()  # not due yet
+    wait_for_uploads()
+    assert calls == [jid] and bw.keep_state(jid)["retry"]
+    monkeypatch.setattr(bw, "_upload", real)
+    bw._retry_at[jid] = 0.0  # a minute later
+    bw.retry_uploads()
+    wait_for_uploads()
+    assert len(signed_in.imports) == 1 and bw.keep_state(jid) == {"uploading": False, "error": None, "retry": False}
+
+
+def test_an_upload_that_was_refused_is_not_repeated(signed_in, tmp_path):
+    jid = bq.launch(SPEC, "local", keep=True)["id"]  # it finishes with no results
+    bq.localq().set_state(tmp_path, jid, state="failed")
+    bw.retry_uploads()
+    wait_for_uploads()
+    assert "nothing to keep" in bw.keep_state(jid)["error"] and not bw.keep_state(jid)["retry"]
+    finished_local_run(tmp_path, jid)
+    bw.retry_uploads()
+    wait_for_uploads()
+    assert signed_in.imports == []
+
+
+def test_another_persons_run_is_not_uploaded(signed_in, tmp_path):
+    jid = bq.launch(SPEC, "local", keep=True)["id"]
+    finished_local_run(tmp_path, jid)
+    path = bq.localq().queue_dir(tmp_path) / jid / "job.json"
+    bq.localq().write_json(path, json.loads(path.read_text()) | {"keep_login": "someone-else"})
+    bq.localq().set_state(tmp_path, jid, state="done")
+    bw.retry_uploads()
+    wait_for_uploads()
     assert signed_in.imports == []
 
 

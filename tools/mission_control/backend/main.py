@@ -1778,7 +1778,7 @@ class BenchLaunch(BaseModel):
     requested_by: Optional[str] = None
     runner: Optional[int] = None       # target "runner": the benchweb runner's id
     snapshot: Optional[str] = None     # target "runner": the id of the working copy snapshot the host took
-    keep: bool = False                 # target "local": upload the results to the benchweb when it finishes
+    keep: bool = False                 # target "local": upload the results to the benchweb
 
 
 @app.post("/api/bench/launch", dependencies=[Depends(require_api_key)])
@@ -2233,6 +2233,9 @@ def startup():
         _ros_bridge_available = False
         print(f"ros_bridge: NOT available ({ex.__class__.__name__}: {ex}); "
               "/api/pipeline/start will use the legacy flag-file path")
+
+    # local benchmark runs waiting for the benchweb to be reachable
+    _benchweb.start_retries()
 
 
 @app.on_event("shutdown")

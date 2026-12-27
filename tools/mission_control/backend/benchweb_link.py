@@ -12,8 +12,9 @@ the pipeline. The page uses it through this module, with ifsbench (tools/ifsbenc
   (``run_spec.py --snapshot``: it has the checkout and the git credentials, this container
   has neither) and the backend records it in the benchweb and puts it in the job's code;
 * the benchweb's jobs next to the local ones in the queue;
-* "keep in benchweb": a finished local run's results, bundled as a runner would, uploaded as
-  a job of the user's own ``local-<login>`` runner;
+* uploads: a finished local run that asked for it (the sim asks unless told to keep the run on
+  this PC) is bundled as a runner would and uploaded as a job of the user's own
+  ``local-<login>`` runner, again and again until the benchweb can be reached;
 * the team's track library, for the sim's track editor: save a local track to it, or copy
   one of its tracks into this machine's tracks folder;
 
@@ -28,6 +29,7 @@ Everything is a call to the benchweb with the user's own token: no other credent
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -479,30 +481,30 @@ def kept_file(results: Path, jid: str) -> Path:
     return results / ".bench" / "queue" / jid / "benchweb.json"
 
 
-def run_folders(results: Path, jid: str) -> list[Path]:
-    """The run folders (mission/<scenario>/<code>/seed<k>) a local batch wrote: those whose
-    spec.json says they belong to it."""
-    out = []
-    for seed in sorted((results / "mission").glob("*/*/seed*")):
-        doc = _read(seed / "spec.json") or {}
-        if doc.get("batch_id") == jid:
-            out.append(seed)
-    return out
-
-
 def build_bundle(results: Path, jid: str, job: dict[str, Any], dest: Path) -> tuple[Path, list[dict]]:
     """A runner-style results bundle of a local batch, built by the agent's own writer."""
-    folders = run_folders(results, jid)
+    import bench_queue  # noqa: PLC0415  (it imports this module)
+
+    folders = bench_queue.localq().run_folders(results, jid)
     if not folders:
         raise LinkError(f"no results of {jid} in {results / 'mission'}: nothing to keep", 404)
     jobdir = dest / "job"
-    for seed in folders:
-        shutil.copytree(seed, jobdir / "results" / seed.relative_to(results), ignore=shutil.ignore_patterns("*.mcap", "*.db3"))
+    for folder in folders:
+        shutil.copytree(folder, jobdir / "results" / folder.relative_to(results),
+                        ignore=shutil.ignore_patterns("*.mcap", "*.db3", "*.bag"))
+    # the reports a runner makes at the end of a job: the same ones the run's local page has
+    try:
+        bench_queue.results_page(jid)
+    except bench_queue.LaunchError as e:
+        logging.getLogger("benchweb_link").warning("uploading %s without its reports: %s", jid, e)
+    reports = results / ".bench" / "queue" / jid / "reports"
+    if (reports / "reports.json").is_file():
+        shutil.copytree(reports, jobdir / "results" / "reports")
     (jobdir / "spec.json").write_text(json.dumps(job.get("spec") or {}))
     log = results / ".bench" / "queue" / jid / "worker.log"
     if log.is_file():
         shutil.copy(log, jobdir / "job.log")
-    first = _read(folders[0] / "manifest.json") or {}
+    first = next((m for f in folders if (m := _read(f / "manifest.json"))), {})
     code = {k: v for k, v in (first.get("code") or {}).items() if k in CODE_KEYS and isinstance(v, dict)}
     meta = {"id": jid, "type": "benchmark", "label": job.get("name") or jid, "requested_by": job.get("requested_by"),
             "created_at": job.get("created")}
@@ -513,6 +515,15 @@ def build_bundle(results: Path, jid: str, job: dict[str, Any], dest: Path) -> tu
 def keep(jid: str, job: dict[str, Any]) -> dict[str, Any]:
     """Upload a finished local batch's results to the benchweb as a job of the user's own
     ``local-<login>`` runner. Once: a second call says where it is."""
+    with _keep_lock:  # the button and the retries must not both upload it
+        out = _upload(jid, job)
+    _upload_errors.pop(jid, None)
+    _retry_at.pop(jid, None)
+    _gave_up.discard(jid)
+    return out
+
+
+def _upload(jid: str, job: dict[str, Any]) -> dict[str, Any]:
     results = Path(_bcr._results_root())
     done = _read(kept_file(results, jid))
     if done and done.get("job"):
@@ -529,6 +540,7 @@ def keep(jid: str, job: dict[str, Any]) -> dict[str, Any]:
                 files={"bundle": (bundle.name, bundle.read_bytes(), "application/gzip")},
                 data={"label": job.get("name") or jid, "spec": json.dumps(job.get("spec") or {}),
                       "state": "done" if job.get("state") == "done" else "failed", "name": KEEP_NAME.format(login=login)},
+                timeout=UPLOAD_TIMEOUT,  # an answer given up on would upload the run again
             ).json()
         doc = {"job": r["job"]["id"], "url": job_url(r["job"]["id"], c.url), "at": time.time()}
     finally:
@@ -538,38 +550,77 @@ def keep(jid: str, job: dict[str, Any]) -> dict[str, Any]:
 
 
 def sync_kept(jobs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """For the local queue entries: what was kept (``{id: {job, url}}``), and start the upload of
-    finished ones that asked for it (``keep_in_benchweb``) and weren't kept yet. The upload
-    runs in a thread, so the page's poll doesn't wait for it; a failure is kept to show."""
+    """For the local queue entries: what was uploaded (``{id: {job, url}}``), and start the upload of
+    finished ones that asked for it (``keep_in_benchweb``), weren't uploaded yet and are due. The
+    upload runs in a thread, so the page's poll doesn't wait for it; a failure is kept to show."""
     results = Path(_bcr._results_root())
     kept: dict[str, dict[str, Any]] = {}
+    session: Any = False  # read once, and only when something waits
     for j in jobs:
         jid = j["id"]
         doc = _read(kept_file(results, jid))
         if doc:
             kept[jid] = doc
-        elif j.get("keep_in_benchweb") and j.get("state") in ("done", "failed") and jid not in _uploading and _session():
-            _uploading.add(jid)
-            threading.Thread(target=_keep_bg, args=(jid, j), daemon=True).start()
+            continue
+        if not j.get("keep_in_benchweb") or j.get("state") not in ("done", "failed"):
+            continue
+        if jid in _uploading or jid in _gave_up or time.monotonic() < _retry_at.get(jid, 0.0):
+            continue
+        if session is False:
+            session = _session()
+        # someone else signed in since: not theirs to upload
+        if session is None or (j.get("keep_login") and j["keep_login"] != session.login):
+            continue
+        _uploading.add(jid)
+        threading.Thread(target=_keep_bg, args=(jid, j), daemon=True).start()
     return kept
 
 
+RETRY_S = 60.0
+UPLOAD_TIMEOUT = 300.0
+_keep_lock = threading.Lock()
 _uploading: set[str] = set()
 _upload_errors: dict[str, str] = {}
+_retry_at: dict[str, float] = {}
+_gave_up: set[str] = set()  # the benchweb, or this PC, said no: only the button tries again
 
 
 def _keep_bg(jid: str, job: dict[str, Any]) -> None:
     try:
         keep(jid, job)
-        _upload_errors.pop(jid, None)
     except Exception as e:  # noqa: BLE001
         _upload_errors[jid] = str(e)
+        status_code = getattr(e, "status_code", 0)
+        if 400 <= status_code < 500 and status_code not in (401, 408, 429):
+            _gave_up.add(jid)
+        else:
+            _retry_at[jid] = time.monotonic() + RETRY_S
     finally:
         _uploading.discard(jid)
 
 
+def retry_uploads() -> None:
+    """Every run still waiting to be uploaded, whether or not a page is open."""
+    import bench_queue  # noqa: PLC0415  (it imports this module)
+
+    sync_kept(bench_queue.localq().jobs(bench_queue.results_root()))
+
+
+def start_retries() -> None:
+    def loop() -> None:
+        while True:
+            time.sleep(RETRY_S)
+            try:
+                retry_uploads()
+            except Exception:  # noqa: BLE001: try again next time
+                logging.getLogger("benchweb_link").exception("retrying uploads")
+
+    threading.Thread(target=loop, name="benchweb-uploads", daemon=True).start()
+
+
 def keep_state(jid: str) -> dict[str, Any]:
-    return {"uploading": jid in _uploading, "error": _upload_errors.get(jid)}
+    return {"uploading": jid in _uploading, "error": _upload_errors.get(jid),
+            "retry": jid in _retry_at and jid not in _gave_up}
 
 
 # ------------------------------------------------------------------ the track library

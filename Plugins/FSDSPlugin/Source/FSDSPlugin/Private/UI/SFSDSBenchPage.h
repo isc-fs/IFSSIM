@@ -22,7 +22,7 @@ struct FFSDSMcReply;
  *   GET  /api/bench/benchweb     signed in to the benchweb? (POST .../signin, GET .../signin: GitHub's device flow)
  *   GET  /api/bench/benchweb/runners   the runners, each with its capabilities as rig parts
  *   GET  /api/bench/benchweb/snapshot  what `run_spec.py --snapshot` (on the host) did with the working copy
- *   POST /api/bench/benchweb/keep/{id} upload a finished local run's results to the benchweb
+ *   POST /api/bench/benchweb/keep/{id} upload a finished local run's results to the benchweb now
  *   POST /api/bench/cancel/{id}
  *   POST /api/bench/worker/stop  the worker stops once no spec is running
  *   GET  /api/bench/rig          this machine's checks, for the component boxes
@@ -78,7 +78,7 @@ private:
 		int32 Done = 0, Total = 0;
 		bool bCancelRequested = false;
 		FString Target, Runner, Url, KeepError;   // Target: local | runner; Url: the job in the benchweb
-		bool bKeepUploading = false, bAsksKeep = false;
+		bool bKeepUploading = false, bKeepRetries = false, bAsksKeep = false;
 		// Foxglove on a running benchweb job (the backend serves FoxUrl): starting | ready | error | ended
 		FString FoxState, FoxUrl, FoxError, FoxLast;
 	};
@@ -274,7 +274,7 @@ private:
 	TSharedPtr<SHorizontalBox> TargetBox;
 	TSharedPtr<SVerticalBox> BwBox;
 	double NextBw = 0.0, NextRunners = 0.0, NextSignInPoll = 0.0;
-	bool bKeep = false;         // a local run's results go to the benchweb too
+	bool bKeepLocal = false;    // signed in, keep the next local run's results on this PC
 	bool bSnapshotting = false;
 	FString SnapshotId;
 

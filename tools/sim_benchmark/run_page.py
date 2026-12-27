@@ -15,7 +15,6 @@ import argparse
 import base64
 import csv
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -27,8 +26,6 @@ from launch import localq as lq  # noqa: E402
 from reports import format as rf  # noqa: E402
 
 PAGE = "results.html"
-# under the results folder: not a run's results
-SKIP = {".bench", "capture", "car_bags", "sim_crashes", "reports"}
 MAX_PATH_POINTS = 600
 MAX_PICTURE = 2 * 1024 * 1024
 
@@ -36,18 +33,6 @@ MAX_PICTURE = 2 * 1024 * 1024
 def _read(path: Path) -> dict[str, Any]:
     doc = lq.read_json(path)
     return doc if isinstance(doc, dict) else {}
-
-
-def run_folders(results: Path, jid: str) -> list[Path]:
-    """The folders the runs of a queued job wrote (mission seeds, bag sessions, timing runs): the
-    outermost ones whose spec.json says they belong to it."""
-    out = []
-    for here, dirs, files in os.walk(results):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP and not d.startswith("bench-dv-stack-"))
-        if "spec.json" in files and _read(Path(here) / "spec.json").get("batch_id") == jid:
-            out.append(Path(here))
-            dirs[:] = []
-    return out
 
 
 def _rows(path: Path) -> list[dict[str, str]]:
@@ -217,7 +202,7 @@ def write(results: Path, jid: str, root: Path) -> Path:
     if job is None:
         raise KeyError(jid)
     qdir = lq.queue_dir(results) / jid
-    folders = run_folders(results, jid)
+    folders = lq.run_folders(results, jid)
     groups, runs = _missions(results, folders)
     bag_groups, bags = _bags(results, folders)
     reports, failed = _reports(root, results, folders, qdir / "reports") if folders else ([], [])

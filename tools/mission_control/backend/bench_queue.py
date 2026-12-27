@@ -476,7 +476,7 @@ def launch(
     keep: bool = False,
 ) -> dict[str, Any]:
     """Queue a spec. Local: the host's worker runs it (``keep``: its results go to the benchweb
-    when it finishes). Runner: a job for benchweb runner ``runner``, with the snapshot the host
+    when it finishes, or when the benchweb can next be reached). Runner: a job for benchweb runner ``runner``, with the snapshot the host
     took (``snapshot``: its id) as the code the spec doesn't pin."""
     if target not in TARGETS:
         raise LaunchError(f"target: one of {', '.join(TARGETS)}")
@@ -504,7 +504,7 @@ def launch(
         # the worker reads job.json too: one more field, which it ignores
         path = lq.queue_dir(results_root()) / jid / "job.json"
         doc = lq.read_json(path) or {}
-        lq.write_json(path, doc | {"keep_in_benchweb": True})
+        lq.write_json(path, doc | {"keep_in_benchweb": True, "keep_login": _bw.status()["login"]})
     worker = lq.worker(results_root())
     return {
         "id": jid,
