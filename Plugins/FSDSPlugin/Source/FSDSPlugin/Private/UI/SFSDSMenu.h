@@ -17,8 +17,8 @@ class SVerticalBox;
 DECLARE_DELEGATE_OneParam(FOnFSDSDrive, const FFSDSDriveRequest&);
 
 /**
- * The menu's screens. Main: the full-screen front end (Drive, Tracks,
- * Results, Settings). Pause and Finished: a box over the paused or ended
+ * The menu's screens. Main: the full-screen front end (Benchmarks, Drive,
+ * Track editor, Results, ...). Pause and Finished: a box over the paused or ended
  * run. FFSDSMenu owns it and does the work; this only draws and asks.
  */
 class SFSDSMenu : public SCompoundWidget
@@ -113,7 +113,7 @@ private:
 	FText TrackSummary(int32 Index) const;
 
 	EScreen Screen = EScreen::Main;
-	EPage Page = EPage::Drive;
+	EPage Page = EPage::Bench;
 
 	TArray<FFSDSMenuTrack> Tracks;
 	TArray<FSDSVenue::FVenueRef> Venues;

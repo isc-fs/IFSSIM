@@ -140,7 +140,7 @@ def test_the_manifest_says_what_a_custom_run_can_set(results):
     assert "control_node" in benches["missions"]["components"]
     # the bags are where this process sees the results, not bench.yaml's host path
     assert m["bags"]["simulator"] == [
-        {"name": bag.name, "duration_s": 2.0, "size_bytes": bag.joinpath("metadata.yaml").stat().st_size}
+        {"name": bag.name, "duration_s": 2.0, "size_bytes": bag.joinpath("metadata.yaml").stat().st_size, "recorded": None}
     ]
     assert m["missions"] == ["acceleration", "skidpad", "autocross", "trackdrive"]
     assert m["mission_tracks"]["acceleration"] == ["acceleration.csv"]

@@ -12,6 +12,14 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Changed
+
+- **The sim's menu is clearer and in the team's style.** Benchmarks comes first, then Drive, Track editor and
+  Results; pages say what they are for, and Drive says its runs aren't kept as benchmarks. Benchmarks starts from
+  what you are testing (the benchweb's checks, and your saved presets when signed in), shows that test's settings,
+  names the job as the benchweb does and estimates the time on a runner. The pages share the team's fonts, green and
+  gold (`UI/FSDSTheme.h`). Needs a new sim build and `docker compose up -d --build mission_control_backend`.
+
 ### Added
 
 - **Benchmark runs on the sim's Results page**, this PC's and yours on runners, each finished one with *Open results*.

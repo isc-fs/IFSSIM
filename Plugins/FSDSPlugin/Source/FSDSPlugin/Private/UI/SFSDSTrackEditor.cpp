@@ -1,4 +1,5 @@
 #include "UI/SFSDSTrackEditor.h"
+#include "UI/FSDSTheme.h"
 
 #include "UI/FSDSMissionControlClient.h"
 #include "UI/SFSDSTrackCanvas.h"
@@ -23,17 +24,17 @@
 namespace EditorUi
 {
 	// The menu's palette.
-	const FLinearColor Accent = FLinearColor::FromSRGBColor(FColor(255, 184, 28));
-	const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(232, 232, 236));
-	const FLinearColor Muted = FLinearColor::FromSRGBColor(FColor(150, 150, 160));
-	const FLinearColor Good = FLinearColor::FromSRGBColor(FColor(74, 222, 128));
-	const FLinearColor Warn = FLinearColor::FromSRGBColor(FColor(251, 191, 36));
-	const FLinearColor Bad = FLinearColor::FromSRGBColor(FColor(248, 113, 113));
+	const FLinearColor Accent = FSDSTheme::Gold;
+	const FLinearColor Ink = FSDSTheme::Ink;
+	const FLinearColor Muted = FSDSTheme::Muted;
+	const FLinearColor Good = FSDSTheme::Good;
+	const FLinearColor Warn = FSDSTheme::Warn;
+	const FLinearColor Bad = FSDSTheme::Bad;
 	const FLinearColor Box(1.f, 1.f, 1.f, 0.04f);
-	const FLinearColor PlainBtn = FLinearColor::FromSRGBColor(FColor(64, 64, 72));
-	const FLinearColor SecondBtn = FLinearColor::FromSRGBColor(FColor(130, 130, 145));
-	const FLinearColor GoBtn = FLinearColor::FromSRGBColor(FColor(34, 197, 94));
-	const FLinearColor SaveBtn = FLinearColor::FromSRGBColor(FColor(255, 184, 28));
+	const FLinearColor PlainBtn = FSDSTheme::PlainBtn;
+	const FLinearColor SecondBtn = FSDSTheme::SecondBtn;
+	const FLinearColor GoBtn = FSDSTheme::GoBtn;
+	const FLinearColor SaveBtn = FSDSTheme::Gold;
 	const FLinearColor Off(0.f, 0.f, 0.f, 0.f);
 
 	constexpr double DebounceS = 0.25;
@@ -41,7 +42,7 @@ namespace EditorUi
 
 	FSlateFontInfo EdFont(int32 Size, const TCHAR* Weight = TEXT("Regular"))
 	{
-		return FCoreStyle::GetDefaultFontStyle(Weight, Size);
+		return FSDSTheme::Font(Size, Weight);
 	}
 
 	TSharedRef<SWidget> Heading(const FText& Title)
@@ -187,13 +188,18 @@ void SFSDSTrackEditor::Construct(const FArguments& InArgs)
 TSharedRef<SWidget> SFSDSTrackEditor::BuildLeft()
 {
 	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+		[
+			SNew(STextBlock).Text(LOCTEXT("About", "Draw or generate tracks, to drive and to benchmark on."))
+			.Font(EditorUi::EdFont(10)).ColorAndOpacity(EditorUi::Muted)
+		]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 			[
 				SNew(STextBlock).Text(LOCTEXT("Title", "Track editor"))
-				.Font(EditorUi::EdFont(20, TEXT("Bold"))).ColorAndOpacity(EditorUi::Ink)
+				.Font(EditorUi::EdFont(20, TEXT("Title"))).ColorAndOpacity(EditorUi::Ink)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(3, 0)
 			[

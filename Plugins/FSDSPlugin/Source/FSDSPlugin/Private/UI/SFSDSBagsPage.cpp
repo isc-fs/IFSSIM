@@ -1,4 +1,5 @@
 #include "UI/SFSDSBagsPage.h"
+#include "UI/FSDSTheme.h"
 
 #include "UI/FSDSStackStarter.h"
 #include "UI/FSDSMissionControlClient.h"
@@ -22,17 +23,17 @@
 // Always qualified: the UI files share unity blobs.
 namespace BagsUi
 {
-	const FLinearColor Accent = FLinearColor::FromSRGBColor(FColor(255, 184, 28));
-	const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(232, 232, 236));
-	const FLinearColor Muted = FLinearColor::FromSRGBColor(FColor(150, 150, 160));
-	const FLinearColor Bad = FLinearColor::FromSRGBColor(FColor(248, 113, 113));
-	const FLinearColor PlainBtn = FLinearColor::FromSRGBColor(FColor(64, 64, 72));
-	const FLinearColor GoBtn = FLinearColor::FromSRGBColor(FColor(34, 197, 94));
+	const FLinearColor Accent = FSDSTheme::Gold;
+	const FLinearColor Ink = FSDSTheme::Ink;
+	const FLinearColor Muted = FSDSTheme::Muted;
+	const FLinearColor Bad = FSDSTheme::Bad;
+	const FLinearColor PlainBtn = FSDSTheme::PlainBtn;
+	const FLinearColor GoBtn = FSDSTheme::GoBtn;
 	const FLinearColor Card(1.f, 1.f, 1.f, 0.04f);
 
 	FSlateFontInfo Font(int32 Size, const TCHAR* Weight = TEXT("Regular"))
 	{
-		return FCoreStyle::GetDefaultFontStyle(Weight, Size);
+		return FSDSTheme::Font(Size, Weight);
 	}
 
 	TSharedRef<SWidget> Button(TAttribute<FText> Label, FLinearColor Color, TFunction<void()> OnClick, TAttribute<bool> Enabled = true)
@@ -78,7 +79,7 @@ void SFSDSBagsPage::Construct(const FArguments& InArgs)
 			+ SHorizontalBox::Slot().FillWidth(1.f)
 			[
 				SNew(STextBlock).Text(LOCTEXT("Title", "Bags"))
-				.Font(BagsUi::Font(20, TEXT("Bold"))).ColorAndOpacity(BagsUi::Ink)
+				.Font(BagsUi::Font(20, TEXT("Title"))).ColorAndOpacity(BagsUi::Ink)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 4, 0)
 			[
@@ -100,7 +101,8 @@ void SFSDSBagsPage::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 10)
 		[
 			SNew(STextBlock)
-			.Text(LOCTEXT("Hint", "Runs recorded with Record a bag (Drive, Autonomous), as the backend copies them out of "
+			.Text(LOCTEXT("Hint", "Replay the drives you recorded, or make the copy the real car's test stand plays."))
+			.ToolTipText(LOCTEXT("HintMore", "Runs recorded with Record a bag (Drive, Autonomous), as the backend copies them out of "
 				"the stack when the run stops. Replay puts the car back on the bag's track and moves it as it drove; the "
 				"pipeline view shows what the pipeline saw at each moment. Esc stops the replay. Car copy makes the "
 				"LiDAR+IMU bag the real car replays on its test stand (tools/lift_to_car.sh), about a minute a lap."))

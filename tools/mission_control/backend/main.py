@@ -1779,6 +1779,7 @@ class BenchLaunch(BaseModel):
     runner: Optional[int] = None       # target "runner": the benchweb runner's id
     snapshot: Optional[str] = None     # target "runner": the id of the working copy snapshot the host took
     keep: bool = False                 # target "local": upload the results to the benchweb
+    check: Optional[str] = None        # target "runner": the check it starts from, which says what decides
 
 
 @app.post("/api/bench/launch", dependencies=[Depends(require_api_key)])
@@ -1786,7 +1787,7 @@ def bench_launch(req: BenchLaunch):
     """Queue a run spec. Local: a worker on this machine runs it (run_spec.py --work).
     Runner: a job on a benchweb runner."""
     try:
-        out = _bench.launch(req.spec, req.target, req.requested_by, req.name, req.runner, req.snapshot, req.keep)
+        out = _bench.launch(req.spec, req.target, req.requested_by, req.name, req.runner, req.snapshot, req.keep, req.check)
     except _bench.LaunchError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e))
     log_event("benchmark", f"queued {out['id']} ({req.target})")
@@ -1833,6 +1834,24 @@ def benchweb_signout():
 def benchweb_runners():
     """The benchweb's runners with their capabilities as rig parts, for the Target choice."""
     return _benchweb_call(_benchweb.runners)
+
+
+@app.get("/api/bench/benchweb/checks")
+def benchweb_checks():
+    """The presets saved on the benchweb that are one benchmark test."""
+    return _benchweb_call(_benchweb.own_checks)
+
+
+class BenchEstimate(BaseModel):
+    spec: dict
+    runner: int
+    check: Optional[str] = None
+
+
+@app.post("/api/bench/benchweb/estimate", dependencies=[Depends(require_api_key)])
+def benchweb_estimate(req: BenchEstimate):
+    """How long a job would take on a runner. Queues nothing."""
+    return _benchweb_call(_benchweb.estimate, req.spec, req.runner, req.check)
 
 
 @app.get("/api/bench/benchweb/snapshot")

@@ -1,4 +1,5 @@
 #include "UI/SFSDSTrackMap.h"
+#include "UI/FSDSTheme.h"
 
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Fonts/FontMeasure.h"
@@ -14,10 +15,10 @@
 namespace FSDSTrackMapStyle
 {
 	// Mission Control's track preview: dark plot, faint amber grid.
-	const FLinearColor Backdrop = FLinearColor::FromSRGBColor(FColor(17, 17, 17));
-	const FLinearColor Grid = FLinearColor::FromSRGBColor(FColor(255, 184, 28)).CopyWithNewOpacity(0.15f);
-	const FLinearColor Axis = FLinearColor::FromSRGBColor(FColor(51, 51, 51));
-	const FLinearColor Label = FLinearColor::FromSRGBColor(FColor(136, 136, 136));
+	const FLinearColor Backdrop = FSDSTheme::Ground;
+	const FLinearColor Grid = FSDSTheme::Gold.CopyWithNewOpacity(0.15f);
+	const FLinearColor Axis = FSDSTheme::Line;
+	const FLinearColor Label = FSDSTheme::Muted;
 	const FLinearColor Blue = FLinearColor::FromSRGBColor(FColor(68, 136, 255));
 	const FLinearColor Yellow = FLinearColor::FromSRGBColor(FColor(255, 184, 28));
 	const FLinearColor BigOrange = FLinearColor::FromSRGBColor(FColor(255, 102, 0));
@@ -128,7 +129,7 @@ int32 SFSDSTrackMap::OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSla
 	namespace Map = FSDSTrackMapStyle;
 	const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
 	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	const FSlateFontInfo SmallFont = FCoreStyle::GetDefaultFontStyle("Regular", 9);
+	const FSlateFontInfo SmallFont = FSDSTheme::Font(9, TEXT("Regular"));
 	const FVector2f Size = FVector2f(Geo.GetLocalSize());
 
 	auto Text = [&](int32 Layer, const FString& S, FVector2f At, const FLinearColor& Color, const FSlateFontInfo& Font)
@@ -149,7 +150,7 @@ int32 SFSDSTrackMap::OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSla
 	if (Cones.Num() == 0 || !Bounds.bIsValid)
 	{
 		const FString S = LOCTEXT("NoTrack", "No track selected").ToString();
-		const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", 11);
+		const FSlateFontInfo Font = FSDSTheme::Font(11, TEXT("Regular"));
 		Text(LayerId + 1, S, (Size - MeasureText(S, Font)) * 0.5f, Map::Label, Font);
 		return LayerId + 1;
 	}

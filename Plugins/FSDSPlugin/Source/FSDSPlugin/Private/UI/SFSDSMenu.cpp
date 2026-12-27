@@ -1,4 +1,5 @@
 #include "UI/SFSDSMenu.h"
+#include "UI/FSDSTheme.h"
 
 #include "UI/SFSDSTrackMap.h"
 #include "UI/SFSDSLogsPage.h"
@@ -40,24 +41,24 @@
 namespace MenuUi
 {
 	// The Mission Control panel's palette, so the two read as one product.
-	const FLinearColor Accent = FLinearColor::FromSRGBColor(FColor(255, 184, 28));
-	const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(232, 232, 236));
-	const FLinearColor Muted = FLinearColor::FromSRGBColor(FColor(150, 150, 160));
-	const FLinearColor Good = FLinearColor::FromSRGBColor(FColor(74, 222, 128));
-	const FLinearColor Bad = FLinearColor::FromSRGBColor(FColor(248, 113, 113));
-	const FLinearColor Ground(0.010f, 0.010f, 0.013f, 0.94f);
-	const FLinearColor Card(0.010f, 0.010f, 0.013f, 0.86f);
+	const FLinearColor Accent = FSDSTheme::Gold;
+	const FLinearColor Ink = FSDSTheme::Ink;
+	const FLinearColor Muted = FSDSTheme::Muted;
+	const FLinearColor Good = FSDSTheme::Good;
+	const FLinearColor Bad = FSDSTheme::Bad;
+	const FLinearColor Ground = FSDSTheme::Ground.CopyWithNewOpacity(0.95f);
+	const FLinearColor Card = FSDSTheme::Ground.CopyWithNewOpacity(0.92f);
 	const FLinearColor Dim(0.f, 0.f, 0.f, 0.35f);
-	const FLinearColor PlainBtn = FLinearColor::FromSRGBColor(FColor(64, 64, 72));
+	const FLinearColor PlainBtn = FSDSTheme::PlainBtn;
 	// Slate's button darkens its colour a lot: the big buttons start brighter
 	// so they still read as green and grey.
-	const FLinearColor GoBtn = FLinearColor::FromSRGBColor(FColor(34, 197, 94));
-	const FLinearColor SecondBtn = FLinearColor::FromSRGBColor(FColor(130, 130, 145));
+	const FLinearColor GoBtn = FSDSTheme::GoBtn;
+	const FLinearColor SecondBtn = FSDSTheme::SecondBtn;
 	const FLinearColor Off(0.f, 0.f, 0.f, 0.f);
 
 	FSlateFontInfo MenuFont(int32 Size, const TCHAR* Weight = TEXT("Regular"))
 	{
-		return FCoreStyle::GetDefaultFontStyle(Weight, Size);
+		return FSDSTheme::Font(Size, Weight);
 	}
 
 	const FSlateBrush* White()
@@ -103,6 +104,8 @@ void SFSDSMenu::Construct(const FArguments& InArgs)
 	// Start from the last run's choices, or the first track.
 	if (Last.IsSet())
 	{
+		// Back from a drive: its page, not the first one.
+		if (Page == EPage::Bench) Page = EPage::Drive;
 		Event = Last->Event;
 		bPractice = Last->bPractice;
 		Laps = Last->Event == EFSDSEventType::Trackdrive && !Last->bPractice ? Last->Laps : Laps;
@@ -163,7 +166,7 @@ FReply SFSDSMenu::OnKeyDown(const FGeometry&, const FKeyEvent& KeyEvent)
 		}
 		else if (Screen == EScreen::Main && Page != EPage::Editor)
 		{
-			Page = EPage::Drive;
+			Page = EPage::Bench;
 		}
 		return FReply::Handled();
 	}
@@ -182,7 +185,7 @@ TSharedRef<SWidget> SFSDSMenu::MakeHeading(const FText& Title)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
 		[
-			SNew(STextBlock).Text(Title).Font(MenuUi::MenuFont(10, TEXT("Bold"))).ColorAndOpacity(MenuUi::Accent)
+			SNew(STextBlock).Text(Title).Font(MenuUi::MenuFont(10, TEXT("Mono"))).ColorAndOpacity(MenuUi::Accent)
 		];
 }
 
@@ -312,7 +315,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 						+ SVerticalBox::Slot().AutoHeight()
 						[
 							SNew(STextBlock).Text(LOCTEXT("Title", "IFSSIM"))
-							.Font(MenuUi::MenuFont(34, TEXT("Bold"))).ColorAndOpacity(MenuUi::Accent)
+							.Font(MenuUi::MenuFont(34, TEXT("Title"))).ColorAndOpacity(MenuUi::Accent)
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
 						[
@@ -330,12 +333,12 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 							.Visibility_Lambda([]() { return FFSDSUpdater::Get().HasUpdate() ? EVisibility::Visible : EVisibility::Collapsed; })
 							.Font(MenuUi::MenuFont(10, TEXT("Bold"))).ColorAndOpacity(MenuUi::Good)
 						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavBench", "Benchmarks"), EPage::Bench) ]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavDrive", "Drive"), EPage::Drive) ]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavEditor", "Track editor"), EPage::Editor) ]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavResults", "Results"), EPage::Results) ]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavLogs", "Logs"), EPage::Logs) ]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavBags", "Bags"), EPage::Bags) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavBench", "Benchmarks"), EPage::Bench) ]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavSettings", "Settings"), EPage::Settings) ]
 						+ SVerticalBox::Slot().FillHeight(1.f) [ SNew(SSpacer) ]
 						+ SVerticalBox::Slot().AutoHeight()
@@ -420,7 +423,16 @@ TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
 				+ SVerticalBox::Slot().AutoHeight()
 				[
 					SNew(STextBlock).Text(LOCTEXT("DriveTitle", "Drive"))
-					.Font(MenuUi::MenuFont(20, TEXT("Bold"))).ColorAndOpacity(MenuUi::Ink)
+					.Font(MenuUi::MenuFont(20, TEXT("Title"))).ColorAndOpacity(MenuUi::Ink)
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(3, 4, 3, 0)
+				[
+					SNew(STextBlock).Text(LOCTEXT("DriveAbout", "Drive a track, or watch the pipeline drive it. These runs aren't kept as benchmarks."))
+					.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(3, 6, 3, 0)
+				[
+					MakeChoice(LOCTEXT("ToBench", "Go to Benchmarks"), []() { return false; }, [this]() { Page = EPage::Bench; })
 				]
 				// Where: a venue and its tracks, or anywhere (every track). Only
 				// with venues to pick from.
@@ -839,14 +851,12 @@ TSharedRef<SWidget> SFSDSMenu::BuildResultsPage()
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(STextBlock).Text(LOCTEXT("ResultsTitle", "Results"))
-			.Font(MenuUi::MenuFont(20, TEXT("Bold"))).ColorAndOpacity(MenuUi::Ink)
+			.Font(MenuUi::MenuFont(20, TEXT("Title"))).ColorAndOpacity(MenuUi::Ink)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
 		[
 			SNew(STextBlock)
-			.Text(LOCTEXT("ResultsHint",
-				"Newest first. Drives are those since the sim started; autonomous ones show Mission Control's FS score: the "
-				"time with the cone and off-course penalties, and the points against a reference time when the event has one."))
+			.Text(LOCTEXT("ResultsHint", "Your benchmark runs, and the drives since the sim started."))
 			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f)
@@ -921,7 +931,12 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(STextBlock).Text(LOCTEXT("SettingsTitle", "Settings"))
-			.Font(MenuUi::MenuFont(20, TEXT("Bold"))).ColorAndOpacity(MenuUi::Ink)
+			.Font(MenuUi::MenuFont(20, TEXT("Title"))).ColorAndOpacity(MenuUi::Ink)
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+		[
+			SNew(STextBlock).Text(LOCTEXT("SettingsAbout", "Keys, graphics, updates and the team's code."))
+			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted)
 		]
 		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Controls", "CONTROLS")) ]
 		+ SVerticalBox::Slot().AutoHeight() [ Keys ]
@@ -1303,7 +1318,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildRunBox()
 							: !bPause ? LOCTEXT("RunDone", "RUN FINISHED")
 							: Last.IsSet() && Last->bAutonomous ? LOCTEXT("AutoRunning", "THE PIPELINE IS DRIVING")
 							: LOCTEXT("Paused", "PAUSED"))
-						.Font(MenuUi::MenuFont(22, TEXT("Bold"))).ColorAndOpacity(MenuUi::Accent)
+						.Font(MenuUi::MenuFont(22, TEXT("Title"))).ColorAndOpacity(MenuUi::Accent)
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
 					[

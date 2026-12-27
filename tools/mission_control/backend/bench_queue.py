@@ -195,7 +195,7 @@ def manifest() -> dict[str, Any]:
         for name in m.bags(kind):
             info = mf.bag_info(m.bag_path(kind, name))
             bags[kind].append(
-                {"name": name, "duration_s": info.duration_s, "size_bytes": info.size_bytes}
+                {"name": name, "duration_s": info.duration_s, "size_bytes": info.size_bytes, "recorded": info.recorded}
             )
     td = tracks_dir()
     tracks = sorted(p.name for p in td.glob("*.csv")) if td.is_dir() else []
@@ -474,6 +474,7 @@ def launch(
     runner: int | None = None,
     snapshot: str | None = None,
     keep: bool = False,
+    check: str | None = None,
 ) -> dict[str, Any]:
     """Queue a spec. Local: the host's worker runs it (``keep``: its results go to the benchweb
     when it finishes, or when the benchweb can next be reached). Runner: a job for benchweb runner ``runner``, with the snapshot the host
@@ -487,7 +488,7 @@ def launch(
             raise LaunchError("runner: the benchweb runner's id")
         _check_spec(spec)
         try:
-            return _bw.launch(spec, runner, name, snapshot)
+            return _bw.launch(spec, runner, name, snapshot, check)
         except _bw.LinkError as e:
             raise LaunchError(str(e), e.status_code) from e
     spec = _for_this_backend(spec)

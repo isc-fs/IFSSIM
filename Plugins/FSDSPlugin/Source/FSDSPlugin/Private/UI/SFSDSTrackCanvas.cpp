@@ -1,4 +1,5 @@
 #include "UI/SFSDSTrackCanvas.h"
+#include "UI/FSDSTheme.h"
 
 #include "UI/SFSDSTrackMap.h"
 
@@ -11,9 +12,9 @@
 namespace FSDSTrackCanvasStyle
 {
 	// The web editor's colours.
-	const FLinearColor Backdrop = FLinearColor::FromSRGBColor(FColor(13, 13, 13));
-	const FLinearColor GridLine = FLinearColor::FromSRGBColor(FColor(28, 28, 28));
-	const FLinearColor GridZero = FLinearColor::FromSRGBColor(FColor(58, 58, 58));
+	const FLinearColor Backdrop = FSDSTheme::Ground;
+	const FLinearColor GridLine = FSDSTheme::Soft;
+	const FLinearColor GridZero = FSDSTheme::Line;
 	const FLinearColor Safe = FLinearColor::FromSRGBColor(FColor(47, 79, 47));
 	const FLinearColor LeftLine = FLinearColor::FromSRGBColor(FColor(30, 58, 138));
 	const FLinearColor RightLine = FLinearColor::FromSRGBColor(FColor(113, 63, 18));
@@ -26,11 +27,11 @@ namespace FSDSTrackCanvasStyle
 	const FLinearColor IssueError = FLinearColor::FromSRGBColor(FColor(239, 68, 68));
 	const FLinearColor IssueWarn = FLinearColor::FromSRGBColor(FColor(245, 158, 11));
 	const FLinearColor Path = FLinearColor::FromSRGBColor(FColor(85, 85, 85));
-	const FLinearColor StrokeCol = FLinearColor::FromSRGBColor(FColor(255, 184, 28));
+	const FLinearColor StrokeCol = FSDSTheme::Gold;
 	const FLinearColor PointCol = FLinearColor::FromSRGBColor(FColor(229, 229, 229));
 	const FLinearColor PointStart = FLinearColor::FromSRGBColor(FColor(34, 197, 94));
-	const FLinearColor PointSel = FLinearColor::FromSRGBColor(FColor(255, 184, 28));
-	const FLinearColor Label = FLinearColor::FromSRGBColor(FColor(156, 163, 175));
+	const FLinearColor PointSel = FSDSTheme::Gold;
+	const FLinearColor Label = FSDSTheme::Muted;
 
 	constexpr float PointPx = 11.f;
 	constexpr float HitPx = 9.f;
@@ -266,7 +267,7 @@ int32 SFSDSTrackCanvas::OnPaint(const FPaintArgs&, const FGeometry& Geo, const F
 	const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
 	const FVector2f Size = FVector2f(Geo.GetLocalSize());
 	const float K = PxPerM(Size);
-	const FSlateFontInfo SmallFont = FCoreStyle::GetDefaultFontStyle("Regular", 9);
+	const FSlateFontInfo SmallFont = FSDSTheme::Font(9, TEXT("Regular"));
 
 	auto Line = [&](int32 Layer, const TArray<FVector2f>& Pts, const FLinearColor& C, float Thick)
 	{

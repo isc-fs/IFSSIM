@@ -11,32 +11,34 @@ class FFSDSMissionControlClient;
 struct FFSDSMcReply;
 
 /**
- * The menu's Benchmarks page: make a run spec, check it, queue it and watch the
- * queue, through Mission Control's backend (bench_queue.py):
+ * The menu's Benchmarks page: pick what to test, set that test's few things, queue it
+ * and watch the queue, through Mission Control's backend (bench_queue.py):
  *
- *   GET  /api/bench/presets      starting points (tools/sim_benchmark/specs) and override files
+ *   GET  /api/bench/presets      what a launch starts from (bench.yaml's checks) and override files
  *   GET  /api/bench/manifest     what a spec can set: benchmarks and their settings, bags, missions, tracks
  *   POST /api/bench/check        the worker's validation: the spec's problems, or its jobs
+ *   POST /api/bench/name         the job's name, by the benchweb's rule
  *   POST /api/bench/launch       queue it: Local, or a benchweb runner (its id, with the working copy's snapshot)
  *   GET  /api/bench/queue        the worker and the jobs (the benchweb's too), newest first
  *   GET  /api/bench/benchweb     signed in to the benchweb? (POST .../signin, GET .../signin: GitHub's device flow)
  *   GET  /api/bench/benchweb/runners   the runners, each with its capabilities as rig parts
+ *   GET  /api/bench/benchweb/checks    the presets saved on the benchweb
+ *   POST /api/bench/benchweb/estimate  how long it would take on a runner
  *   GET  /api/bench/benchweb/snapshot  what `run_spec.py --snapshot` (on the host) did with the working copy
  *   POST /api/bench/benchweb/keep/{id} upload a finished local run's results to the benchweb now
  *   POST /api/bench/cancel/{id}
  *   POST /api/bench/worker/stop  the worker stops once no spec is running
  *   GET  /api/bench/rig          this machine's checks, for the component boxes
  *
- * The form asks for decisions, not the spec format: what to test (drive the
- * missions, or replay recorded bags), the few choices that matter for it in
- * plain words, and everything else bench.yaml declares under More settings
- * (drawn from the manifest, so a new setting appears without touching the sim).
- * The spec fields it sets, and its words for them, are registered in
- * SFSDSBenchPageFields.inl; tools/sim_benchmark/tests/test_schema.py checks that list
- * against run_spec.py --print-schema (the benchweb's form) both ways.
- * A preset fills it in; the form edits a copy of its spec (the draft), so what it
- * doesn't show (notes, a sweep) rides along. A bar under the form says what will
- * run, or what's wrong, next to Queue.
+ * The tests and their words are the benchweb's: the checks, the presets saved there and
+ * its job names. The form shows the picked test's own settings; everything else bench.yaml
+ * declares is under More settings (drawn from the manifest, so a new setting appears
+ * without touching the sim). The spec fields it sets, and its words for them, are
+ * registered in SFSDSBenchPageFields.inl; tools/sim_benchmark/tests/test_schema.py checks
+ * that list against run_spec.py --print-schema (the benchweb's form) both ways.
+ * The form edits a copy of the test's spec (the draft), so what it doesn't show (notes,
+ * a sweep) rides along. A bar under the form says what will run, or what's wrong, next
+ * to Queue.
  *
  * The right column shows this machine (green ready, yellow not now, grey not here
  * or not known) and the queue with its worker
@@ -60,9 +62,10 @@ private:
 	// --- what the backend offers ---------------------------------------------
 	struct FPreset
 	{
-		FString Name, Title, About, Error;
+		FString Name, Title, About, Error;   // Name: the check's id ("own-3": saved on the benchweb)
 		TSharedPtr<FJsonObject> Spec;
 		TArray<FString> Needs;
+		bool bOwn = false, bMine = false;
 	};
 	struct FOverride { FString Name, About, Error; TSharedPtr<FJsonObject> Pipeline; };
 	struct FSetting { FString Name, Type, Help; TArray<FString> Choices; };
@@ -100,6 +103,8 @@ private:
 	// --- the benchweb ---------------------------------------------------------
 	void FetchBenchweb();
 	void FetchRunners();
+	/** The presets saved on the benchweb, once signed in. */
+	void FetchOwnPresets();
 	void StartSignIn();
 	void PollSignIn();
 	void SignOut();
@@ -117,6 +122,11 @@ private:
 	bool UsesWorkingCopy() const;
 	void FetchRig();
 	void Check();
+	/** The job's name (the benchweb's rule) and, on a runner, how long it would take. */
+	void FetchName();
+	void FetchEstimate();
+	/** A test that reads bags starts with the newest one. */
+	void FillBags();
 	void Launch();
 	void Cancel(const FString& Id);
 	void StartWorker();
@@ -130,9 +140,6 @@ private:
 	bool HasBench(const FString& Bench) const { return BenchObj(Bench).IsValid(); }
 	/** Whether the draft runs any benchmark. */
 	bool HasBenchmarks() const;
-	void SetBench(const FString& Bench, bool bOn);
-	/** What to test: this benchmark alone. The others' settings are kept for switching back. */
-	void PickBench(const FString& Bench);
 	/** A list-valued choice stored as "a,b" (settings.missions, .tracks) or "all". */
 	TArray<FString> CsvSetting(const FString& Bench, const FString& Setting) const;
 	void SetCsvSetting(const FString& Bench, const FString& Setting, const TArray<FString>& Values);
@@ -152,8 +159,9 @@ private:
 	/** The Setup tab: the components and this machine. */
 	void RebuildSetup();
 	void RebuildQueue();
-	/** The choices that matter for a benchmark, then its other settings under More settings. */
+	/** The choices that matter for a benchmark; and, under More settings, its others. */
 	void AddBenchRows(const FBench& B);
+	void AddMoreRows(const FBench& B);
 	TSharedRef<SWidget> MakeSettingRow(const FBench& B, const FSetting& S);
 	TSharedRef<SWidget> MakeMissionsRow(const FBench& B);
 	TSharedRef<SWidget> MakeTracksRow(const FBench& B);
@@ -247,8 +255,10 @@ private:
 	bool bEdited = false;       // the draft differs from the preset
 	TArray<FString> ChosenOverrides;
 	TMap<FString, FString> FieldText;   // what each number/text field shows, as typed
-	TMap<FString, TSharedPtr<FJsonObject>> Stash;   // a benchmark's settings while another is picked
-	TSet<FString> MoreOpen;     // benchmarks whose More settings are open
+	bool bMoreOpen = false;
+	FString AutoName;           // the benchweb's name for the draft
+	FString Estimate;           // "about 12 min", on a runner with past runs
+	TSharedPtr<SWrapBox> OwnBox;
 	bool bTracksOpen = false, bOverridesOpen = false;
 	TSharedPtr<SVerticalBox> FormBox;
 	TSharedPtr<SVerticalBox> SetupBox;
