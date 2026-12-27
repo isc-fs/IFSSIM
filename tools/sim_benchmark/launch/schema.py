@@ -162,7 +162,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "code.pipeline": ("Pipeline (IFS09)", "Fetched when the run starts. Empty: the commit this checkout's pipeline/ has."),
     "boards.mode": ("Boards", "None, the real boards on a HIL bench, or emulated ones (IFS-vHIL) in Docker."),
     "boards.system": ("System", "IFS-vHIL's systems/<id>.yaml: which boards are emulated."),
-    "boards.firmware": ("Firmware", "A branch, tag, #PR or commit of the board's firmware. Empty: bench.yaml's default."),
+    "boards.firmware": ("Firmware", "A branch, tag, #PR or commit of the board's firmware. Empty: dev."),
     "boards.bench": ("HIL bench", "IFS_HIL's bench id, e.g. bench-01. Empty: the rig's."),
     "lattepanda.deploy": ("Deploy on the LattePanda", "Check the pipeline out on the LattePanda, build it and apply the parameter "
                           "changes there (IFS09's deploy/bench scripts), instead of the LattePanda commands."),

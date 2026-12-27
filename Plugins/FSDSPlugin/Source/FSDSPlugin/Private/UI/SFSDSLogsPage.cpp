@@ -1,4 +1,5 @@
 #include "UI/SFSDSLogsPage.h"
+#include "UI/FSDSTheme.h"
 
 #include "UI/FSDSStackStarter.h"
 
@@ -20,12 +21,12 @@
 namespace LogsUi
 {
 	// The menu's palette.
-	const FLinearColor Accent = FLinearColor::FromSRGBColor(FColor(255, 184, 28));
-	const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(232, 232, 236));
-	const FLinearColor Muted = FLinearColor::FromSRGBColor(FColor(150, 150, 160));
-	const FLinearColor Good = FLinearColor::FromSRGBColor(FColor(74, 222, 128));
-	const FLinearColor Bad = FLinearColor::FromSRGBColor(FColor(248, 113, 113));
-	const FLinearColor PlainBtn = FLinearColor::FromSRGBColor(FColor(64, 64, 72));
+	const FLinearColor Accent = FSDSTheme::Gold;
+	const FLinearColor Ink = FSDSTheme::Ink;
+	const FLinearColor Muted = FSDSTheme::Muted;
+	const FLinearColor Good = FSDSTheme::Good;
+	const FLinearColor Bad = FSDSTheme::Bad;
+	const FLinearColor PlainBtn = FSDSTheme::PlainBtn;
 
 	// Enough to see a run's start and its end; more makes the box slow.
 	constexpr int32 TailLines = 1500;
@@ -33,7 +34,7 @@ namespace LogsUi
 
 	FSlateFontInfo Font(int32 Size, const TCHAR* Weight = TEXT("Regular"))
 	{
-		return FCoreStyle::GetDefaultFontStyle(Weight, Size);
+		return FSDSTheme::Font(Size, Weight);
 	}
 
 	TSharedRef<SWidget> Choice(TAttribute<FText> Label, TFunction<bool()> IsOn, TFunction<void()> OnPick)
@@ -64,7 +65,7 @@ void SFSDSLogsPage::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(STextBlock).Text(LOCTEXT("Title", "Logs"))
-			.Font(LogsUi::Font(20, TEXT("Bold"))).ColorAndOpacity(LogsUi::Ink)
+			.Font(LogsUi::Font(20, TEXT("Title"))).ColorAndOpacity(LogsUi::Ink)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 10)
 		[
@@ -116,8 +117,8 @@ void SFSDSLogsPage::Construct(const FArguments& InArgs)
 			SAssignNew(TextBox, SMultiLineEditableTextBox)
 			.IsReadOnly(true)
 			.AlwaysShowScrollbars(true)
-			.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9))
-			.BackgroundColor(FLinearColor(0.02f, 0.02f, 0.025f, 1.f))
+			.Font(FSDSTheme::Font(9, TEXT("Mono")))
+			.BackgroundColor(FSDSTheme::Ground)
 			.ForegroundColor(LogsUi::Ink)
 			.AutoWrapText(false)
 		]

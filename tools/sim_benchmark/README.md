@@ -460,6 +460,12 @@ Re-run `run_slam_benchmark.py` on an existing bag to regenerate reports with `po
 
 ## Running on the benchweb (the Benchmarks page's Target)
 
+The sim's page offers what the benchweb's launch does: `bench.yaml`'s checks as the things to test (not the
+release ones, which are several jobs, or Season) and, signed in, the one-test presets saved on the benchweb.
+It shows the picked test's own settings (the rest under More settings), names the job by the benchweb's rule
+and, on a runner with past runs, says how long it will take. The preset files in `specs/` are for
+`run_spec.py`.
+
 The page's Target is *This machine* or any runner the benchweb lists, each with its checks, so the
 component boxes grey out for a runner as they do for this PC. **Sign in to the benchweb** (its
 address, then GitHub's device code) once; the token stays in `results/.bench/benchweb-session.json`

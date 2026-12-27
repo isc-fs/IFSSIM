@@ -44,6 +44,9 @@ public class FSDSPlugin : ModuleRules
 			"ProceduralMeshComponent"
 		});
 
+		// The team's fonts (UI/FSDSTheme.h), staged with a packaged build.
+		RuntimeDependencies.Add("$(PluginDir)/Resources/Fonts/...");
+
 		// winmm.lib provides timeBeginPeriod / timeEndPeriod, which we
 		// call in FFSDSPluginModule::StartupModule on Windows to drop
 		// the system scheduler tick to 1 ms. Without it FPlatformProcess::

@@ -1,4 +1,5 @@
 #include "UI/SFSDSBenchRuns.h"
+#include "UI/FSDSTheme.h"
 
 #include "UI/FSDSMissionControlClient.h"
 #include "UI/FSDSStackStarter.h"
@@ -16,15 +17,15 @@
 // Always qualified: other UI files in the same unity blob have their own colours and fonts.
 namespace RunsUi
 {
-	const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(232, 232, 236));
-	const FLinearColor Muted = FLinearColor::FromSRGBColor(FColor(150, 150, 160));
-	const FLinearColor Good = FLinearColor::FromSRGBColor(FColor(74, 222, 128));
-	const FLinearColor Bad = FLinearColor::FromSRGBColor(FColor(248, 113, 113));
-	const FLinearColor Button = FLinearColor::FromSRGBColor(FColor(130, 130, 145));
+	const FLinearColor Ink = FSDSTheme::Ink;
+	const FLinearColor Muted = FSDSTheme::Muted;
+	const FLinearColor Good = FSDSTheme::Good;
+	const FLinearColor Bad = FSDSTheme::Bad;
+	const FLinearColor Button = FSDSTheme::SecondBtn;
 
 	FSlateFontInfo Font(int32 Size, const TCHAR* Weight = TEXT("Regular"))
 	{
-		return FCoreStyle::GetDefaultFontStyle(Weight, Size);
+		return FSDSTheme::Font(Size, Weight);
 	}
 
 	FString When(const FString& Iso)

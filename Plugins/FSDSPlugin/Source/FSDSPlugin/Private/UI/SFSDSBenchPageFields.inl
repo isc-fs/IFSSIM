@@ -55,7 +55,7 @@ R"JSON(
     {"path": "boards.mode", "tab": "setup", "label": "Boards", "help": "None, the real boards on a HIL bench, or emulated ones (IFS-vHIL) in Docker.",
      "options": {"hil": "Real (HIL)", "vhil": "Emulated (vHIL)"}},
     {"path": "boards.system", "tab": "setup", "label": "System", "help": "IFS-vHIL's systems/<id>.yaml: which boards are emulated.", "needs": "vhil"},
-    {"path": "boards.firmware.*", "tab": "setup", "label": "", "help": "A branch, tag, #PR or commit of the board's firmware. Empty: bench.yaml's default."}
+    {"path": "boards.firmware.*", "tab": "setup", "label": "", "help": "A branch, tag, #PR or commit of the board's firmware. Empty: dev."}
   ]
 }
 )JSON"

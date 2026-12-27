@@ -195,7 +195,7 @@ def manifest() -> dict[str, Any]:
         for name in m.bags(kind):
             info = mf.bag_info(m.bag_path(kind, name))
             bags[kind].append(
-                {"name": name, "duration_s": info.duration_s, "size_bytes": info.size_bytes}
+                {"name": name, "duration_s": info.duration_s, "size_bytes": info.size_bytes, "recorded": info.recorded}
             )
     td = tracks_dir()
     tracks = sorted(p.name for p in td.glob("*.csv")) if td.is_dir() else []
@@ -419,6 +419,23 @@ def job_name(spec: dict[str, Any], code: dict[str, Any] | None = None, check: st
     return naming.job_name(spec, code, check, base)
 
 
+def launch_name(spec: dict[str, Any], code: dict[str, Any] | None = None, check: str | None = None,
+                base: dict[str, Any] | None = None) -> str:
+    """:func:`job_name` as a launch asks for it (benchweb/launch.py's ``name``)."""
+    if check == "planning-control" and base is not None and not _as_the_check(spec, base):
+        check, base = None, None  # another mission, or no tracks: named by what it drives
+    return job_name(spec, code, check, base)
+
+
+def _as_the_check(spec: dict[str, Any], base: dict[str, Any]) -> bool:
+    """benchweb/launch.py's rule: the mission planning-control drives, on tracks it names."""
+    def of(s: dict[str, Any]) -> tuple[Any, bool]:
+        got = ((s.get("benchmarks") or {}).get("missions") or {}).get("settings") or {}
+        return got.get("missions"), bool(got.get("tracks"))
+
+    return "missions" not in (spec.get("benchmarks") or {}) or of(spec) == of(base)
+
+
 # ------------------------------------------------------------------ checking and queueing
 class LaunchError(ValueError):
     """A launch request that can't be queued (HTTP 400, or 501 for a target to come)."""
@@ -474,6 +491,7 @@ def launch(
     runner: int | None = None,
     snapshot: str | None = None,
     keep: bool = False,
+    check: str | None = None,
 ) -> dict[str, Any]:
     """Queue a spec. Local: the host's worker runs it (``keep``: its results go to the benchweb
     when it finishes, or when the benchweb can next be reached). Runner: a job for benchweb runner ``runner``, with the snapshot the host
@@ -487,7 +505,7 @@ def launch(
             raise LaunchError("runner: the benchweb runner's id")
         _check_spec(spec)
         try:
-            return _bw.launch(spec, runner, name, snapshot)
+            return _bw.launch(spec, runner, name, snapshot, check)
         except _bw.LinkError as e:
             raise LaunchError(str(e), e.status_code) from e
     spec = _for_this_backend(spec)

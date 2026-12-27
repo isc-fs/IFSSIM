@@ -1,4 +1,5 @@
 #include "UI/SFSDSLauncherPanel.h"
+#include "UI/FSDSTheme.h"
 
 #include "FSDSReferee.h"
 #include "EmraxMotor.h"
@@ -42,16 +43,16 @@
 namespace FSDSPanel
 {
 	// The web UI's palette, so the two read as one product.
-	const FLinearColor Accent = FLinearColor::FromSRGBColor(FColor(255, 184, 28));
-	const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(232, 232, 236));
-	const FLinearColor Muted = FLinearColor::FromSRGBColor(FColor(150, 150, 160));
-	const FLinearColor Good = FLinearColor::FromSRGBColor(FColor(74, 222, 128));
-	const FLinearColor Warn = FLinearColor::FromSRGBColor(FColor(251, 191, 36));
-	const FLinearColor Bad = FLinearColor::FromSRGBColor(FColor(248, 113, 113));
-	const FLinearColor Ground(0.010f, 0.010f, 0.013f, 0.92f);
-	const FLinearColor GoBtn = FLinearColor::FromSRGBColor(FColor(21, 128, 61));
+	const FLinearColor Accent = FSDSTheme::Gold;
+	const FLinearColor Ink = FSDSTheme::Ink;
+	const FLinearColor Muted = FSDSTheme::Muted;
+	const FLinearColor Good = FSDSTheme::Good;
+	const FLinearColor Warn = FSDSTheme::Warn;
+	const FLinearColor Bad = FSDSTheme::Bad;
+	const FLinearColor Ground = FSDSTheme::Ground.CopyWithNewOpacity(0.95f);
+	const FLinearColor GoBtn = FSDSTheme::GoBtn;
 	const FLinearColor StopBtn = FLinearColor::FromSRGBColor(FColor(185, 28, 28));
-	const FLinearColor PlainBtn = FLinearColor::FromSRGBColor(FColor(64, 64, 72));
+	const FLinearColor PlainBtn = FSDSTheme::PlainBtn;
 	const FLinearColor ResBtn = FLinearColor::FromSRGBColor(FColor(127, 29, 29));
 	const FLinearColor ResLive = FLinearColor::FromSRGBColor(FColor(220, 38, 38));
 
@@ -61,7 +62,7 @@ namespace FSDSPanel
 
 	FSlateFontInfo Font(int32 Size, const TCHAR* Weight = TEXT("Regular"))
 	{
-		return FCoreStyle::GetDefaultFontStyle(Weight, Size);
+		return FSDSTheme::Font(Size, Weight);
 	}
 }
 

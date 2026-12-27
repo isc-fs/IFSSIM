@@ -397,7 +397,36 @@ def code_from_snapshot(snap_id: str, spec: dict[str, Any], c: Any | None = None)
     return {k: v for k, v in (doc.get("code") or {}).items() if k in CODE_KEYS and v and not pinned.get(k)}
 
 
-def launch(spec: dict[str, Any], runner_id: int, name: str | None, snapshot: str | None = None) -> dict[str, Any]:
+def own_checks() -> dict[str, Any]:
+    """The presets saved on the benchweb, yours and the team's, that are one benchmark test (a
+    preset of several is the web's cart)."""
+    c = client()
+    try:
+        rows = _call(c.get, "/api/checks")
+    finally:
+        c.close()
+    out = []
+    for r in rows:
+        spec = r.get("spec")
+        if isinstance(spec, dict) and isinstance(spec.get("benchmarks"), dict):
+            out.append({"id": r["check"], "title": r["name"], "spec": spec, "mine": bool(r.get("mine"))})
+    return {"checks": out}
+
+
+def estimate(spec: dict[str, Any], runner_id: int, check: str | None = None) -> dict[str, Any]:
+    """How long the job would take on the runner, from the benchweb's past runs:
+    ``expected_s``, or ``at_least_s`` when part of it has no history. Queues nothing."""
+    c = client()
+    try:
+        plan = _call(c.post, "/api/jobs/preview",
+                     {"type": "benchmark", "runner_id": runner_id, "spec": spec, "code": {}, "label": "", "check": check})
+    finally:
+        c.close()
+    return {"expected_s": plan.get("expected_s"), "at_least_s": plan.get("at_least_s")}
+
+
+def launch(spec: dict[str, Any], runner_id: int, name: str | None, snapshot: str | None = None,
+           check: str | None = None) -> dict[str, Any]:
     """A job for the runner. ``snapshot``: the id the host's snapshot was asked with: the working
     copy stands for the code the spec doesn't pin."""
     c = client()
@@ -408,7 +437,9 @@ def launch(spec: dict[str, Any], runner_id: int, name: str | None, snapshot: str
         code = code_from_snapshot(snapshot, spec, c) if snapshot else {}
         job = _call(
             c.post, "/api/jobs",
-            {"type": "benchmark", "runner_id": runner["id"], "spec": spec, "code": code, "label": name or spec.get("name") or ""},
+            # no label: the benchweb names the job, with its code
+            {"type": "benchmark", "runner_id": runner["id"], "spec": spec, "code": code, "label": name or spec.get("name") or ""}
+            | ({"check": check} if check else {}),
         )
     finally:
         c.close()

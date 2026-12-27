@@ -1,4 +1,5 @@
 #include "UI/SFSDSBenchPage.h"
+#include "UI/FSDSTheme.h"
 
 #include "UI/FSDSMissionControlClient.h"
 #include "UI/FSDSStackStarter.h"
@@ -31,23 +32,23 @@
 // Always qualified: the UI files share unity blobs.
 namespace BenchUi
 {
-	const FLinearColor Accent = FLinearColor::FromSRGBColor(FColor(255, 184, 28));
-	const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(232, 232, 236));
-	const FLinearColor Muted = FLinearColor::FromSRGBColor(FColor(182, 182, 192));
-	const FLinearColor Good = FLinearColor::FromSRGBColor(FColor(74, 222, 128));
-	const FLinearColor Bad = FLinearColor::FromSRGBColor(FColor(248, 113, 113));
-	const FLinearColor Yellow = FLinearColor::FromSRGBColor(FColor(250, 204, 21));
-	const FLinearColor Grey = FLinearColor::FromSRGBColor(FColor(110, 110, 120));
-	const FLinearColor PlainBtn = FLinearColor::FromSRGBColor(FColor(64, 64, 72));
-	const FLinearColor GoBtn = FLinearColor::FromSRGBColor(FColor(34, 197, 94));
-	const FLinearColor Card = FLinearColor::FromSRGBColor(FColor(34, 34, 40));
+	const FLinearColor Accent = FSDSTheme::Gold;
+	const FLinearColor Ink = FSDSTheme::Ink;
+	const FLinearColor Muted = FSDSTheme::Muted;
+	const FLinearColor Good = FSDSTheme::Good;
+	const FLinearColor Bad = FSDSTheme::Bad;
+	const FLinearColor Yellow = FSDSTheme::Warn;
+	const FLinearColor Grey = FSDSTheme::Edge;
+	const FLinearColor PlainBtn = FSDSTheme::PlainBtn;
+	const FLinearColor GoBtn = FSDSTheme::GoBtn;
+	const FLinearColor Card = FSDSTheme::Card;
 	// Solid colours: the page is opaque, so the world behind doesn't show through.
-	const FLinearColor Page = FLinearColor::FromSRGBColor(FColor(20, 20, 24));
-	const FLinearColor Field = FLinearColor::FromSRGBColor(FColor(30, 30, 36));
-	const FLinearColor Edge = FLinearColor::FromSRGBColor(FColor(62, 62, 72));
-	const FLinearColor ChoiceOff = FLinearColor::FromSRGBColor(FColor(54, 54, 62));
-	const FLinearColor ChoiceOffHover = FLinearColor::FromSRGBColor(FColor(72, 72, 82));
-	const FLinearColor ChoiceOnText = FLinearColor::FromSRGBColor(FColor(24, 20, 10));
+	const FLinearColor Page = FSDSTheme::Ground;
+	const FLinearColor Field = FSDSTheme::Soft;
+	const FLinearColor Edge = FSDSTheme::Line;
+	const FLinearColor ChoiceOff = FSDSTheme::Line;
+	const FLinearColor ChoiceOffHover = FSDSTheme::ChoiceOffHover;
+	const FLinearColor ChoiceOnText = FSDSTheme::GreenDeep;
 
 	constexpr double QueueEveryS = 3.0;
 	constexpr double RigEveryS = 15.0;     // the worker checks the rig once a minute
@@ -63,7 +64,7 @@ namespace BenchUi
 
 	FSlateFontInfo Font(int32 Size, const TCHAR* Weight = TEXT("Regular"))
 	{
-		return FCoreStyle::GetDefaultFontStyle(Weight, Size);
+		return FSDSTheme::Font(Size, Weight);
 	}
 
 	const FSlateBrush* White()
@@ -284,6 +285,18 @@ namespace BenchUi
 		return None;
 	}
 
+	/** What a benchmark uses for a setting the spec leaves out (the scripts' own values). */
+	FString Unset(const FString& Setting)
+	{
+		static const TMap<FString, FString> Values = {
+			{ TEXT("stack"), TEXT("own") }, { TEXT("strategy"), TEXT("trackdrive") },
+			{ TEXT("laps"), TEXT("each mission's") }, { TEXT("timeout_s"), TEXT("each mission's") },
+			{ TEXT("max_frames"), TEXT("all") }, { TEXT("cone_noise_m"), TEXT("0") },
+			{ TEXT("gt_range_m"), TEXT("20") }, { TEXT("gt_hfov_deg"), TEXT("60") },
+			{ TEXT("gt_min_range_m"), TEXT("0.5") }, { TEXT("gt_scan_period_ms"), TEXT("100") } };
+		return Values.FindRef(Setting);
+	}
+
 	/** A setting's label and help: the registry's words, else its name and bench.yaml's help. */
 	void Words(const FString& Bench, const FString& Name, const FString& ManifestHelp, FString& Label, FString& Help)
 	{
@@ -499,7 +512,7 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
 				SNew(STextBlock).Text(LOCTEXT("Title", "Benchmarks"))
-				.Font(BenchUi::Font(20, TEXT("Bold"))).ColorAndOpacity(BenchUi::Ink)
+				.Font(BenchUi::Font(20, TEXT("Title"))).ColorAndOpacity(BenchUi::Ink)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(24, 0, 4, 0)
 			[
@@ -530,6 +543,10 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 				})
 			]
 		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+		[
+			BenchUi::Small(LOCTEXT("About", "Measured runs of a version of the code, kept to compare with others."))
+		]
 		+ SVerticalBox::Slot().FillHeight(1.f).Padding(0, 10, 0, 0)
 		[
 			SNew(SWidgetSwitcher)
@@ -547,14 +564,17 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 					+ SScrollBox::Slot()
 					[
 						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+						[
+							BenchUi::Heading(FText::FromString(BenchUi::SpecField(TEXT("benchmarks")).Label.ToUpper()))
+						]
 						+ SVerticalBox::Slot().AutoHeight()
 						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
-							[
-								SNew(STextBlock).Text(LOCTEXT("QuickStart", "Start from")).Font(BenchUi::Font(10, TEXT("Bold"))).ColorAndOpacity(BenchUi::Muted)
-							]
-							+ SHorizontalBox::Slot().FillWidth(1.f) [ SAssignNew(PresetBox, SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f)) ]
+							SAssignNew(PresetBox, SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f))
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+						[
+							SAssignNew(OwnBox, SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f))
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
 						[
@@ -597,13 +617,13 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 									if (!bCheckOk) return LOCTEXT("NotReady", "Not ready to queue:");
 									const FRunner* Run = CurrentRunner();
 									const FText On = bRunner ? FText::FromString(Run ? Run->Name : FString(TEXT("the runner"))) : LOCTEXT("OnLocal", "this machine");
-									if (!CanPickPipeline())
-									{
-										return FText::Format(LOCTEXT("Runs", "{0} {0}|plural(one=run,other=runs) on {1}"), FText::AsNumber(CheckRuns), On);
-									}
-									return FText::Format(LOCTEXT("RunsWhere", "{0} {0}|plural(one=run,other=runs) on {1}, pipeline on {2}"),
-										FText::AsNumber(CheckRuns), On,
-										PipelineOn() == BenchUi::OnPanda ? LOCTEXT("WherePanda", "the LattePanda") : LOCTEXT("WherePc", "this PC"));
+									const FText What = !CanPickPipeline()
+										? FText::Format(LOCTEXT("Runs", "{0} {0}|plural(one=run,other=runs) on {1}"), FText::AsNumber(CheckRuns), On)
+										: FText::Format(LOCTEXT("RunsWhere", "{0} {0}|plural(one=run,other=runs) on {1}, pipeline on {2}"),
+											FText::AsNumber(CheckRuns), On,
+											PipelineOn() == BenchUi::OnPanda ? LOCTEXT("WherePanda", "the LattePanda") : LOCTEXT("WherePc", "this PC"));
+									return !bRunner || Estimate.IsEmpty() ? What
+										: FText::Format(LOCTEXT("Takes", "{0}, {1}"), What, FText::FromString(Estimate));
 								})
 								.ColorAndOpacity_Lambda([this]()
 								{
@@ -648,6 +668,22 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 							})
 							.ColorAndOpacity_Lambda([this]() { return FSlateColor(bCheckOk && NeverHere().IsEmpty() ? BenchUi::Muted : BenchUi::Bad); })
 							.Font(BenchUi::Font(10)).AutoWrapText(true)
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+						[
+							SNew(STextBlock)
+							.Text_Lambda([this]()
+							{
+								TArray<FString> From = ChosenOverrides;
+								if (Draft->HasField(TEXT("pipeline")) || Draft->HasField(TEXT("sweep"))) From.Insert(TEXT("the preset's own"), 0);
+								return FText::FromString(TEXT("With parameter changes: ") + FString::Join(From, TEXT(", ")));
+							})
+							.Visibility_Lambda([this]()
+							{
+								return ChosenOverrides.Num() > 0 || Draft->HasField(TEXT("pipeline")) || Draft->HasField(TEXT("sweep"))
+									? EVisibility::Visible : EVisibility::Collapsed;
+							})
+							.ColorAndOpacity(BenchUi::Accent).Font(BenchUi::Font(10, TEXT("Bold"))).AutoWrapText(true)
 						]
 						+ SVerticalBox::Slot().AutoHeight() [ SAssignNew(BwBox, SVerticalBox) ]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
@@ -774,48 +810,6 @@ TSharedPtr<FJsonObject> SFSDSBenchPage::SettingsObj(const FString& Bench, bool b
 	return New;
 }
 
-void SFSDSBenchPage::SetBench(const FString& Bench, bool bOn)
-{
-	if (bOn) { BenchObj(Bench, true); }
-	else
-	{
-		const TSharedPtr<FJsonObject>* All = nullptr;
-		if (Draft->TryGetObjectField(TEXT("benchmarks"), All)) (*All)->RemoveField(Bench);
-	}
-	Edited();
-	RebuildForm();
-}
-
-void SFSDSBenchPage::PickBench(const FString& Bench)
-{
-	const TSharedPtr<FJsonObject>* All = nullptr;
-	if (Draft->TryGetObjectField(TEXT("benchmarks"), All))
-	{
-		for (const auto& KV : (*All)->Values)
-		{
-			const FString Name(*KV.Key);
-			const TSharedPtr<FJsonObject>* O = nullptr;
-			if (Name != Bench && KV.Value.IsValid() && KV.Value->TryGetObject(O)) Stash.Add(Name, *O);
-		}
-		TArray<FString> Others;
-		for (const auto& KV : (*All)->Values) if (FString(*KV.Key) != Bench) Others.Add(FString(*KV.Key));
-		for (const FString& O : Others) (*All)->RemoveField(O);
-	}
-	if (!HasBench(Bench))
-	{
-		const TSharedPtr<FJsonObject>* Kept = Stash.Find(Bench);
-		BenchObj(Bench, true);
-		if (Kept && Kept->IsValid())
-		{
-			const TSharedPtr<FJsonObject>* BenchesObj = nullptr;
-			Draft->TryGetObjectField(TEXT("benchmarks"), BenchesObj);
-			(*BenchesObj)->SetObjectField(Bench, *Kept);
-		}
-	}
-	Edited();
-	RebuildForm();
-}
-
 TArray<FString> SFSDSBenchPage::CsvSetting(const FString& Bench, const FString& Setting) const
 {
 	TArray<FString> Out;
@@ -841,9 +835,68 @@ void SFSDSBenchPage::Edited()
 FString SFSDSBenchPage::SpecName() const
 {
 	if (bNameTouched) return DraftName;
+	if (!AutoName.IsEmpty()) return AutoName;
+	// Until the backend names it.
 	const FPreset* P = Chosen();
-	const FString Base = P ? P->Title : TEXT("custom run");
-	return bEdited && P ? Base + TEXT(" (changed)") : Base;
+	if (!P) return TEXT("custom run");
+	return bEdited ? P->Title + TEXT(" (changed)") : P->Title;
+}
+
+void SFSDSBenchPage::FetchName()
+{
+	const FPreset* P = Chosen();
+	if (!Client.IsValid() || !P) return;
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetObjectField(TEXT("spec"), BuildSpec());
+	Body->SetStringField(TEXT("check"), P->bOwn ? P->Title : P->Name);
+	if (P->Spec.IsValid()) Body->SetObjectField(TEXT("base"), P->Spec);
+	const int32 Serial = CheckSerial;
+	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
+	Client->Post(TEXT("/api/bench/name"), Body, [Weak, Serial](const FFSDSMcReply& R)
+	{
+		TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
+		const TSharedPtr<FJsonObject> O = R.Object();
+		if (Self.IsValid() && Serial == Self->CheckSerial && R.Ok() && O.IsValid()) O->TryGetStringField(TEXT("name"), Self->AutoName);
+	});
+}
+
+void SFSDSBenchPage::FetchEstimate()
+{
+	Estimate.Reset();
+	const FPreset* P = Chosen();
+	if (!Client.IsValid() || !P || !bRunner || !bBwSignedIn) return;
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetObjectField(TEXT("spec"), BuildSpec());
+	Body->SetNumberField(TEXT("runner"), RunnerId);
+	Body->SetStringField(TEXT("check"), P->Name);
+	const int32 Serial = CheckSerial;
+	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
+	Client->Post(TEXT("/api/bench/benchweb/estimate"), Body, [Weak, Serial](const FFSDSMcReply& R)
+	{
+		TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
+		const TSharedPtr<FJsonObject> O = R.Object();
+		if (!Self.IsValid() || Serial != Self->CheckSerial || !R.Ok() || !O.IsValid()) return;
+		double Secs = 0.0;
+		const bool bAll = O->TryGetNumberField(TEXT("expected_s"), Secs);
+		if (!bAll && !O->TryGetNumberField(TEXT("at_least_s"), Secs)) return;
+		if (Secs < 1.0) return;
+		const int32 Min = FMath::Max(1, FMath::RoundToInt(Secs / 60.0));
+		const FString Time = Min < 60 ? FString::Printf(TEXT("%d min"), Min) : FString::Printf(TEXT("%d h %02d min"), Min / 60, Min % 60);
+		Self->Estimate = (bAll ? TEXT("about ") : TEXT("at least ")) + Time;
+	});
+}
+
+void SFSDSBenchPage::FillBags()
+{
+	for (const FBench& B : Benches)
+	{
+		const TArray<FString>* Have = BagsByKind.Find(B.Bags);
+		const TSharedPtr<FJsonObject> O = BenchObj(B.Name);
+		if (!O.IsValid() || !Have || Have->Num() == 0 || BenchUi::Strings(O, TEXT("bags")).Num() > 0) continue;
+		FString All;
+		if (O->TryGetStringField(TEXT("bags"), All) && !All.IsEmpty()) continue;
+		BenchUi::SetStrings(O, TEXT("bags"), { (*Have)[0] });   // newest first
+	}
 }
 
 TSharedRef<FJsonObject> SFSDSBenchPage::BuildSpec() const
@@ -916,13 +969,16 @@ void SFSDSBenchPage::PickPreset(const FString& Name)
 	const FPreset* P = Chosen();
 	Draft = BenchUi::Copy(P ? P->Spec : nullptr);
 	Draft->RemoveField(TEXT("name"));   // SpecName() names it
-	Stash.Reset();
 	bEdited = false;
+	AutoName.Reset();
+	Estimate.Reset();
 	bNameTouched = false;
 	DraftName.Reset();
 	bTracksOpen = false;
+	ChosenOverrides.Reset();   // parameter changes belong to the test they were picked for
 	CheckDueAt = FPlatformTime::Seconds();   // check the preset as it is
 	bChecked = false;
+	FillBags();
 	RebuildForm();
 }
 
@@ -962,43 +1018,58 @@ void SFSDSBenchPage::RebuildForm()
 		return;
 	}
 
-	// What to test: one benchmark, in words.
-	TArray<const FBench*> Order;
-	for (const FBench& B : Benches) if (B.Name == BenchUi::Missions) Order.Add(&B);
-	for (const FBench& B : Benches) if (B.Name != BenchUi::Missions) Order.Add(&B);
-	TSharedRef<SWrapBox> What = BenchUi::Wrap();
-	for (const FBench* B : Order)
+	// The test's benchmarks, the missions first.
+	TArray<const FBench*> Shown;
+	for (const FBench& B : Benches) if (B.Name == BenchUi::Missions && HasBench(B.Name)) Shown.Add(&B);
+	for (const FBench& B : Benches) if (B.Name != BenchUi::Missions && HasBench(B.Name)) Shown.Add(&B);
+	if (Shown.Num() == 0) return;
+	auto Title = [this, &Shown](const FBench& B)
 	{
-		FString Title = B->Title, About = B->Description;
-		BenchUi::BenchWords(B->Name, Title, About);
-		What->AddSlot()
-		[
-			BenchUi::Choice(FText::FromString(Title), [this, N = B->Name]() { return HasBench(N); },
-				[this, N = B->Name]() { PickBench(N); }, FText::FromString(About), true, 12)
-		];
-	}
-	FormBox->AddSlot().AutoHeight().Padding(0, 16, 0, 6) [ BenchUi::Heading(FText::FromString(BenchUi::SpecField(TEXT("benchmarks")).Label.ToUpper())) ];
-	FormBox->AddSlot().AutoHeight() [ What ];
-
-	const FBench* Shown = nullptr;
-	for (const FBench* B : Order) if (HasBench(B->Name)) { Shown = B; break; }
-	if (!Shown)
+		if (Shown.Num() < 2) return;
+		FString Name = B.Title, About = B.Description;
+		BenchUi::BenchWords(B.Name, Name, About);
+		FormBox->AddSlot().AutoHeight().Padding(0, 14, 0, 0) [ BenchUi::Heading(FText::FromString(Name.ToUpper())) ];
+	};
+	for (const FBench* B : Shown)
 	{
-		FormBox->AddSlot().AutoHeight().Padding(0, 8, 0, 0) [ BenchUi::Small(FText::FromString(BenchUi::SpecField(TEXT("benchmarks")).Help)) ];
-		return;
+		Title(*B);
+		AddBenchRows(*B);
 	}
+	FormBox->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+	[
+		BenchUi::Row(BenchUi::SpecField(TEXT("name")).Label, BenchUi::SpecField(TEXT("name")).Help,
+			SNew(SBox).HAlign(HAlign_Left)
+			[
+				SNew(SEditableTextBox)
+				.MinDesiredWidth(320.f)
+				.Text_Lambda([this]() { return FText::FromString(SpecName()); })
+				.OnTextChanged_Lambda([this](const FText& T)
+				{
+					if (T.ToString() == SpecName()) return;
+					DraftName = T.ToString();
+					bNameTouched = !DraftName.IsEmpty();
+				})
+				.Font(BenchUi::Font(10))
+			])
+	];
+	FormBox->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 14, 0, 0)
+	[
+		BenchUi::Choice(bMoreOpen ? LOCTEXT("Fewer", "Hide the other settings") : LOCTEXT("More", "More settings"),
+			[]() { return false; },
+			[this]() { bMoreOpen = !bMoreOpen; RebuildForm(); })
+	];
+	if (!bMoreOpen) return;
+	for (const FBench* B : Shown)
 	{
-		FString Title = Shown->Title, About = Shown->Description;
-		BenchUi::BenchWords(Shown->Name, Title, About);
-		FormBox->AddSlot().AutoHeight().Padding(0, 4, 0, 4) [ BenchUi::Small(FText::FromString(About)) ];
+		Title(*B);
+		AddMoreRows(*B);
 	}
-	AddBenchRows(*Shown);
+	FormBox->AddSlot().AutoHeight().Padding(0, 8, 0, 0) [ MakeOverridesRow() ];
 }
 
 void SFSDSBenchPage::AddBenchRows(const FBench& B)
 {
 	auto Add = [this](TSharedRef<SWidget> W) { FormBox->AddSlot().AutoHeight().Padding(0, 8, 0, 0) [ W ]; };
-	TSet<FString> Done;   // settings shown above More settings
 	auto F = [&B](const FString& Rest) -> const BenchUi::FSpecField& { return BenchUi::SpecField(TEXT("benchmarks.") + B.Name + TEXT(".") + Rest); };
 
 	if (B.Name == BenchUi::Missions)
@@ -1006,17 +1077,14 @@ void SFSDSBenchPage::AddBenchRows(const FBench& B)
 		if (B.Settings.ContainsByPredicate([](const FSetting& S) { return S.Name == BenchUi::Missions; }))
 		{
 			Add(MakeMissionsRow(B));
-			Done.Add(BenchUi::Missions);
 		}
 		if (B.Settings.ContainsByPredicate([](const FSetting& S) { return S.Name == TEXT("tracks"); }))
 		{
 			Add(MakeTracksRow(B));
-			Done.Add(TEXT("tracks"));
 		}
 		if (B.Settings.ContainsByPredicate([](const FSetting& S) { return S.Name == TEXT("repeats"); }))
 		{
 			Add(MakeCountRow(B, TEXT("repeats"), F(TEXT("settings.repeats")).Label, F(TEXT("settings.repeats")).Help));
-			Done.Add(TEXT("repeats"));
 		}
 		if (B.Settings.ContainsByPredicate([](const FSetting& S) { return S.Name == TEXT("start_noise"); }))
 		{
@@ -1033,62 +1101,35 @@ void SFSDSBenchPage::AddBenchRows(const FBench& B)
 					BenchUi::Choice(LOCTEXT("Yes", "Yes"), [this, N]() { bool V = false; const auto O = SettingsObj(N); return O.IsValid() && O->TryGetBoolField(TEXT("start_noise"), V) && V; },
 						[this, N]() { SettingsObj(N, true)->SetBoolField(TEXT("start_noise"), true); Edited(); })
 				]));
-			Done.Add(TEXT("start_noise"));
 		}
 	}
-	else
+	else if (!B.Bags.IsEmpty())
 	{
-		if (!B.Bags.IsEmpty()) Add(MakeBagsRow(B));
-		if (B.Parts.Num() > 0) Add(MakePartsRow(B));
-		Add(MakeCountRow(B, FString(), F(TEXT("repeats")).Label, F(TEXT("repeats")).Help));
+		Add(MakeBagsRow(B));
 	}
-	if (B.Settings.ContainsByPredicate([](const FSetting& S) { return S.Name == BenchUi::PipelineOnSetting; }))
-	{
-		Done.Add(BenchUi::PipelineOnSetting);   // in the Pipeline box
-	}
-	Add(MakeOverridesRow());
+}
 
-	Add(BenchUi::Row(BenchUi::SpecField(TEXT("name")).Label, BenchUi::SpecField(TEXT("name")).Help,
-		SNew(SBox).HAlign(HAlign_Left)
-		[
-			SNew(SEditableTextBox)
-			.MinDesiredWidth(320.f)
-			.Text_Lambda([this]() { return FText::FromString(SpecName()); })
-			.OnTextChanged_Lambda([this](const FText& T) { DraftName = T.ToString(); bNameTouched = true; })
-			.Font(BenchUi::Font(10))
-		]));
-
-	// More settings: the rest of bench.yaml's, closed until asked for.
-	TArray<const FSetting*> Rest;
-	for (const FSetting& S : B.Settings) if (!Done.Contains(S.Name)) Rest.Add(&S);
-	const bool bOpen = MoreOpen.Contains(B.Name);
-	FormBox->AddSlot().AutoHeight().Padding(0, 14, 0, 0)
-	[
-		BenchUi::Choice(FText::Format(bOpen ? LOCTEXT("Fewer", "Hide the other settings") : LOCTEXT("More", "More settings ({0})"),
-				FText::AsNumber(Rest.Num() + (B.Name == BenchUi::Missions ? 1 : 0))),
-			[]() { return false; },
-			[this, N = B.Name]()
-			{
-				if (MoreOpen.Remove(N) == 0) MoreOpen.Add(N);
-				RebuildForm();
-			})
-	];
-	if (!bOpen) return;
-	for (const FSetting* S : Rest)
+void SFSDSBenchPage::AddMoreRows(const FBench& B)
+{
+	auto Add = [this](TSharedRef<SWidget> W) { FormBox->AddSlot().AutoHeight().Padding(0, 8, 0, 0) [ W ]; };
+	auto F = [&B](const FString& Rest) -> const BenchUi::FSpecField& { return BenchUi::SpecField(TEXT("benchmarks.") + B.Name + TEXT(".") + Rest); };
+	const bool bMissions = B.Name == BenchUi::Missions;
+	if (B.Parts.Num() > 0) Add(MakePartsRow(B));
+	Add(MakeCountRow(B, FString(), F(TEXT("repeats")).Label, F(TEXT("repeats")).Help));
+	for (const FSetting& S : B.Settings)
 	{
+		// shown above, or in the Setup tab's Pipeline box
+		if (S.Name == BenchUi::PipelineOnSetting) continue;
+		if (bMissions && (S.Name == BenchUi::Missions || S.Name == TEXT("tracks") || S.Name == TEXT("repeats") || S.Name == TEXT("start_noise"))) continue;
 		// The LattePanda's commands matter only when the pipeline runs there.
-		if (F(TEXT("settings.") + S->Name).Needs == TEXT("latte_panda"))
+		if (F(TEXT("settings.") + S.Name).Needs == TEXT("latte_panda"))
 		{
 			Add(SNew(SBox)
 				.Visibility_Lambda([this]() { return PipelineOn() == BenchUi::OnPanda ? EVisibility::Visible : EVisibility::Collapsed; })
-				[ MakeSettingRow(B, *S) ]);
+				[ MakeSettingRow(B, S) ]);
 			continue;
 		}
-		Add(MakeSettingRow(B, *S));
-	}
-	if (B.Name == BenchUi::Missions)
-	{
-		Add(MakeCountRow(B, FString(), F(TEXT("repeats")).Label, F(TEXT("repeats")).Help));
+		Add(MakeSettingRow(B, S));
 	}
 }
 
@@ -1579,29 +1620,28 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeSettingRow(const FBench& B, const FSetti
 	BenchUi::Words(B.Name, S.Name, S.Help, Label, Help);
 	const FString N = B.Name, Key = S.Name;
 
-	// Yes, no, or the benchmark's default.
+	// Yes or no.
 	if (S.Type == TEXT("boolean"))
 	{
-		auto Is = [this, N, Key](int32 Want)   // 0 default, 1 yes, 2 no
+		// Unset is off, except that a runner's agent stops a running stack unless told not to.
+		auto Is = [this, N, Key](bool bWant)
 		{
 			const TSharedPtr<FJsonObject> O = SettingsObj(N);
 			bool V = false;
-			if (!O.IsValid() || !O->TryGetBoolField(Key, V)) return Want == 0;
-			return Want == (V ? 1 : 2);
+			if (!O.IsValid() || !O->TryGetBoolField(Key, V)) V = bRunner && Key == TEXT("replace_stack");
+			return V == bWant;
 		};
-		auto Set = [this, N, Key](int32 To)
-		{
-			const TSharedPtr<FJsonObject> O = SettingsObj(N, true);
-			if (To == 0) O->RemoveField(Key); else O->SetBoolField(Key, To == 1);
-			Edited();
-		};
-		TSharedRef<SHorizontalBox> H = SNew(SHorizontalBox);
-		const FText Names[] = { LOCTEXT("Default", "Default"), LOCTEXT("On", "Yes"), LOCTEXT("Off", "No") };
-		for (int32 I = 0; I < 3; ++I)
-		{
-			H->AddSlot().AutoWidth().Padding(0, 0, 4, 0) [ BenchUi::Choice(Names[I], [Is, I]() { return Is(I); }, [Set, I]() { Set(I); }) ];
-		}
-		return BenchUi::Row(Label, Help, H);
+		auto Set = [this, N, Key](bool bTo) { SettingsObj(N, true)->SetBoolField(Key, bTo); Edited(); };
+		return BenchUi::Row(Label, Help,
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)
+			[
+				BenchUi::Choice(LOCTEXT("On", "Yes"), [Is]() { return Is(true); }, [Set]() { Set(true); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				BenchUi::Choice(LOCTEXT("Off", "No"), [Is]() { return Is(false); }, [Set]() { Set(false); })
+			]);
 	}
 
 	// One of a few values: the manifest's choices, or the registry's (the stack's).
@@ -1617,30 +1657,29 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeSettingRow(const FBench& B, const FSetti
 	if (Choices.Num() > 0)
 	{
 		TSharedRef<SWrapBox> W = BenchUi::Wrap();
-		W->AddSlot()
-		[
-			BenchUi::Choice(LOCTEXT("Default", "Default"), [this, N, Key]() { return BenchUi::FieldValue(SettingsObj(N), Key).IsEmpty(); },
-				[this, N, Key]() { SettingsObj(N, true)->RemoveField(Key); Edited(); })
-		];
 		for (const TPair<FString, FText>& C : Choices)
 		{
 			W->AddSlot()
 			[
-				BenchUi::Choice(C.Value, [this, N, Key, V = C.Key]() { return BenchUi::FieldValue(SettingsObj(N), Key) == V; },
+				BenchUi::Choice(C.Value, [this, N, Key, V = C.Key]()
+					{
+						const FString Now = BenchUi::FieldValue(SettingsObj(N), Key);
+						return (Now.IsEmpty() ? BenchUi::Unset(Key) : Now) == V;
+					},
 					[this, N, Key, V = C.Key, Type = S.Type]() { BenchUi::SetTyped(SettingsObj(N, true), Key, V, Type); Edited(); })
 			];
 		}
 		return BenchUi::Row(Label, Help, W);
 	}
 
-	// Typed: a number or text; empty is the default.
+	// Typed: a number or text; empty shows what the benchmark then uses.
 	const FString FieldKey = N + TEXT(".") + Key;
 	FieldText.Add(FieldKey, BenchUi::FieldValue(SettingsObj(N), Key));
 	return BenchUi::Row(Label, Help,
 		SNew(SBox).HAlign(HAlign_Left)
 		[
 			SNew(SEditableTextBox)
-			.HintText(LOCTEXT("DefaultHint", "default"))
+			.HintText(FText::FromString(BenchUi::Unset(Key)))
 			.MinDesiredWidth(S.Type == TEXT("string") ? 320.f : 110.f)
 			.Text_Lambda([this, FieldKey]() { const FString* T = FieldText.Find(FieldKey); return FText::FromString(T ? *T : FString()); })
 			.OnTextChanged_Lambda([this, N, Key, FieldKey, Type = S.Type](const FText& T)
@@ -1982,7 +2021,7 @@ TSharedRef<SWidget> SFSDSBenchPage::MakePicker()
 		.MinDesiredWidth(380.f)
 		.ForegroundColor(FLinearColor::White)   // its default style draws dark text
 		.Font(BenchUi::Font(10))
-		.HintText_Lambda([this]() { return FText::FromString(PickerDefault.IsEmpty() ? FString(TEXT("a branch or #PR")) : PickerDefault + TEXT(" (default)")); })
+		.HintText_Lambda([this]() { return FText::FromString(PickerDefault.IsEmpty() ? FString(TEXT("a branch or #PR")) : PickerDefault); })
 		.Text_Lambda([this]() { return FText::FromString(PickerBranch); })
 		.CommitOnSuggestionSelected(true)
 		.SuggestionListMaxHeight(260.f)
@@ -2057,8 +2096,9 @@ TSharedRef<SWidget> SFSDSBenchPage::MakePicker()
 				{
 					if (bPickerLoading) return LOCTEXT("AskingGitHub", "Asking GitHub...");
 					if (!PickerError.IsEmpty()) return FText::FromString(PickerError);
-					return FText::Format(LOCTEXT("BranchHelp", "Type to see the matching ones: {0} open {0}|plural(one=PR,other=PRs), {1} branches. Empty: the default branch."),
-						FText::AsNumber(PickerPulls.Num()), FText::AsNumber(PickerBranches.Num()));
+					return FText::Format(LOCTEXT("BranchHelp", "Type to see the matching ones: {0} open {0}|plural(one=PR,other=PRs), {1} branches. Empty: {2}."),
+						FText::AsNumber(PickerPulls.Num()), FText::AsNumber(PickerBranches.Num()),
+						FText::FromString(PickerDefault));
 				}))
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
@@ -2198,19 +2238,23 @@ void SFSDSBenchPage::FetchPresets()
 		SFSDSBenchPage* Page = Self.Get();
 		const TSharedPtr<FJsonObject> O = R.Object();
 		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
-		if (!R.Ok() || !O.IsValid() || !O->TryGetArrayField(TEXT("presets"), List))
+		if (!R.Ok() || !O.IsValid() || !O->TryGetArrayField(TEXT("checks"), List))
 		{
-			Page->PresetsNote = Page->Unreachable(TEXT("Couldn't read the presets"), R);
+			Page->PresetsNote = R.Ok() ? FString(TEXT("This backend is older than the page: START again to update it."))
+				: Page->Unreachable(TEXT("Couldn't read the tests"), R);
 			return;
 		}
 		Page->PresetsNote.Reset();
-		Page->Presets.Reset();
+		Page->Presets.RemoveAll([](const FPreset& P) { return !P.bOwn; });
+		int32 At = 0;
 		for (const TSharedPtr<FJsonValue>& V : *List)
 		{
 			const TSharedPtr<FJsonObject>* PO = nullptr;
 			if (!V.IsValid() || !V->TryGetObject(PO)) continue;
 			FPreset P;
-			(*PO)->TryGetStringField(TEXT("name"), P.Name);
+			(*PO)->TryGetStringField(TEXT("id"), P.Name);
+			// A release is several jobs (the web queues them); Season is the weekly one.
+			if ((*PO)->HasField(TEXT("part_of")) || P.Name == TEXT("season")) continue;
 			(*PO)->TryGetStringField(TEXT("title"), P.Title);
 			(*PO)->TryGetStringField(TEXT("about"), P.About);
 			(*PO)->TryGetStringField(TEXT("error"), P.Error);
@@ -2218,7 +2262,7 @@ void SFSDSBenchPage::FetchPresets()
 			if ((*PO)->TryGetObjectField(TEXT("spec"), Spec)) P.Spec = *Spec;
 			(*PO)->TryGetStringArrayField(TEXT("needs"), P.Needs);
 			if (P.Title.IsEmpty()) P.Title = P.Name;
-			Page->Presets.Add(MoveTemp(P));
+			Page->Presets.Insert(MoveTemp(P), At++);   // before the saved ones
 		}
 		Page->Overrides.Reset();
 		const TArray<TSharedPtr<FJsonValue>>* OList = nullptr;
@@ -2241,7 +2285,7 @@ void SFSDSBenchPage::FetchPresets()
 		{
 			return !Page->Overrides.ContainsByPredicate([&Name](const FOverride& X) { return X.Name == Name && X.Error.IsEmpty(); });
 		});
-		if (Page->Presets.Num() == 0) Page->PresetsNote = TEXT("No presets in tools/sim_benchmark/specs.");
+		if (Page->Presets.Num() == 0) Page->PresetsNote = TEXT("No tests in bench.yaml's checks.");
 		Page->RebuildPresets();
 		// Keep what is being edited; start from the first preset otherwise.
 		if (!Page->Chosen() || !Page->bEdited)
@@ -2316,6 +2360,7 @@ void SFSDSBenchPage::FetchManifest()
 			for (const auto& KV : (*Bags)->Values)
 			{
 				TArray<FString> Names;
+				TMap<FString, double> Recorded;
 				const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
 				if (KV.Value.IsValid() && KV.Value->TryGetArray(L))
 				{
@@ -2323,9 +2368,16 @@ void SFSDSBenchPage::FetchManifest()
 					{
 						const TSharedPtr<FJsonObject>* BagO = nullptr;
 						FString Name;
-						if (BV.IsValid() && BV->TryGetObject(BagO) && (*BagO)->TryGetStringField(TEXT("name"), Name)) Names.Add(Name);
+						if (BV.IsValid() && BV->TryGetObject(BagO) && (*BagO)->TryGetStringField(TEXT("name"), Name))
+						{
+							double When = 0.0;
+							(*BagO)->TryGetNumberField(TEXT("recorded"), When);
+							Recorded.Add(Name, When);
+							Names.Add(Name);
+						}
 					}
 				}
+				Names.StableSort([&Recorded](const FString& A, const FString& B) { return Recorded[A] > Recorded[B]; });
 				Self->BagsByKind.Add(FString(*KV.Key), MoveTemp(Names));
 			}
 		}
@@ -2386,6 +2438,7 @@ void SFSDSBenchPage::FetchManifest()
 				Self->MissionTracks.Add(FString(*KV.Key), MoveTemp(L));
 			}
 		}
+		if (!Self->bEdited) { Self->FillBags(); Self->CheckDueAt = FPlatformTime::Seconds(); }
 		Self->RebuildForm();
 	});
 }
@@ -2402,6 +2455,8 @@ void SFSDSBenchPage::Check()
 		return;
 	}
 	const int32 Serial = ++CheckSerial;
+	FetchName();
+	FetchEstimate();
 	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetObjectField(TEXT("spec"), BuildSpec());
 	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
@@ -2433,16 +2488,52 @@ void SFSDSBenchPage::Check()
 
 void SFSDSBenchPage::RebuildPresets()
 {
-	if (!PresetBox.IsValid()) return;
+	if (!PresetBox.IsValid() || !OwnBox.IsValid()) return;
 	PresetBox->ClearChildren();
+	OwnBox->ClearChildren();
+	bool bHeaded = false;
 	for (const FPreset& P : Presets)
 	{
-		PresetBox->AddSlot()
-		[
-			BenchUi::Choice(FText::FromString(P.Title), [this, Name = P.Name]() { return PresetName == Name && !bEdited; },
-				[this, Name = P.Name]() { PickPreset(Name); }, FText::FromString(P.About))
-		];
+		if (P.bOwn && !bHeaded)
+		{
+			bHeaded = true;
+			OwnBox->AddSlot().VAlign(VAlign_Center).Padding(0, 0, 4, 0) [ BenchUi::Small(LOCTEXT("Saved", "Saved presets")) ];
+		}
+		const TSharedRef<SWidget> Card = BenchUi::Choice(FText::FromString(P.Title), [this, Name = P.Name]() { return PresetName == Name; },
+			[this, Name = P.Name]() { PickPreset(Name); }, FText::FromString(P.About), true, P.bOwn ? 10 : 12);
+		(P.bOwn ? OwnBox : PresetBox)->AddSlot() [ Card ];
 	}
+	// The picked preset went (signed out, deleted on the benchweb): back to the first test.
+	if (!PresetName.IsEmpty() && !Chosen() && Presets.Num() > 0) PickPreset(Presets[0].Name);
+}
+
+void SFSDSBenchPage::FetchOwnPresets()
+{
+	if (!Client.IsValid()) return;
+	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
+	Client->Get(TEXT("/api/bench/benchweb/checks"), [Weak](const FFSDSMcReply& R)
+	{
+		TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
+		const TSharedPtr<FJsonObject> O = R.Object();
+		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+		if (!Self.IsValid() || !R.Ok() || !O.IsValid() || !O->TryGetArrayField(TEXT("checks"), List)) return;
+		Self->Presets.RemoveAll([](const FPreset& P) { return P.bOwn; });
+		for (const TSharedPtr<FJsonValue>& V : *List)
+		{
+			const TSharedPtr<FJsonObject>* PO = nullptr;
+			const TSharedPtr<FJsonObject>* Spec = nullptr;
+			if (!V.IsValid() || !V->TryGetObject(PO) || !(*PO)->TryGetObjectField(TEXT("spec"), Spec)) continue;
+			FPreset P;
+			(*PO)->TryGetStringField(TEXT("id"), P.Name);
+			(*PO)->TryGetStringField(TEXT("title"), P.Title);
+			(*PO)->TryGetBoolField(TEXT("mine"), P.bMine);
+			P.bOwn = true;
+			P.About = P.bMine ? TEXT("Your preset, saved on the benchweb.") : TEXT("A team preset, saved on the benchweb.");
+			P.Spec = *Spec;
+			Self->Presets.Add(MoveTemp(P));
+		}
+		Self->RebuildPresets();
+	});
 }
 
 void SFSDSBenchPage::FetchRig()
@@ -2705,11 +2796,14 @@ void SFSDSBenchPage::PostLaunch(const FString& SnapshotIdIn)
 	const FRunner* R = CurrentRunner();
 	const FString RunnerName = R ? R->Name : FString(TEXT("the runner"));
 	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
-	Body->SetObjectField(TEXT("spec"), BuildSpec());
+	const TSharedRef<FJsonObject> Spec = BuildSpec();
+	if (!bNameTouched) Spec->RemoveField(TEXT("name"));
+	Body->SetObjectField(TEXT("spec"), Spec);
 	Body->SetStringField(TEXT("target"), TEXT("runner"));
+	if (const FPreset* P = Chosen()) Body->SetStringField(TEXT("check"), P->Name);
 	Body->SetNumberField(TEXT("runner"), RunnerId);
 	if (!SnapshotIdIn.IsEmpty()) Body->SetStringField(TEXT("snapshot"), SnapshotIdIn);
-	Body->SetStringField(TEXT("name"), Name);
+	if (bNameTouched) Body->SetStringField(TEXT("name"), Name);
 	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
 	Client->Post(TEXT("/api/bench/launch"), Body, [Weak, Name, RunnerName](const FFSDSMcReply& R2)
 	{
@@ -2765,6 +2859,12 @@ void SFSDSBenchPage::FetchBenchweb()
 		Self->BwUrl = Url;
 		if (Self->bBwSignedIn != bWas)
 		{
+			if (Self->bBwSignedIn) Self->FetchOwnPresets();
+			else
+			{
+				Self->Presets.RemoveAll([](const FPreset& P) { return P.bOwn; });
+				Self->RebuildPresets();
+			}
 			if (!Self->bBwSignedIn && Self->bRunner) Self->PickTarget(0);
 			Self->NextRunners = 0.0;
 			Self->RebuildTarget();

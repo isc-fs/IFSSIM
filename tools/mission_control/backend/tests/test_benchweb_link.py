@@ -83,6 +83,13 @@ class FakeBenchweb:
                    "created_at": iso(), "cancel_requested": False, "error": None}
             self.jobs.append(job)
             return httpx.Response(201, json=job)
+        if path == "/api/checks":
+            return httpx.Response(200, json=[
+                {"check": "own-1", "name": "my laps", "mine": True, "spec": SPEC},
+                {"check": "own-2", "name": "a cart", "mine": False, "spec": {"items": []}}])
+        if path == "/api/jobs/preview":
+            self.previews = [body]
+            return httpx.Response(200, json={"expected_s": 90.0, "at_least_s": None, "name": "x"})
         if path == "/api/jobs":
             return httpx.Response(200, json=self.jobs + [
                 {"id": 3, "type": "benchmark", "label": "someone else's", "state": "done", "runner_id": 1,
@@ -279,6 +286,14 @@ def test_bad_runner_launches_are_refused(signed_in):
     with pytest.raises(bq.LaunchError) as e:
         bq.launch(SPEC, "runner", runner=9)
     assert e.value.status_code == 404
+
+
+def test_saved_presets_of_one_test_an_estimate_and_the_check(signed_in):
+    assert [c["id"] for c in bw.own_checks()["checks"]] == ["own-1"]  # the cart of several isn't offered
+    assert bw.estimate(SPEC, 1, "perception") == {"expected_s": 90.0, "at_least_s": None}
+    assert signed_in.previews[0]["check"] == "perception" and signed_in.jobs == []  # nothing queued
+    bq.launch(SPEC, "runner", runner=1, check="perception")
+    assert signed_in.jobs[0]["label"] == "accel"
 
 
 def test_the_queue_has_the_local_and_the_benchweb_jobs_together(signed_in, tmp_path):

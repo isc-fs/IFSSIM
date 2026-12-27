@@ -1,4 +1,5 @@
 #include "UI/SFSDSLocationPicker.h"
+#include "UI/FSDSTheme.h"
 
 #include "Styling/CoreStyle.h"
 #include "Widgets/Text/STextBlock.h"
@@ -8,11 +9,11 @@
 // Always qualified: other UI files in the same unity blob bring their own.
 namespace LocationUi
 {
-	const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(232, 232, 236));
+	const FLinearColor Ink = FSDSTheme::Ink;
 
 	FSlateFontInfo PickFont(int32 Size, const TCHAR* Weight = TEXT("Regular"))
 	{
-		return FCoreStyle::GetDefaultFontStyle(Weight, Size);
+		return FSDSTheme::Font(Size, Weight);
 	}
 }
 
