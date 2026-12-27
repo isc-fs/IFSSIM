@@ -2553,6 +2553,7 @@ void SFSDSBenchPage::FetchQueue()
 			{
 				(*Kp)->TryGetBoolField(TEXT("uploading"), J.bKeepUploading);
 				(*Kp)->TryGetStringField(TEXT("error"), J.KeepError);
+				(*Kp)->TryGetBoolField(TEXT("retry"), J.bKeepRetries);
 			}
 			const TSharedPtr<FJsonObject>* Fx = nullptr;
 			if ((*JO)->TryGetObjectField(TEXT("foxglove"), Fx))
@@ -2588,7 +2589,7 @@ void SFSDSBenchPage::FetchQueue()
 			Self->JobsShown = Shown;
 			Self->RebuildQueue();
 		}
-	});
+	}, 15.f);
 }
 
 void SFSDSBenchPage::Launch()
@@ -2601,7 +2602,7 @@ void SFSDSBenchPage::Launch()
 	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetObjectField(TEXT("spec"), BuildSpec());
 	Body->SetStringField(TEXT("target"), TEXT("local"));
-	Body->SetBoolField(TEXT("keep"), bKeep && bBwSignedIn);
+	Body->SetBoolField(TEXT("keep"), bBwSignedIn && !bKeepLocal);
 	Body->SetStringField(TEXT("name"), Name);
 	Body->SetStringField(TEXT("requested_by"), FString::Printf(TEXT("%s@%s"), FPlatformProcess::UserName(), FPlatformProcess::ComputerName()));
 	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
@@ -2618,6 +2619,7 @@ void SFSDSBenchPage::Launch()
 		}
 		bool bWorker = false;
 		O->TryGetBoolField(TEXT("worker_running"), bWorker);
+		Self->bKeepLocal = false;   // "this one": the next run uploads again
 		Self->SetNote(bWorker ? FString::Printf(TEXT("Queued %s."), *Name)
 			: FString::Printf(TEXT("Queued %s. It waits for the worker: Start worker, on the right."), *Name), false);
 		Self->FetchQueue();
@@ -2899,10 +2901,10 @@ void SFSDSBenchPage::KeepInBenchweb(const FString& Id)
 		{
 			TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
 			if (!Self.IsValid()) return;
-			if (!R.Ok()) Self->SetNote(Self->Unreachable(FString::Printf(TEXT("Couldn't keep %s in the benchweb"), *Id), R), true);
+			if (!R.Ok()) Self->SetNote(Self->Unreachable(FString::Printf(TEXT("Couldn't upload %s"), *Id), R), true);
 			else Self->SetNote(FString::Printf(TEXT("%s is in the benchweb."), *Id), false);
 			Self->FetchQueue();
-		});
+		}, 900.f);   // the reports, the bundle and the upload, after any upload already going
 }
 
 void SFSDSBenchPage::StartFoxglove(const FString& Id)
@@ -2965,8 +2967,9 @@ void SFSDSBenchPage::RebuildTarget()
 			[
 				SNew(SBox).Visibility_Lambda([this]() { return bRunner ? EVisibility::Collapsed : EVisibility::Visible; })
 				[
-					BenchUi::Choice(LOCTEXT("KeepInBenchweb", "Keep in benchweb"), [this]() { return bKeep; }, [this]() { bKeep = !bKeep; },
-						LOCTEXT("KeepTip", "When this local run finishes, its results are uploaded to the benchweb too."))
+					BenchUi::Choice(LOCTEXT("KeepOnPc", "Keep this one on my PC"), [this]() { return bKeepLocal; }, [this]() { bKeepLocal = !bKeepLocal; },
+						LOCTEXT("KeepOnPcTip", "Off: when this local run finishes, its results are uploaded to the benchweb, or when the benchweb can "
+							"next be reached. On: they stay on this PC."))
 				]
 			];
 		}
@@ -3206,7 +3209,9 @@ void SFSDSBenchPage::RebuildQueue()
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
 				[
-					SNew(STextBlock).Text(FText::FromString(J.KeepError.IsEmpty() ? FString() : FString::Printf(TEXT("Keeping it in the benchweb failed: %s"), *J.KeepError)))
+					SNew(STextBlock).Text(FText::FromString(J.KeepError.IsEmpty() ? FString() : J.bKeepRetries
+						? FString::Printf(TEXT("Not uploaded yet: %s. It is tried again when the benchweb can be reached."), *J.KeepError)
+						: FString::Printf(TEXT("The upload failed: %s"), *J.KeepError)))
 					.Visibility(J.KeepError.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
 					.Font(BenchUi::Font(9)).ColorAndOpacity(BenchUi::Bad).AutoWrapText(true)
 				]
@@ -3249,7 +3254,7 @@ void SFSDSBenchPage::RebuildQueue()
 					[
 						SNew(SBox).Visibility(J.Target == TEXT("local") && J.Url.IsEmpty() && bBwSignedIn && (J.State == TEXT("done") || J.State == TEXT("failed")) ? EVisibility::Visible : EVisibility::Collapsed)
 						[
-							BenchUi::Button(J.bKeepUploading ? LOCTEXT("Keeping", "Uploading...") : LOCTEXT("KeepIt", "Keep in benchweb"), BenchUi::PlainBtn,
+							BenchUi::Button(J.bKeepUploading ? LOCTEXT("Keeping", "Uploading...") : LOCTEXT("KeepIt", "Upload to benchweb"), BenchUi::PlainBtn,
 								[this, Id = J.Id]() { KeepInBenchweb(Id); }, !J.bKeepUploading)
 						]
 					]

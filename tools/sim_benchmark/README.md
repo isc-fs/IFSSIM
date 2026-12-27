@@ -471,8 +471,11 @@ on this machine (mode 600, git-ignored). Backend: `tools/mission_control/backend
 - **Queue:** your benchweb jobs are listed with the local ones; *Open in benchweb* opens the job.
 - **Results:** the sim's *Results* page lists this PC's runs and yours on runners. *Open results* opens
   a runner's run in the benchweb, and a local run's `results.html`, which needs no internet.
-- **Keep in benchweb:** the switch next to *This machine* (or the button on a finished local run)
-  uploads a local run's results as a job of your `local-<login>` runner; it needs a benchweb with
+- **Uploads:** signed in, a local run's results (missions and bag benchmarks, with their reports)
+  are uploaded when it finishes, as a job of your `local-<login>` runner; *Keep this one on my PC*,
+  next to *This machine*, leaves that run here. Offline, Mission Control tries again every minute; other
+  failures are retried less and less often, eight times at most.
+  *Upload to benchweb* on a finished local run uploads it by hand. Needs a benchweb with
   `POST /api/imports`.
 - **Foxglove** on a *running* job: the button makes the backend serve `ws://localhost:8767`
   (`IFSSIM_FOXGLOVE_RELAY_PORT`) through the benchweb's relay to the runner's `foxglove_bridge`;

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import os
 import stat
 import tarfile
@@ -48,6 +49,7 @@ class FakeBenchweb:
         self.imports: list[dict] = []
         self.bags = {"bags": [{"name": "mission/a/seed1/bag", "kind": "dir", "bytes": 10}], "runner_online": True}
         self.bag_tar = b""
+        self.lose_answer = False  # an import is stored but its answer never arrives
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         path = req.url.path
@@ -103,6 +105,14 @@ class FakeBenchweb:
             return httpx.Response(200, json={"author": "ana", "drawing": None, "env": None, **self.tracks[name]})
         if path == "/api/imports":
             self.imports.append({"headers": dict(req.headers), "size": len(req.content)})
+            if self.lose_answer:
+                form = dict(re.findall(rb'name="(label|spec|state)"\r\n\r\n(.*?)\r\n', req.content))
+                if not any(r["name"] == "local-Alberto-cd" for r in self.runners):
+                    self.runners.append({"id": 9, "name": "local-Alberto-cd"})
+                self.jobs.append({"id": 77, "type": "benchmark", "label": form[b"label"].decode(),
+                                  "spec": json.loads(form[b"spec"]), "state": form[b"state"].decode(),
+                                  "runner_id": 9, "requested_by": 7, "created_at": iso(), "error": None})
+                raise httpx.ReadTimeout("no answer", request=req)
             return httpx.Response(201, json={"job": {"id": 77}, "result": {"id": 5}})
         return httpx.Response(404, json={"detail": f"no {path}"})
 
@@ -325,7 +335,7 @@ def test_keeping_a_local_run_uploads_its_runs_as_a_bundle(signed_in, tmp_path):
     bq.localq().set_state(tmp_path, jid, state="done")
     job = bq.localq().job(tmp_path, jid)
     assert job["keep_in_benchweb"] is True
-    assert [p.parent.parent.name for p in bw.run_folders(tmp_path, run)] == ["acceleration_acceleration"]
+    assert [p.parent.parent.name for p in bq.localq().run_folders(tmp_path, run)] == ["acceleration_acceleration"]
     out = bw.keep(jid, job)
     assert out["job"] == 77 and out["url"] == f"{URL}/jobs/77"
     assert len(signed_in.imports) == 1
@@ -377,6 +387,129 @@ def test_a_run_that_did_not_ask_is_not_uploaded(signed_in, tmp_path):
     bq.localq().set_state(tmp_path, jid, state="done")
     bq.queue()
     assert signed_in.imports == []
+
+
+def bag_run(tmp_path, jid):
+    session = tmp_path / "sim_bag" / "lap_1"
+    run = session / "perception" / "base"
+    run.mkdir(parents=True)
+    (session / "spec.json").write_text(json.dumps({"batch_id": jid}))
+    (session / "session.json").write_text(json.dumps({"benchmarks": {"perception": {"status": "finished"}}}))
+    (run / "results.json").write_text(json.dumps({"module": "perception", "mean_cones_per_frame": 9}))
+    (session / "copy.mcap").write_bytes(b"x")
+
+
+def test_a_local_bag_benchmark_uploads(signed_in, tmp_path):
+    jid = bq.launch(SPEC, "local")["id"]
+    bag_run(tmp_path, jid)
+    bq.localq().set_state(tmp_path, jid, state="done")
+    out, _bags = bw.build_bundle(tmp_path, jid, bq.localq().job(tmp_path, jid), tmp_path / "x")
+    with tarfile.open(out) as t:
+        names = set(t.getnames())
+    assert "results/sim_bag/lap_1/perception/base/results.json" in names and "results/reports/reports.json" in names
+    assert not any(n.endswith(".mcap") for n in names)
+    assert bw.keep(jid, bq.localq().job(tmp_path, jid))["job"] == 77
+
+
+def wait_for_uploads():
+    for _ in range(100):
+        if not bw._uploading:
+            return
+        time.sleep(0.05)
+
+
+def test_an_upload_that_could_not_reach_the_benchweb_is_tried_again(signed_in, tmp_path, monkeypatch):
+    jid = bq.launch(SPEC, "local", keep=True)["id"]
+    finished_local_run(tmp_path, jid)
+    bq.localq().set_state(tmp_path, jid, state="done")
+    calls = []
+
+    def offline(j, job):
+        calls.append(j)
+        raise bw.LinkError("can't reach the benchweb", 502)
+
+    real = bw._upload
+    monkeypatch.setattr(bw, "_upload", offline)
+    bw.retry_uploads()
+    wait_for_uploads()
+    bw.retry_uploads()  # not due yet
+    wait_for_uploads()
+    assert calls == [jid] and bw.keep_state(jid)["retry"]
+    monkeypatch.setattr(bw, "_upload", real)
+    bw._retry_at[jid] = 0.0  # a minute later
+    bw.retry_uploads()
+    wait_for_uploads()
+    assert len(signed_in.imports) == 1 and bw.keep_state(jid) == {"uploading": False, "error": None, "retry": False}
+
+
+def test_an_upload_that_was_refused_is_not_repeated(signed_in, tmp_path):
+    jid = bq.launch(SPEC, "local", keep=True)["id"]  # it finishes with no results
+    bq.localq().set_state(tmp_path, jid, state="failed")
+    bw.retry_uploads()
+    wait_for_uploads()
+    assert "nothing to keep" in bw.keep_state(jid)["error"] and not bw.keep_state(jid)["retry"]
+    finished_local_run(tmp_path, jid)
+    bw.retry_uploads()
+    wait_for_uploads()
+    assert signed_in.imports == []
+
+
+def test_another_persons_run_is_not_uploaded(signed_in, tmp_path):
+    jid = bq.launch(SPEC, "local", keep=True)["id"]
+    finished_local_run(tmp_path, jid)
+    path = bq.localq().queue_dir(tmp_path) / jid / "job.json"
+    bq.localq().write_json(path, json.loads(path.read_text()) | {"keep_login": "someone-else"})
+    bq.localq().set_state(tmp_path, jid, state="done")
+    bw.retry_uploads()
+    wait_for_uploads()
+    assert signed_in.imports == []
+
+
+def waiting_run(tmp_path):
+    jid = bq.launch(SPEC, "local", keep=True)["id"]
+    finished_local_run(tmp_path, jid)
+    bq.localq().set_state(tmp_path, jid, state="done")
+    return jid
+
+
+def test_a_stored_upload_whose_answer_was_lost_is_not_sent_again(signed_in, tmp_path):
+    jid = waiting_run(tmp_path)
+    signed_in.lose_answer = True
+    bw.retry_uploads()
+    wait_for_uploads()
+    assert bw.keep_state(jid)["retry"] and len(signed_in.imports) == 1
+    bw._retry_at[jid] = 0.0
+    bw.retry_uploads()
+    wait_for_uploads()
+    assert bq.queue()["jobs"][0]["benchweb_job"] == 77 and len(signed_in.imports) == 1
+    assert not (bq.localq().queue_dir(tmp_path) / jid / "upload.json").exists()
+
+
+def test_failures_back_off_and_stop_but_no_connection_does_not(signed_in, tmp_path, monkeypatch):
+    jid = waiting_run(tmp_path)
+
+    def fail(offline):
+        def upload(j, job):
+            raise bw.LinkError("no", 502, offline)
+
+        monkeypatch.setattr(bw, "_upload", upload)
+        bw._retry_at[jid] = 0.0
+        bw.retry_uploads()
+        wait_for_uploads()
+
+    waits = []
+    for _ in range(bw.MAX_TRIES + 2):
+        fail(offline=True)
+    assert bw.keep_state(jid)["retry"]
+    for _ in range(bw.MAX_TRIES):
+        fail(offline=False)
+        waits.append(bw._retry_at[jid] - time.monotonic())
+    assert 100 < waits[1] <= 120 and 200 < waits[2] <= 240 and not bw.keep_state(jid)["retry"]
+
+
+def test_a_run_queued_while_signed_out_is_never_marked(web, tmp_path):
+    jid = bq.launch(SPEC, "local", keep=True)["id"]
+    assert "keep_in_benchweb" not in bq.localq().job(tmp_path, jid)
 
 
 # ------------------------------------------------------------------ Foxglove on a running job

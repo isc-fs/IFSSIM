@@ -192,6 +192,23 @@ def cancel_requested(results: Path | str, jid: str) -> bool:
     return (queue_dir(results) / jid / "cancel").exists()
 
 
+# ------------------------------------------------------------------ a job's results
+# under the results folder: not a run's results
+NOT_RUNS = {".bench", "capture", "car_bags", "sim_crashes", "reports"}
+
+
+def run_folders(results: Path | str, jid: str) -> list[Path]:
+    """The folders the runs of a queued job wrote (mission seeds, bag sessions, timing runs): the
+    outermost ones whose spec.json says they belong to it."""
+    out = []
+    for here, dirs, files in os.walk(results):
+        dirs[:] = sorted(d for d in dirs if d not in NOT_RUNS and not d.startswith("bench-dv-stack-"))
+        if "spec.json" in files and (read_json(Path(here) / "spec.json") or {}).get("batch_id") == jid:
+            out.append(Path(here))
+            dirs[:] = []
+    return out
+
+
 # ------------------------------------------------------------------ the worker's heartbeat
 def heartbeat(results: Path | str, **fields: Any) -> None:
     import socket

@@ -9,5 +9,5 @@ def test_tools_dir_does_not_raise_when_env_set(monkeypatch, tmp_path):
     tools.mkdir()
     (tools / "track_driver.py").write_text("# stub\n", encoding="utf-8")
     monkeypatch.setenv("IFSSIM_TOOLS_DIR", str(tools))
-    bcr._tools_dir_cache = None
+    monkeypatch.setattr(bcr, "_tools_dir_cache", None)  # restored after: the next tests need the real one
     assert bcr._tools_dir() == tools
