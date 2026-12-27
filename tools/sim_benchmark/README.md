@@ -473,7 +473,8 @@ on this machine (mode 600, git-ignored). Backend: `tools/mission_control/backend
   a runner's run in the benchweb, and a local run's `results.html`, which needs no internet.
 - **Uploads:** signed in, a local run's results (missions and bag benchmarks, with their reports)
   are uploaded when it finishes, as a job of your `local-<login>` runner; *Keep this one on my PC*,
-  next to *This machine*, leaves that run here. Offline, Mission Control tries again every minute.
+  next to *This machine*, leaves that run here. Offline, Mission Control tries again every minute; other
+  failures are retried less and less often, eight times at most.
   *Upload to benchweb* on a finished local run uploads it by hand. Needs a benchweb with
   `POST /api/imports`.
 - **Foxglove** on a *running* job: the button makes the backend serve `ws://localhost:8767`

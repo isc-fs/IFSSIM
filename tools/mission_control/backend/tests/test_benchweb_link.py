@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import os
 import stat
 import tarfile
@@ -48,6 +49,7 @@ class FakeBenchweb:
         self.imports: list[dict] = []
         self.bags = {"bags": [{"name": "mission/a/seed1/bag", "kind": "dir", "bytes": 10}], "runner_online": True}
         self.bag_tar = b""
+        self.lose_answer = False  # an import is stored but its answer never arrives
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         path = req.url.path
@@ -103,6 +105,14 @@ class FakeBenchweb:
             return httpx.Response(200, json={"author": "ana", "drawing": None, "env": None, **self.tracks[name]})
         if path == "/api/imports":
             self.imports.append({"headers": dict(req.headers), "size": len(req.content)})
+            if self.lose_answer:
+                form = dict(re.findall(rb'name="(label|spec|state)"\r\n\r\n(.*?)\r\n', req.content))
+                if not any(r["name"] == "local-Alberto-cd" for r in self.runners):
+                    self.runners.append({"id": 9, "name": "local-Alberto-cd"})
+                self.jobs.append({"id": 77, "type": "benchmark", "label": form[b"label"].decode(),
+                                  "spec": json.loads(form[b"spec"]), "state": form[b"state"].decode(),
+                                  "runner_id": 9, "requested_by": 7, "created_at": iso(), "error": None})
+                raise httpx.ReadTimeout("no answer", request=req)
             return httpx.Response(201, json={"job": {"id": 77}, "result": {"id": 5}})
         return httpx.Response(404, json={"detail": f"no {path}"})
 
@@ -453,6 +463,53 @@ def test_another_persons_run_is_not_uploaded(signed_in, tmp_path):
     bw.retry_uploads()
     wait_for_uploads()
     assert signed_in.imports == []
+
+
+def waiting_run(tmp_path):
+    jid = bq.launch(SPEC, "local", keep=True)["id"]
+    finished_local_run(tmp_path, jid)
+    bq.localq().set_state(tmp_path, jid, state="done")
+    return jid
+
+
+def test_a_stored_upload_whose_answer_was_lost_is_not_sent_again(signed_in, tmp_path):
+    jid = waiting_run(tmp_path)
+    signed_in.lose_answer = True
+    bw.retry_uploads()
+    wait_for_uploads()
+    assert bw.keep_state(jid)["retry"] and len(signed_in.imports) == 1
+    bw._retry_at[jid] = 0.0
+    bw.retry_uploads()
+    wait_for_uploads()
+    assert bq.queue()["jobs"][0]["benchweb_job"] == 77 and len(signed_in.imports) == 1
+    assert not (bq.localq().queue_dir(tmp_path) / jid / "upload.json").exists()
+
+
+def test_failures_back_off_and_stop_but_no_connection_does_not(signed_in, tmp_path, monkeypatch):
+    jid = waiting_run(tmp_path)
+
+    def fail(offline):
+        def upload(j, job):
+            raise bw.LinkError("no", 502, offline)
+
+        monkeypatch.setattr(bw, "_upload", upload)
+        bw._retry_at[jid] = 0.0
+        bw.retry_uploads()
+        wait_for_uploads()
+
+    waits = []
+    for _ in range(bw.MAX_TRIES + 2):
+        fail(offline=True)
+    assert bw.keep_state(jid)["retry"]
+    for _ in range(bw.MAX_TRIES):
+        fail(offline=False)
+        waits.append(bw._retry_at[jid] - time.monotonic())
+    assert 100 < waits[1] <= 120 and 200 < waits[2] <= 240 and not bw.keep_state(jid)["retry"]
+
+
+def test_a_run_queued_while_signed_out_is_never_marked(web, tmp_path):
+    jid = bq.launch(SPEC, "local", keep=True)["id"]
+    assert "keep_in_benchweb" not in bq.localq().job(tmp_path, jid)
 
 
 # ------------------------------------------------------------------ Foxglove on a running job

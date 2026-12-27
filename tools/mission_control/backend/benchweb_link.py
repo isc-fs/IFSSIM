@@ -59,9 +59,10 @@ TRANSPORT: Any = None
 class LinkError(RuntimeError):
     """What the page is told, with the HTTP status to answer it with."""
 
-    def __init__(self, message: str, status_code: int = 400):
+    def __init__(self, message: str, status_code: int = 400, offline: bool = False):
         super().__init__(message)
         self.status_code = status_code
+        self.offline = offline  # no connection at all: nothing reached the benchweb
 
 
 # ------------------------------------------------------------------ files
@@ -165,7 +166,8 @@ def _call(fn: Any, *args: Any, **kw: Any) -> Any:
     except lib.ApiError as e:
         raise LinkError(f"the benchweb says {e.status}: {e.detail}", 502 if e.status >= 500 else e.status) from e
     except httpx.HTTPError as e:
-        raise LinkError(f"can't reach the benchweb: {e}", 502) from e
+        raise LinkError(f"can't reach the benchweb: {e}", 502,
+                        isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout))) from e
 
 
 # ------------------------------------------------------------------ sign-in
@@ -519,8 +521,30 @@ def keep(jid: str, job: dict[str, Any]) -> dict[str, Any]:
         out = _upload(jid, job)
     _upload_errors.pop(jid, None)
     _retry_at.pop(jid, None)
+    _tries.pop(jid, None)
     _gave_up.discard(jid)
     return out
+
+
+def _stored_before(c: Any, jobs: list[dict[str, Any]], results: Path, mark: dict[str, Any],
+                   job: dict[str, Any], label: str, login: str) -> int | None:
+    """The benchweb job an earlier upload of this run made, when its answer was lost: one of this
+    user's ``local-<login>`` runner, newer than the jobs there were then, with this run's label,
+    spec and end, that no other run here was uploaded as."""
+    me = c.session.user_id or _call(c.me)["id"]
+    runner = next((r["id"] for r in _call(c.runners) if r["name"] == KEEP_NAME.format(login=login)), None)
+    taken = {(_read(p) or {}).get("job") for p in (results / ".bench" / "queue").glob("*/benchweb.json")}
+    for j in jobs:
+        if j["id"] <= mark["after"] or j["id"] in taken or j.get("runner_id") != runner or j.get("requested_by") != me:
+            continue
+        if j.get("label") != label or j.get("spec") != (job.get("spec") or {}):
+            continue
+        if j.get("state") in ("queued", "running"):
+            raise LinkError("the benchweb is still storing an earlier upload", 503)
+        # a failed job with another error is an upload the benchweb didn't store
+        if j.get("state") == job.get("state") and j.get("error") in (None, "", "the local run failed"):
+            return j["id"]
+    return None
 
 
 def _upload(jid: str, job: dict[str, Any]) -> dict[str, Any]:
@@ -530,22 +554,34 @@ def _upload(jid: str, job: dict[str, Any]) -> dict[str, Any]:
         return done
     if job.get("state") not in ("done", "failed"):
         raise LinkError(f"{jid} hasn't finished ({job.get('state')})", 409)
+    sent = results / ".bench" / "queue" / jid / "upload.json"
+    label = job.get("name") or jid
     c = client()
     try:
-        with tempfile.TemporaryDirectory(prefix="keep-", dir=str(bench_dir())) as tmp:
-            bundle, _bags = build_bundle(results, jid, job, Path(tmp))
-            login = (c.session.login if c.session else "") or "me"
-            r = _call(
-                c.request, "POST", "/api/imports",
-                files={"bundle": (bundle.name, bundle.read_bytes(), "application/gzip")},
-                data={"label": job.get("name") or jid, "spec": json.dumps(job.get("spec") or {}),
-                      "state": "done" if job.get("state") == "done" else "failed", "name": KEEP_NAME.format(login=login)},
-                timeout=UPLOAD_TIMEOUT,  # an answer given up on would upload the run again
-            ).json()
-        doc = {"job": r["job"]["id"], "url": job_url(r["job"]["id"], c.url), "at": time.time()}
+        # before bundling: is the benchweb there, and are we still signed in to it?
+        _call(c.get, "/api/me")
+        login = (c.session.login if c.session else "") or "me"
+        jobs = _call(c.jobs, limit=200)
+        mark = _read(sent)
+        stored = _stored_before(c, jobs, results, mark, job, label, login) if mark else None
+        if stored is None:
+            if not mark:
+                _write(sent, {"after": max((j["id"] for j in jobs), default=0)})
+            with tempfile.TemporaryDirectory(prefix="keep-", dir=str(bench_dir())) as tmp:
+                bundle, _bags = build_bundle(results, jid, job, Path(tmp))
+                stored = _call(
+                    c.request, "POST", "/api/imports",
+                    files={"bundle": (bundle.name, bundle.read_bytes(), "application/gzip")},
+                    data={"label": label, "spec": json.dumps(job.get("spec") or {}),
+                          "state": "done" if job.get("state") == "done" else "failed",
+                          "name": KEEP_NAME.format(login=login)},
+                    timeout=UPLOAD_TIMEOUT,  # an answer given up on would upload the run again
+                ).json()["job"]["id"]
+        doc = {"job": stored, "url": job_url(stored, c.url), "at": time.time()}
     finally:
         c.close()
     _write(kept_file(results, jid), doc)
+    sent.unlink(missing_ok=True)
     return doc
 
 
@@ -569,7 +605,7 @@ def sync_kept(jobs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         if session is False:
             session = _session()
         # someone else signed in since: not theirs to upload
-        if session is None or (j.get("keep_login") and j["keep_login"] != session.login):
+        if session is None or j.get("keep_login") != session.login:
             continue
         _uploading.add(jid)
         threading.Thread(target=_keep_bg, args=(jid, j), daemon=True).start()
@@ -577,12 +613,15 @@ def sync_kept(jobs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 
 RETRY_S = 60.0
+RETRY_MAX_S = 3600.0
+MAX_TRIES = 8  # failures other than "no connection", about two hours of them
 UPLOAD_TIMEOUT = 300.0
 _keep_lock = threading.Lock()
 _uploading: set[str] = set()
 _upload_errors: dict[str, str] = {}
 _retry_at: dict[str, float] = {}
-_gave_up: set[str] = set()  # the benchweb, or this PC, said no: only the button tries again
+_tries: dict[str, int] = {}
+_gave_up: set[str] = set()  # refused, or too many failures: only the button tries again
 
 
 def _keep_bg(jid: str, job: dict[str, Any]) -> None:
@@ -591,10 +630,15 @@ def _keep_bg(jid: str, job: dict[str, Any]) -> None:
     except Exception as e:  # noqa: BLE001
         _upload_errors[jid] = str(e)
         status_code = getattr(e, "status_code", 0)
-        if 400 <= status_code < 500 and status_code not in (401, 408, 429):
-            _gave_up.add(jid)
-        else:
+        if getattr(e, "offline", False):  # as long as it takes: nothing was bundled or sent
             _retry_at[jid] = time.monotonic() + RETRY_S
+            return
+        _tries[jid] = n = _tries.get(jid, 0) + 1
+        refused = 400 <= status_code < 500 and status_code not in (401, 408, 429)
+        if refused or n >= MAX_TRIES:
+            _gave_up.add(jid)
+        else:  # 1, 2, 4... minutes
+            _retry_at[jid] = time.monotonic() + min(RETRY_S * 2 ** (n - 1), RETRY_MAX_S)
     finally:
         _uploading.discard(jid)
 

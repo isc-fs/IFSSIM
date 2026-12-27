@@ -2904,7 +2904,7 @@ void SFSDSBenchPage::KeepInBenchweb(const FString& Id)
 			if (!R.Ok()) Self->SetNote(Self->Unreachable(FString::Printf(TEXT("Couldn't upload %s"), *Id), R), true);
 			else Self->SetNote(FString::Printf(TEXT("%s is in the benchweb."), *Id), false);
 			Self->FetchQueue();
-		});
+		}, 900.f);   // the reports, the bundle and the upload, after any upload already going
 }
 
 void SFSDSBenchPage::StartFoxglove(const FString& Id)

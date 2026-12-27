@@ -500,11 +500,13 @@ def launch(
         trigger="mission_control",
         name=name,
     )
-    if keep:
+    # only with a login: without one it would go to whoever signs in next
+    login = _bw.status()["login"] if keep else ""
+    if login:
         # the worker reads job.json too: one more field, which it ignores
         path = lq.queue_dir(results_root()) / jid / "job.json"
         doc = lq.read_json(path) or {}
-        lq.write_json(path, doc | {"keep_in_benchweb": True, "keep_login": _bw.status()["login"]})
+        lq.write_json(path, doc | {"keep_in_benchweb": True, "keep_login": login})
     worker = lq.worker(results_root())
     return {
         "id": jid,
