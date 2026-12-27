@@ -59,7 +59,8 @@ def test_the_total_is_from_the_scans_stamp_to_its_first_command():
             n["latency/control_p99_ms"], n["latency/odom_p99_ms"]) == (10, 5, 4, 1, 0.2)
     # 50 ms until the cones are out, 10 of them detection's; then 8 - 5, 6 - 4 and 16 - 1 of waiting
     assert scans(doc)[3] == {"t_s": 0.3, "total": 80, "before": 40, "perception": 10, "slam": 5, "planning": 4,
-                             "control": 1, "between": 20, "cones": 7, "near_cones": 30, "speed_mps": 5.0}
+                             "control": 1, "between": 20, "cones": 7, "near_cones": 30, "speed_mps": 5.0,
+                             "from_arrival": None}
 
 
 def test_a_scan_over_100_ms_is_counted_and_moves_p99_as_numpy_does():
@@ -148,3 +149,23 @@ def test_a_recording_without_scans_still_makes_a_report(tmp_path):
 def test_a_run_with_the_filter_alone_still_has_a_title(tmp_path):
     r = {"clock": [], "speed": [], "ms": {"/odom_diag/latency_ms": [[WALL, 0.2]]}, "stamps": {}}
     assert report(tmp_path, tm.record(r))["title"] == "No scan was timed"
+
+
+def test_from_arrival_is_the_probes_own_time_from_the_scan_to_its_first_command():
+    r, t = raw(lost=(2,)), 9_000 * tm.NS  # not the recorder's clock, nor the sim's
+    r["arrivals"] = {"stamps": {
+        "/lidar_points": [[t + n * 100 * MS, (n + 1) * 100 * MS, 0] for n in range(SCANS) if n != 4],
+        "/ctrl/cmd_internal": [[t + n * 100 * MS + d * MS, (n + 1) * 100 * MS, 0]
+                               for n in range(SCANS) if n != 2 for d in (30, 55)]}}
+    got = [s["from_arrival"] for s in scans(tm.record(r))]
+    assert got[:6] == [30, 30, None, 30, None, 30]  # no command; the probe missed the scan
+
+
+def test_the_report_of_a_run_with_arrivals_names_the_time_from_arrival(tmp_path):
+    r = raw({n: 40 for n in range(5)})
+    r["arrivals"] = {"stamps": {
+        "/lidar_points": [[n * 100 * MS, (n + 1) * 100 * MS, 0] for n in range(SCANS)],
+        "/ctrl/cmd_internal": [[n * 100 * MS + 30 * MS, (n + 1) * 100 * MS, 0] for n in range(SCANS)]}}
+    doc = report(tmp_path, tm.record(r, "autocross · seed1"))
+    rows = section(doc, "What the slowest scans had in common")["table"]["rows"]
+    assert ["Scan arrival to steering command (ms)", 30, 30, 0] in rows
