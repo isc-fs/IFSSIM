@@ -268,6 +268,9 @@ def sim_address(given: str | None) -> tuple[str, int]:
     return host, SIM_PORT
 
 
+SIM_BUILD_NOT_RECORDED = {"id": "not recorded", "plugin_sha": ""}
+
+
 class Sim:
     """The sim's RPC: one command per line, one JSON (or text) answer per line."""
 
@@ -308,6 +311,24 @@ class Sim:
         except BenchmarkError:
             return None
         return float(f) if isinstance(f, (int, float)) and not isinstance(f, bool) else None
+
+    def build_info(self) -> dict[str, Any]:
+        """manifest.json's code.sim_build: what the running build says it was made from
+        (its build.json). An older build, or one without the file, is not recorded."""
+        try:
+            info = self.json("getBuildInfo")
+        except BenchmarkError:
+            info = {}
+        commit = info.get("commit")
+        if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{7,40}", commit):
+            return dict(SIM_BUILD_NOT_RECORDED)
+        dirty = info.get("dirty") is True
+        return {
+            "id": commit + ("+dirty" if dirty else ""),
+            "plugin_sha": commit,
+            "dirty": dirty,
+            "built": str(info.get("built") or ""),
+        }
 
     def set_speed_factor(self, speed: float) -> None:
         reply = self.json(f"setSpeedFactor {speed:g}")
@@ -1543,7 +1564,7 @@ def code_state(
             "ran_on": host.where,
             "sha_source": source,
         },
-        "sim_build": {"id": "running sim", "plugin_sha": ""},
+        "sim_build": dict(SIM_BUILD_NOT_RECORDED),  # run() asks the sim
     }
 
 
@@ -1769,6 +1790,8 @@ def run(
                     if res.outcome == "error" and not crashed and (gone := sim_gone(sim)):
                         res.error, crashed = f"{SIM_CRASHED}: {gone} ({res.error})", True
                     res.speed_factor = speed
+                    if not crashed:  # a sim that just died can't say; keep what it said before
+                        code["sim_build"] = sim.build_info()
                     d = write_run(results, res, code, stack.changed)
                 finally:  # cancelled or broken too: the running stack outlives the benchmark
                     if recorder:

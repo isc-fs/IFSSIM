@@ -15,6 +15,8 @@
 #include "FSDSSettings.h"
 #include "FSDSCoordinates.h"
 #include "UI/FSDSPipelineView.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -223,6 +225,13 @@ FFSDSRpcServer::~FFSDSRpcServer()
 
 void FFSDSRpcServer::Start(uint16 Port)
 {
+	// Once, at start: the folder may be rebuilt while this process runs.
+	BuildInfoString.Reset();
+	if (FFileHelper::LoadFileToString(BuildInfoString, *FPaths::Combine(FPaths::RootDir(), TEXT("build.json"))))
+	{
+		BuildInfoString.ReplaceInline(TEXT("\r"), TEXT(" "));
+		BuildInfoString.ReplaceInline(TEXT("\n"), TEXT(" "));
+	}
 	if (bRunning) return;
 
 	bRunning = true;
@@ -480,6 +489,11 @@ FString FFSDSRpcServer::ProcessRequest(const FString& Request)
 	if (Method == TEXT("ping"))
 	{
 		return TEXT("true");
+	}
+	else if (Method == TEXT("getBuildInfo"))
+	{
+		// Which source this build was made from (tools/build_info.sh).
+		return BuildInfoString.IsEmpty() ? FString(TEXT("{\"error\":\"no build.json\"}")) : BuildInfoString;
 	}
 	else if (Method == TEXT("getSettingsString"))
 	{
