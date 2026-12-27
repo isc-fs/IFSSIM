@@ -33,7 +33,8 @@ NOT_MEASURED = "not measured"
 PIECES = (("before", "Before detection: the scan and its transport", "$line"), ("perception", "Detection", "$s1"),
           ("slam", "SLAM", "$s2"), ("planning", "Planning", "$s4"), ("control", "Control", "$s5"),
           ("between", "Waiting between stages", "$edge"))
-NAMES = {"total": "Total, scan to steering command", **{k: n for k, n, _ in PIECES}, "odom": "Odometry filter",
+NAMES = {"total": "Total, scan to steering command", "from_arrival": "Scan arrival to steering command",
+         **{k: n for k, n, _ in PIECES}, "odom": "Odometry filter",
          "ground": "Detection: ground removal", "clustering": "Detection: clustering", "fit": "Detection: cone fit",
          "cones": "Cones in the scan", "map_cones": "Cones in the map",
          "near_cones": "Mapped cones near the car", "points": "LiDAR points", "speed_mps": "Speed (m/s)",

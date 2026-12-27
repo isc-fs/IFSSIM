@@ -159,3 +159,13 @@ def test_from_arrival_is_the_probes_own_time_from_the_scan_to_its_first_command(
                                for n in range(SCANS) if n != 2 for d in (30, 55)]}}
     got = [s["from_arrival"] for s in scans(tm.record(r))]
     assert got[:6] == [30, 30, None, 30, None, 30]  # no command; the probe missed the scan
+
+
+def test_the_report_of_a_run_with_arrivals_names_the_time_from_arrival(tmp_path):
+    r = raw({n: 40 for n in range(5)})
+    r["arrivals"] = {"stamps": {
+        "/lidar_points": [[n * 100 * MS, (n + 1) * 100 * MS, 0] for n in range(SCANS)],
+        "/ctrl/cmd_internal": [[n * 100 * MS + 30 * MS, (n + 1) * 100 * MS, 0] for n in range(SCANS)]}}
+    doc = report(tmp_path, tm.record(r, "autocross · seed1"))
+    rows = section(doc, "What the slowest scans had in common")["table"]["rows"]
+    assert ["Scan arrival to steering command (ms)", 30, 30, 0] in rows

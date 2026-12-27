@@ -234,7 +234,8 @@ jobs:
             tools/sim_benchmark/tests/test_timing.py \
             tools/sim_benchmark/tests/test_latency_probe.py \
             tools/sim_benchmark/tests/test_map_drift.py \
-            tools/sim_benchmark/tests/test_driving.py
+            tools/sim_benchmark/tests/test_driving.py \
+            tools/sim_benchmark/tests/test_run_mission_benchmark.py
 
   # ---------------------------------------------------------------
   # Internal markdown link check — catches dead links inside the
