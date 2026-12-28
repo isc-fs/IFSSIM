@@ -198,6 +198,40 @@ def _reports(root: Path, results: Path, folders: list[Path], out: Path) -> tuple
     return data, failed
 
 
+def _versions(folders: list[Path]) -> list[str]:
+    """"sim 3e100af", "pipeline 6d7228e (uncommitted changes)", from the runs' manifests."""
+    code = next((c for f in folders if (c := _read(f / "manifest.json").get("code"))), {})
+    out = []
+    for name, key in (("sim", "ifssim"), ("pipeline", "pipeline")):
+        v = code.get(key) or {}
+        if v.get("sha"):
+            out.append(f"{name} {v['sha'][:7]}" + (" (uncommitted changes)" if v.get("dirty") else ""))
+    return out
+
+
+def facts(results: Path, jid: str) -> dict[str, Any]:
+    """The page's answer and each mission run, without drawing the page (Mission Control's job
+    page); KeyError when there is no such job."""
+    job = lq.job(results, jid)
+    if job is None:
+        raise KeyError(jid)
+    folders = lq.run_folders(results, jid)
+    _, runs = _missions(results, folders)
+    _, bags = _bags(results, folders)
+    verdict, level = _verdict(job, runs, bags, bool(folders))
+    out = []
+    for f in folders:
+        rel = f.relative_to(results)
+        if rel.parts[0] != "mission" or len(rel.parts) != 4:
+            continue
+        n, man = _read(f / "results.json"), _read(f / "manifest.json")
+        finished = bool(n.get("race/finished"))
+        out.append({"scenario": rel.parts[1], "seed": f.name.removeprefix("seed"), "finished": finished,
+                    "outcome": "finished" if finished else str(man.get("outcome") or "did not finish"),
+                    "best_lap": n.get("race/lap_time_best_s"), "cones": n.get("race/n_doo"), "folder": rel.as_posix()})
+    return {"verdict": verdict, "level": level, "runs": out, "sub": " · ".join(_versions(folders))}
+
+
 def write(results: Path, jid: str, root: Path) -> Path:
     """``<results>/.bench/queue/<jid>/results.html``; KeyError when there is no such job."""
     job = lq.job(results, jid)
@@ -209,12 +243,7 @@ def write(results: Path, jid: str, root: Path) -> Path:
     bag_groups, bags = _bags(results, folders)
     reports, failed = _reports(root, results, folders, qdir / "reports") if folders else ([], [])
     verdict, level = _verdict(job, runs, bags, bool(folders))
-    code = next((c for f in folders if (c := _read(f / "manifest.json").get("code"))), {})
-    sub = [str(job.get("created") or "")[:16].replace("T", " ") + " UTC"]
-    for name, key in (("sim", "ifssim"), ("pipeline", "pipeline")):
-        v = code.get(key) or {}
-        if v.get("sha"):
-            sub.append(f"{name} {v['sha'][:7]}" + (" (uncommitted changes)" if v.get("dirty") else ""))
+    sub = [str(job.get("created") or "")[:16].replace("T", " ") + " UTC", *_versions(folders)]
     page = rf.render({"reports": reports, "run": {
         "title": job.get("name") or jid, "verdict": verdict, "level": level, "sub": " · ".join(sub),
         "groups": groups + bag_groups, "failed": failed}})

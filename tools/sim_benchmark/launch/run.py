@@ -33,7 +33,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import yaml
 
@@ -385,6 +385,39 @@ def _run_jobs(
     return final
 
 
+# The PC's session lock, which the benchweb runner and tools/ci/*.sh flock while they drive the
+# sim: without it a queued job and a team job can drive the same sim at once.
+SESSION_LOCK = "/var/tmp/ifssim-session.lock"
+BUSY = "this PC's sim is in use by another job (the runner, or a CI script)"
+
+
+@contextlib.contextmanager
+def session_lock() -> Iterator[bool]:
+    """Hold the session lock (``SESSION_LOCK`` in the environment moves it). False: someone else
+    holds it. A lock file that can't be opened doesn't stop the queue."""
+    import fcntl
+
+    old = os.umask(0)
+    try:
+        # group-writable, as the scripts' and the runner's, so another user can share it
+        fd = os.open(os.environ.get("SESSION_LOCK") or SESSION_LOCK, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o664)
+    except OSError as e:
+        print(f"no session lock: {e}", file=sys.stderr)
+        yield True
+        return
+    finally:
+        os.umask(old)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+    finally:
+        os.close(fd)
+
+
 def work(
     m: mf.Manifest,
     *,
@@ -452,9 +485,17 @@ def work(
                 return 0
             time.sleep(poll_s)
             continue
-        print(f"=== {picked['id']} {picked.get('name') or ''}", flush=True)
-        state = run_queued(m, picked, on_tick=lambda: tick(picked["id"]))
-        print(f"    {state}", flush=True)
+        with session_lock() as free:
+            if free:
+                print(f"=== {picked['id']} {picked.get('name') or ''}", flush=True)
+                state = run_queued(m, picked, on_tick=lambda: tick(picked["id"]))
+                print(f"    {state}", flush=True)
+                continue
+        if picked["status"].get("waiting") != BUSY:
+            lq.set_state(m.results, picked["id"], waiting=BUSY)
+        if once:
+            return 0
+        time.sleep(poll_s)
 
 
 def _run_direct(

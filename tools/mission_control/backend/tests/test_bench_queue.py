@@ -284,3 +284,31 @@ def test_a_finished_local_run_gets_its_results_page(results):
     for bad in ("none", "../x", ".hidden"):
         with pytest.raises(bq.LaunchError):
             bq.results_page(bad)
+
+
+def test_the_cards_are_the_benchwebs_tests_and_each_is_a_spec_that_launches(results):
+    p = bq.presets()
+    assert [c["title"] for c in p["cards"]] == [
+        "Autocross", "Trackdrive", "Acceleration", "Skidpad", "Perception", "SLAM and odometry", "Timing"]
+    assert p["cards"][0]["spec"]["benchmarks"]["missions"]["settings"]["repeats"] == 3
+    assert [b["title"] for b in p["bundles"]] == ["Before a merge", "Before a release"]
+    assert all(i["spec"]["benchmarks"] for b in p["bundles"] for i in b["items"])
+
+
+def test_a_finished_job_has_its_answer_and_runs(results):
+    jid = bq.launch(SPEC)["id"]
+    bq.localq().set_state(results, jid, state="done")
+    run = results / "mission" / "autocross_t" / "abc" / "seed1"
+    run.mkdir(parents=True)
+    (run / "spec.json").write_text(json.dumps({"batch_id": jid}))
+    (run / "results.json").write_text(json.dumps({"race/finished": 1, "race/lap_time_best_s": 24.31, "race/n_doo": 1}))
+    (run / "manifest.json").write_text(json.dumps({"code": {"ifssim": {"sha": "3e100af1234", "dirty": True}}}))
+    (j,) = bq.queue()["jobs"]
+    assert j["answer"] == "1 of 1 runs finished · best lap 24.31 s · cones down 1" and j["squares"] == [True]
+    d = bq.job_detail(jid)
+    assert d["code"] == "sim 3e100af (uncommitted changes)"
+    assert d["runs"] == [{"scenario": "autocross_t", "seed": "1", "finished": True, "outcome": "finished",
+                          "best_lap": 24.31, "cones": 1, "folder": "mission/autocross_t/abc/seed1"}]
+    for bad in ("nope", "../etc", ".x"):
+        with pytest.raises(bq.LaunchError):
+            bq.job_detail(bad)

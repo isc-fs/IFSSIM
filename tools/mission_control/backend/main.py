@@ -1979,6 +1979,15 @@ def bench_queue(limit: int = Query(50, ge=1, le=500)):
     return _bench.queue(limit)
 
 
+@app.get("/api/bench/job/{job_id}")
+def bench_job(job_id: str):
+    """One local job: its answer, its runs and their folders (the sim's job page)."""
+    try:
+        return _bench.job_detail(job_id)
+    except _bench.LaunchError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e))
+
+
 @app.post("/api/bench/cancel/{job_id}", dependencies=[Depends(require_api_key)])
 def bench_cancel(job_id: str):
     state = _bench.cancel(job_id)

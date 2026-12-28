@@ -398,8 +398,8 @@ def code_from_snapshot(snap_id: str, spec: dict[str, Any], c: Any | None = None)
 
 
 def own_checks() -> dict[str, Any]:
-    """The presets saved on the benchweb, yours and the team's, that are one benchmark test (a
-    preset of several is the web's cart)."""
+    """The presets saved on the benchweb, yours and the team's: one benchmark test (``spec``), or a
+    saved cart (``items``, each its spec; vHIL suites in it are left out, the sim launches none)."""
     c = client()
     try:
         rows = _call(c.get, "/api/checks")
@@ -408,8 +408,17 @@ def own_checks() -> dict[str, Any]:
     out = []
     for r in rows:
         spec = r.get("spec")
-        if isinstance(spec, dict) and isinstance(spec.get("benchmarks"), dict):
-            out.append({"id": r["check"], "title": r["name"], "spec": spec, "mine": bool(r.get("mine"))})
+        if not isinstance(spec, dict):
+            continue
+        one = {"id": r["check"], "title": r["name"], "mine": bool(r.get("mine"))}
+        if isinstance(spec.get("benchmarks"), dict):
+            out.append(one | {"spec": spec})
+            continue
+        items = [{"spec": i["spec"], "check": i.get("check")} for i in spec.get("items") or []
+                 if isinstance(i, dict) and isinstance(i.get("spec"), dict)
+                 and isinstance(i["spec"].get("benchmarks"), dict)]
+        if items:
+            out.append(one | {"items": items})
     return {"checks": out}
 
 

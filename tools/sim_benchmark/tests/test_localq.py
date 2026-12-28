@@ -47,6 +47,12 @@ READY_RIG = {
 }
 
 
+@pytest.fixture(autouse=True)
+def own_session_lock(tmp_path: Path, monkeypatch):
+    """Not the PC's: a runner job in progress would make these tests' workers wait."""
+    monkeypatch.setenv("SESSION_LOCK", str(tmp_path / "session.lock"))
+
+
 @pytest.fixture
 def m(tmp_path: Path) -> mf.Manifest:
     (tmp_path / "fake.py").write_text(FAKE)
@@ -485,3 +491,17 @@ def test_with_no_owner_above_what_root_creates_gets_the_folders_permissions(m, m
     job = lq.queue_dir(m.results) / jid
     assert stat.S_IMODE(os.stat(job).st_mode) == 0o777
     assert stat.S_IMODE(os.stat(job / "job.json").st_mode) == 0o666
+
+
+def test_a_worker_waits_while_another_job_holds_the_session_lock(m, tmp_path, monkeypatch):
+    import fcntl
+
+    lock = tmp_path / "session.lock"
+    jid = lq.enqueue(m.results, {"benchmarks": {"missions": {}}}, requested_by="me")
+    with lock.open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert run.work(m, once=True, check_rig=lambda: READY_RIG) == 0
+        j = lq.job(m.results, jid)
+        assert j["state"] == "queued" and j["status"]["waiting"] == run.BUSY
+    assert run.work(m, once=True, check_rig=lambda: READY_RIG) == 0
+    assert lq.job(m.results, jid)["state"] == "done"

@@ -86,7 +86,8 @@ class FakeBenchweb:
         if path == "/api/checks":
             return httpx.Response(200, json=[
                 {"check": "own-1", "name": "my laps", "mine": True, "spec": SPEC},
-                {"check": "own-2", "name": "a cart", "mine": False, "spec": {"items": []}}])
+                {"check": "own-2", "name": "a cart", "mine": False, "spec": {"items": [{"type": "benchmark", "spec": SPEC, "check": "perception"},
+                                                                          {"type": "vhil_suite", "spec": {"suite": "smoke"}}]}}])
         if path == "/api/jobs/preview":
             self.previews = [body]
             return httpx.Response(200, json={"expected_s": 90.0, "at_least_s": None, "name": "x"})
@@ -289,7 +290,9 @@ def test_bad_runner_launches_are_refused(signed_in):
 
 
 def test_saved_presets_of_one_test_an_estimate_and_the_check(signed_in):
-    assert [c["id"] for c in bw.own_checks()["checks"]] == ["own-1"]  # the cart of several isn't offered
+    got = bw.own_checks()["checks"]
+    assert [c["id"] for c in got][0] == "own-1" and "spec" in got[0]
+    assert got[1]["items"] == [{"spec": SPEC, "check": "perception"}]  # a saved cart: its tests, no vHIL suite
     assert bw.estimate(SPEC, 1, "perception") == {"expected_s": 90.0, "at_least_s": None}
     assert signed_in.previews[0]["check"] == "perception" and signed_in.jobs == []  # nothing queued
     bq.launch(SPEC, "runner", runner=1, check="perception")

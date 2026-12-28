@@ -390,7 +390,52 @@ def presets() -> dict[str, Any]:
             overrides.append({"name": path.stem, "error": f"{path.name}: no pipeline: section"})
             continue
         overrides.append({"name": path.stem, "about": _about(text), "pipeline": pipeline})
-    return {"presets": out, "checks": _checks(rig), "overrides": overrides}
+    checks = _checks(rig)
+    cards, bundles = _cards(checks)
+    return {"presets": out, "checks": checks, "overrides": overrides, "cards": cards, "bundles": bundles}
+
+
+# The benchweb's Launch cards (benchweb/static/cart.js: KIND_TITLE, NEW, BUNDLES), for the sim's.
+_MISSIONS = [("ax", "autocross", "Autocross", "one track, 3 runs"), ("td", "trackdrive", "Trackdrive", "10 laps, 3 runs"),
+             ("ac", "acceleration", "Acceleration", "3 runs"), ("sk", "skidpad", "Skidpad", "3 runs")]
+_REPLAYS = [("per", "Perception", "cone detection", "sim_bag", {"only": ["perception"], "settings": {"profile": True}}),
+            ("slam", "SLAM and odometry", "mapping and odometry", "sim_bag", {"only": ["slam"]}),
+            ("timing", "Timing", "scan to steering, car recording", "car_timing", {})]
+
+
+def _cards(checks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(the test cards, the bundles of several): each a title and the spec it adds to the cart."""
+    by_id = {c.get("id"): c.get("spec") for c in checks}
+    planning = (((by_id.get("planning-control") or {}).get("benchmarks") or {}).get("missions") or {}).get("settings")
+    first_track = (planning or {}).get("tracks")
+
+    def mission(kind: str, name: str, runs: int, tracks: bool) -> dict[str, Any]:
+        settings: dict[str, Any] = {"missions": name}
+        if tracks and first_track and kind in ("ax", "td"):
+            settings["tracks"] = first_track
+        if runs > 1:
+            settings["repeats"] = runs
+        return {"benchmarks": {"missions": {"settings": settings}}}
+
+    def replay(bench: str, body: dict[str, Any]) -> dict[str, Any]:
+        return {"benchmarks": {bench: copy.deepcopy(body)}}
+
+    cards = [{"id": k, "group": "drive", "title": title, "sub": sub, "spec": mission(k, name, 3, True)}
+             for k, name, title, sub in _MISSIONS]
+    cards += [{"id": k, "group": "replay", "title": title, "sub": sub, "spec": replay(bench, body)}
+              for k, title, sub, bench, body in _REPLAYS]
+
+    def bundle(title: str, runs: int, extra: list[tuple[str, dict]]) -> dict[str, Any]:
+        items = [{"title": t, "spec": mission(k, name, runs, False)} for k, name, t, _ in _MISSIONS]
+        items += [{"title": t, "spec": replay(bench, body)} for _, t, _, bench, body in _REPLAYS[:2]]
+        items += [{"title": t, "spec": spec} for t, spec in extra]
+        return {"title": title, "items": items}
+
+    timing = ("Timing", replay("car_timing", {}))
+    release = [("Perception on the real car", replay("car_bag", {"settings": {"profile": True}})), timing]
+    if by_id.get("release-boards"):
+        release.append(("Release: virtual boards", copy.deepcopy(by_id["release-boards"])))
+    return cards, [bundle("Before a merge", 1, [timing]), bundle("Before a release", 3, release)]
 
 
 def _checks(rig: ModuleType) -> list[dict[str, Any]]:
@@ -560,6 +605,11 @@ def queue(limit: int = 50) -> dict[str, Any]:
     kept = _bw.sync_kept(out["jobs"])
     for j in out["jobs"]:
         j["target"] = "local"
+        if j["state"] in localq().FINISHED:
+            f = _facts(j["id"])
+            if f:
+                j["answer"], j["level"] = f["verdict"], f["level"]
+                j["squares"] = [r["finished"] for r in f["runs"]]
         if j["id"] in kept:
             j["benchweb_job"] = kept[j["id"]]["job"]
             j["url"] = kept[j["id"]]["url"]
@@ -577,6 +627,50 @@ def queue(limit: int = 50) -> dict[str, Any]:
                 j["foxglove"] = fox
         out["jobs"] = sorted(out["jobs"] + remote, key=lambda j: str(j.get("created") or ""), reverse=True)
     return out
+
+
+def _run_page() -> ModuleType:
+    """tools/sim_benchmark/run_page.py: a local run's answer and runs, as its results page says them."""
+    name = "ifssim_run_page"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, _bcr._tools_dir() / "sim_benchmark" / "run_page.py")
+        if spec is None or spec.loader is None:
+            raise RuntimeError("no run_page.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules[name] = mod
+    return sys.modules[name]
+
+
+# a finished run doesn't change, and finding its folders walks the results
+_facts_cache: dict[tuple[str, str], dict[str, Any]] = {}
+
+
+def _facts(job_id: str) -> dict[str, Any] | None:
+    """run_page.facts of a finished job; None if it can't be read."""
+    key = (str(results_root()), job_id)
+    if key not in _facts_cache:
+        try:
+            _facts_cache[key] = _run_page().facts(results_root(), job_id)
+        except Exception:  # noqa: BLE001: a half-written or odd result must not take the queue down
+            return None
+    return _facts_cache[key]
+
+
+def job_detail(job_id: str) -> dict[str, Any]:
+    """One local job for the sim's job page: its answer and its runs, each with the folder (under
+    the results folder) its recording is in. Its log is worker.log in its queue folder."""
+    if "/" in job_id or "\\" in job_id or job_id.startswith("."):
+        raise LaunchError(f"no queued spec {job_id}", 404)
+    job = localq().job(results_root(), job_id)
+    if job is None:
+        raise LaunchError(f"no queued spec {job_id}", 404)
+    finished = job["state"] in localq().FINISHED
+    f = (_facts(job_id) if finished else None) or {"verdict": "", "level": "", "runs": [], "sub": ""}
+    return {"id": job_id, "state": job["state"], "name": job.get("name") or job_id, "spec": job.get("spec"),
+            "created": job.get("created"), "requested_by": job.get("requested_by"),
+            "error": (job.get("status") or {}).get("error"), "answer": f["verdict"], "level": f["level"],
+            "runs": f["runs"], "code": f["sub"]}
 
 
 def cancel(job_id: str) -> str | None:
