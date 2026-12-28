@@ -265,6 +265,7 @@ void SFSDSJobsPage::Open(const FString& Id)
 	Runs.Reset();
 	LogShown = LogTail(Id);
 	LogScroll.Reset();
+	bFollowLog = true;
 	Rebuild();
 	FetchDetail();
 }
@@ -272,13 +273,15 @@ void SFSDSJobsPage::Open(const FString& Id)
 void SFSDSJobsPage::FetchDetail()
 {
 	const FString Log = LogTail(OpenId);
-	if (Log != LogShown && LogScroll.IsValid())
+	if (LogScroll.IsValid())
 	{
-		// follow the end, unless scrolled up to read
-		const bool bAtEnd = LogShown.IsEmpty() || LogScroll->GetScrollOffset() >= LogScroll->GetScrollOffsetOfEnd() - 4.f;
-		LogShown = Log;
-		LogText->SetText(FText::FromString(LogShown));
-		if (bAtEnd) LogScroll->ScrollToEnd();
+		if (Log != LogShown)
+		{
+			LogShown = Log;
+			LogText->SetText(FText::FromString(LogShown));
+		}
+		// every time: wrapped text gets its height a frame late
+		if (bFollowLog) LogScroll->ScrollToEnd();
 	}
 	if (!Client.IsValid()) return;
 	TWeakPtr<SFSDSJobsPage> Weak = SharedThis(this);
@@ -678,12 +681,23 @@ void SFSDSJobsPage::RebuildDetail()
 	if (!LogScroll.IsValid())
 	{
 		LogScroll = SNew(SScrollBox)
+			.OnUserScrolled_Lambda([this](float Offset)
+			{
+				// back at the end follows again
+				bFollowLog = LogScroll.IsValid() && Offset >= LogScroll->GetScrollOffsetOfEnd() - 4.f;
+			})
 			+ SScrollBox::Slot()
 			[
 				SAssignNew(LogText, STextBlock).Font(FSDSTheme::Font(9, TEXT("Mono"))).ColorAndOpacity(FSDSTheme::Ink).AutoWrapText(true)
 				.Text(LogShown.IsEmpty() ? LOCTEXT("NoLog", "No log on this PC yet: the worker writes it when it takes the job.") : FText::FromString(LogShown))
 			];
 		LogScroll->ScrollToEnd();
+		// and again once the text is laid out
+		RegisterActiveTimer(0.2f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float)
+		{
+			if (LogScroll.IsValid() && bFollowLog) LogScroll->ScrollToEnd();
+			return EActiveTimerReturnType::Stop;
+		}));
 	}
 	TSharedRef<SVerticalBox> Right = SNew(SVerticalBox);
 	Right->AddSlot().AutoHeight().Padding(0, 0, 0, 6) [ FSDSUi::Text(LOCTEXT("Log", "Log"), 13, FSlateColor(FLinearColor::White), TEXT("Title")) ];

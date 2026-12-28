@@ -1278,7 +1278,9 @@ void FFSDSMenu::TickJobWait()
 	if (LaunchedJobs.Num() == 0 && !bAwaitJobs) return;
 	bJobsAsked = true;
 	const TWeakPtr<bool> Token = Alive;
-	Client->Get(TEXT("/api/bench/queue"), [this, Token](const FFSDSMcReply& R)
+	// a job queued while the answer is on its way isn't in it
+	const TSet<FString> Asked = LaunchedJobs;
+	Client->Get(TEXT("/api/bench/queue"), [this, Token, Asked](const FFSDSMcReply& R)
 	{
 		if (!Token.IsValid()) return;
 		bJobsAsked = false;
@@ -1318,7 +1320,9 @@ void FFSDSMenu::TickJobWait()
 		{
 			for (const FString& Id : LaunchedJobs) if (Id.StartsWith(TEXT("bw-"))) Left.Add(Id);
 		}
-		LaunchedJobs = MoveTemp(Left);
+		const TSet<FString> Since = LaunchedJobs.Difference(Asked);
+		LaunchedJobs = Left.Union(Since);
+		bComing |= Since.Num() > 0;
 		if (bSessionArrived)
 		{
 			bSessionArrived = false;

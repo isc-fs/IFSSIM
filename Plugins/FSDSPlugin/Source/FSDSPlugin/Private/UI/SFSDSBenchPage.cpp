@@ -685,6 +685,7 @@ FText SFSDSBenchPage::DetailText() const
 		if (i == OpenItem || !Cart[i].bCheckDone || Cart[i].bCheckOk) continue;
 		for (const FString& E : Cart[i].Errors) Out.Add(Cart[i].Title + TEXT(": ") + BenchUi::Pretty(E));
 	}
+	if (!NeverHere().IsEmpty()) Out.Add(MachineText().ToString());
 	if (Out.Num() == 0)
 	{
 		if (Cart.IsValidIndex(OpenItem) && bCheckOk && CheckLines.Num() > 0)

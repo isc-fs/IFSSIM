@@ -97,4 +97,6 @@ private:
 	/** The job page's log: kept across rebuilds, so it stays where it was scrolled to. */
 	TSharedPtr<SScrollBox> LogScroll;
 	TSharedPtr<STextBlock> LogText;
+	/** Stays at the log's end, until scrolled away from it. */
+	bool bFollowLog = true;
 };
