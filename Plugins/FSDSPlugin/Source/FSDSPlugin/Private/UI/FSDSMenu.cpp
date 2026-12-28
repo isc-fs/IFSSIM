@@ -8,6 +8,7 @@
 #include "UI/FSDSLauncher.h"
 #include "UI/SFSDSMenu.h"
 #include "UI/FSDSMissionControlClient.h"
+#include "UI/FSDSRunnerLink.h"
 #include "UI/FSDSStackStarter.h"
 #include "UI/FSDSTrackSpec.h"
 #include "UI/FSDSVenue.h"
@@ -158,6 +159,7 @@ void FFSDSMenu::Shutdown()
 	StopOrbit();
 	UpdateFrameCap();   // closed: back to the sim's own rate
 	Alive.Reset();      // replies still in flight find nothing to update
+	FFSDSRunnerLink::Get().Shutdown();
 	FFSDSUpdater::Get().SetOnStackMoved(nullptr);
 	bEnabled = false;
 }
@@ -393,7 +395,14 @@ bool FFSDSMenu::Tick(float DeltaTime)
 		SeenExternalGen = Gen;
 		if (bRunLive) RecordRun();
 		bRunLive = false;
-		if (IsOpen())
+		// A team job's session: the menu stays for browsing (its banner says whose the sim is).
+		FFSDSRunnerLink::Get().Tick(true);
+		const bool bTeam = FFSDSRunnerLink::Get().Using() && !FFSDSRunnerLink::Get().IsHolding();
+		if (IsOpen() && bTeam)
+		{
+			if (Mode != EMode::Main) Show(EMode::Main);
+		}
+		else if (IsOpen())
 		{
 			UE_LOG(LogTemp, Log, TEXT("FSDS Menu: a session started over RPC; closing the menu"));
 			Hide();
@@ -411,6 +420,7 @@ bool FFSDSMenu::Tick(float DeltaTime)
 		UpdateOrbit(DeltaTime);
 	}
 	TickStackUp();
+	TickRunner();
 	TickJobWait();
 	TickRebuild();
 	TickReplay();
@@ -483,6 +493,13 @@ bool FFSDSMenu::Tick(float DeltaTime)
 
 void FFSDSMenu::Drive(const FFSDSDriveRequest& Request)
 {
+	FString Busy;
+	if (!FFSDSRunnerLink::Get().Hold(Busy))
+	{
+		bReturnToEditor = false;
+		if (Widget) Widget->SetMessage(Busy, true);
+		return;
+	}
 	bSessionArrived = bAwaitJobs = false;   // the driver has the sim now
 	if (bRunLive) RecordRun();
 
@@ -726,6 +743,12 @@ void FFSDSMenu::RebuildPipeline()
 {
 	if (IsRebuilding()) return;
 	bRebuildFailed = false;
+	if (FFSDSRunnerLink::Get().Using())
+	{
+		RebuildStatus = TEXT("Not while a team job uses this PC.");
+		bRebuildFailed = true;
+		return;
+	}
 	if (bStartingSession || IsAutonomousRunLive())
 	{
 		RebuildStatus = TEXT("Not during an autonomous start or run: stop it first.");
@@ -1167,6 +1190,13 @@ void FFSDSMenu::Replay(const FString& BagDir, const FString& TrackName)
 		return;
 	}
 
+	FString Busy;
+	if (!FFSDSRunnerLink::Get().Hold(Busy))
+	{
+		Note(Busy);
+		return;
+	}
+
 	// The track as it was: cones, referee, car on the start gate.
 	const FString Reply = Rpc->LoadTrackLocal(T->Path);
 	if (Reply.Contains(TEXT("\"error\"")))
@@ -1267,9 +1297,46 @@ void FFSDSMenu::OnEscape()
 	{
 		// No run of the menu's (a session from Mission Control or the
 		// benchmark, or nothing yet): the front end, without touching the car.
-		bReturnToJobs = bAwaitJobs;
+		bReturnToJobs = bAwaitJobs || FFSDSRunnerLink::Get().Using();
 		Show(EMode::Main);
 	}
+}
+
+void FFSDSMenu::TickRunner()
+{
+	FFSDSRunnerLink& Link = FFSDSRunnerLink::Get();
+	Link.Tick();
+	if (!Link.IsHolding()) return;
+
+	const bool bStackUp = StackUp != EStackUp::Idle && StackUp != EStackUp::NeedRepo;
+	const bool bReplaying = Replayer.IsValid() && Replayer->IsRunning();
+	if (!bRunLive && !bStartingSession && !bStackUp && !bReplaying)
+	{
+		Link.Release();   // nothing drives: team jobs can
+		return;
+	}
+
+	// A drive left standing while a team job waits for it ends after a while.
+	constexpr double IdleS = 300.0;
+	const AFSDSVehiclePawn* P = Pawn.Get();
+	const bool bStanding = bRunLive && !bStartingSession && P && (bPausedGame || P->GetVelocity().Size() < 50.f);   // cm/s
+	const double Now = FPlatformTime::Seconds();
+	if (!bStanding || !Link.IsJobWaiting())
+	{
+		IdleSince = 0.0;
+		return;
+	}
+	if (IdleSince == 0.0) IdleSince = Now;
+	if (Now - IdleSince < IdleS) return;
+	IdleSince = 0.0;
+	UE_LOG(LogTemp, Log, TEXT("FSDS Menu: the car stood still with a team job waiting: ending the drive"));
+	RecordRun();
+	if (IsAutonomousRunLive()) StopSession();
+	bRunLive = false;
+	Hide();
+	HoldCar();
+	Show(EMode::Main);
+	if (Widget) Widget->SetNotice(TEXT("The drive ended: the car stood still for 5 minutes with a team job waiting."));
 }
 
 void FFSDSMenu::TickJobWait()
@@ -1374,6 +1441,13 @@ void FFSDSMenu::BackToMain()
 
 void FFSDSMenu::Quit()
 {
+	// Closing the sim under a team job breaks it: a second click.
+	if (FFSDSRunnerLink::Get().Using() && FPlatformTime::Seconds() > QuitArmedUntil)
+	{
+		QuitArmedUntil = FPlatformTime::Seconds() + 5.0;
+		if (Widget) Widget->SetNotice(TEXT("A team job is using this PC, and quitting breaks it. Click Quit again to quit."), 5.0);
+		return;
+	}
 	UE_LOG(LogTemp, Log, TEXT("FSDS Menu: quit"));
 	FPlatformMisc::RequestExit(false);
 }
@@ -1447,7 +1521,9 @@ void FFSDSMenu::UpdateFrameCap()
 	// the best measures the GPU: capped, its frame time counts the waits too,
 	// and the GPU drops to a power-saving clock.
 	if (bEnabled && IsOpen() && !bStartingSession && !FFSDSGraphics::Get().IsRecommending()
-		&& !(P && P->IsApiControlEnabled()))
+		&& !(P && P->IsApiControlEnabled())
+		// a team job runs on the sim's clock: it must not take longer
+		&& !FFSDSRunnerLink::Get().Using())
 	{
 		Cap = GetMenuFrameRate();
 		const UWorld* W = World.Get();

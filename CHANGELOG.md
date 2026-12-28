@@ -12,6 +12,14 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Added
+
+- **One queue on a PC that is also a benchweb runner:** Jobs lists the team's jobs for this PC beside the local ones,
+  with who sent each, their answer, runs and log. While one runs you can browse, read results, draw tracks and queue
+  more, but not drive. Team jobs wait while you drive (a drive with the car standing 5 minutes and a job waiting is
+  ended), and **Pause team jobs** holds them until you turn it off or close the sim. No sign-in needed; it works when
+  the PC's runner agent is 0.1.19 or newer.
+
 ### Changed
 
 - **Sim menu, redesigned as the benchweb:** a top bar with Launch, Jobs, Releases and Settings, in near black; the

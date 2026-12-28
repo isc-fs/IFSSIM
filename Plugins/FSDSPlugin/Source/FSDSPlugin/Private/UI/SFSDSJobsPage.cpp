@@ -1,6 +1,7 @@
 #include "UI/SFSDSJobsPage.h"
 
 #include "UI/FSDSMissionControlClient.h"
+#include "UI/FSDSRunnerLink.h"
 #include "UI/FSDSStackStarter.h"
 #include "UI/FSDSWidgets.h"
 #include "UI/SFSDSBenchPage.h"
@@ -84,12 +85,20 @@ EActiveTimerReturnType SFSDSJobsPage::Poll(double, float)
 	const double T = FPlatformTime::Seconds();
 	if (bActive && !bWasActive) Next = 0.0;
 	bWasActive = bActive;
+	// the team's jobs move without the backend
+	if (bActive && FFSDSRunnerLink::Get().Revision() != RunnerShown)
+	{
+		Merge();
+		if (const FJob* Open = Find(OpenId); Open && Open->bTeam) FetchTeamDetail();
+		Rebuild();
+	}
 	if (bActive && T >= Next)
 	{
 		FetchQueue();
 		const FJob* J = Find(OpenId);
 		// a running job's log and answer move; a finished one is asked once
-		if (!OpenId.IsEmpty() && (!bDetailKnown || (J && J->IsLive()))) FetchDetail();
+		if (J && J->bTeam) FetchTeamDetail();
+		else if (!OpenId.IsEmpty() && (!bDetailKnown || (J && J->IsLive()))) FetchDetail();
 	}
 	return EActiveTimerReturnType::Continue;
 }
@@ -120,11 +129,10 @@ FString SFSDSJobsPage::JobDir(const FString& Id)
 	return FPaths::DirectoryExists(Dir) ? Dir : FString();
 }
 
-FString SFSDSJobsPage::LogTail(const FString& Id)
+FString SFSDSJobsPage::LogTail(const FString& Path)
 {
-	const FString Dir = JobDir(Id);
-	if (Dir.IsEmpty()) return FString();
-	const TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*FPaths::Combine(Dir, TEXT("worker.log")), FILEREAD_AllowWrite | FILEREAD_Silent));
+	if (Path.IsEmpty()) return FString();
+	const TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Path, FILEREAD_AllowWrite | FILEREAD_Silent));
 	if (!File) return FString();
 	// the last part only: a long run's log is megabytes
 	const int64 Size = File->TotalSize(), Take = FMath::Min<int64>(Size, 32 * 1024);
@@ -236,7 +244,8 @@ void SFSDSJobsPage::FetchQueue()
 				*J.Waiting, *J.Error, J.bCancelRequested ? 1 : 0, *J.Url, J.bKeepUploading ? 1 : 0, *J.KeepError,
 				*J.FoxState, *J.FoxUrl, *J.FoxError, *J.FoxLast, *J.Answer);
 		}
-		Self->Jobs = MoveTemp(Jobs);
+		Self->Backend = MoveTemp(Jobs);
+		Self->Merge();
 		// Rebuild only on a change: a rebuild under the cursor eats a click.
 		if (Key != Self->Shown)
 		{
@@ -246,10 +255,80 @@ void SFSDSJobsPage::FetchQueue()
 	}, 15.f);
 }
 
+void SFSDSJobsPage::Merge()
+{
+	const FFSDSRunnerLink& Link = FFSDSRunnerLink::Get();
+	RunnerShown = Link.Revision();
+	Jobs = Backend;
+	for (const FFSDSRunnerLink::FJob& T : Link.Jobs())
+	{
+		const FString Id = FString::Printf(TEXT("bw-%d"), T.Id);
+		// signed in, my own job for this PC is in the backend's list too: one row
+		FJob* J = Jobs.FindByPredicate([&Id](const FJob& X) { return X.Id == Id; });
+		if (!J)
+		{
+			J = &Jobs.AddDefaulted_GetRef();
+			J->Id = Id;
+			J->Target = TEXT("runner");
+			J->Created = T.Created;
+			J->bOnlyTeam = true;
+		}
+		J->bTeam = true;
+		J->Name = T.Label;
+		J->State = T.State;
+		J->Phase = T.Phase;
+		J->RequestedBy = T.Who;
+		J->Runner = TEXT("benchweb, this PC");
+		J->Url = Link.Url().IsEmpty() ? FString() : FString::Printf(TEXT("%s/jobs/%d"), *Link.Url(), T.Id);
+		J->Error = T.Error;
+		J->Log = T.Log;
+		J->Dir = T.Dir;
+		J->Squares = T.Squares;
+		int32 Finished = 0;
+		for (bool b : T.Squares) Finished += b ? 1 : 0;
+		if (!J->IsLive())
+		{
+			J->Answer = T.Squares.Num() == 0 ? FString() : FString::Printf(TEXT("%d of %d runs finished"), Finished, T.Squares.Num());
+			J->Level = Finished == T.Squares.Num() ? TEXT("ok") : TEXT("bad");
+		}
+		J->Current = T.Phase == TEXT("running") ? TEXT("using this PC") : T.Phase == TEXT("preparing") ? TEXT("getting ready") : TEXT("");
+		J->Progress.Reset();
+		J->Waiting = T.Phase == TEXT("held") ? (Link.IsPaused() ? TEXT("team jobs are paused here") : TEXT("you're driving"))
+			: T.State == TEXT("queued") ? TEXT("its turn") : TEXT("");
+	}
+	// both write ISO 8601 in UTC, so the text sorts by time
+	Jobs.StableSort([](const FJob& A, const FJob& B) { return A.Created > B.Created; });
+}
+
+void SFSDSJobsPage::FetchTeamDetail()
+{
+	const FJob* J = Find(OpenId);
+	if (!J) return;
+	Runs.Reset();
+	for (const FFSDSRunnerLink::FJob& T : FFSDSRunnerLink::Get().Jobs())
+	{
+		if (FString::Printf(TEXT("bw-%d"), T.Id) != OpenId) continue;
+		for (const FFSDSRunnerLink::FRun& R : T.Runs) Runs.Add({ R.Scenario, R.Seed, R.Outcome, FString(), R.BestLap, R.Cones, R.bFinished });
+	}
+	DetailAnswer = J->Answer;
+	DetailLevel = J->Level;
+	bDetailKnown = true;
+	const FString Log = LogTail(J->Log);
+	if (LogScroll.IsValid())
+	{
+		if (Log != LogShown)
+		{
+			LogShown = Log;
+			LogText->SetText(FText::FromString(LogShown));
+		}
+		if (bFollowLog) LogScroll->ScrollToEnd();
+	}
+}
+
 void SFSDSJobsPage::Open(const FString& Id)
 {
 	const FJob* J = Find(Id);
-	if (J && J->Target == TEXT("runner"))
+	if (J && J->Target == TEXT("runner") && !J->bTeam)
 	{
 		if (!J->Url.IsEmpty()) FPlatformProcess::LaunchURL(*J->Url, nullptr, nullptr);
 		return;
@@ -263,16 +342,18 @@ void SFSDSJobsPage::Open(const FString& Id)
 	DetailLevel.Reset();
 	DetailSpec.Reset();
 	Runs.Reset();
-	LogShown = LogTail(Id);
+	const bool bTeam = J && J->bTeam;
+	LogShown = LogTail(bTeam ? J->Log : JobDir(Id).IsEmpty() ? FString() : FPaths::Combine(JobDir(Id), TEXT("worker.log")));
 	LogScroll.Reset();
 	bFollowLog = true;
+	if (bTeam) FetchTeamDetail();
 	Rebuild();
-	FetchDetail();
+	if (!bTeam) FetchDetail();
 }
 
 void SFSDSJobsPage::FetchDetail()
 {
-	const FString Log = LogTail(OpenId);
+	const FString Log = LogTail(JobDir(OpenId).IsEmpty() ? FString() : FPaths::Combine(JobDir(OpenId), TEXT("worker.log")));
 	if (LogScroll.IsValid())
 	{
 		if (Log != LogShown)
@@ -413,6 +494,7 @@ TSharedRef<SWidget> SFSDSJobsPage::JobActions(const FJob& J)
 {
 	TSharedRef<SWrapBox> Out = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f));
 	const FString Id = J.Id, Enc = FFSDSMissionControlClient::EncodeSegment(J.Id);
+	if (J.bOnlyTeam) return Out;
 	if (J.State == TEXT("running") && J.Target == TEXT("runner"))
 	{
 		// Foxglove on the running job: the backend serves ws://localhost:8767 through the benchweb's relay.
@@ -435,7 +517,7 @@ TSharedRef<SWidget> SFSDSJobsPage::ListRow(const FJob& J, bool bLive, bool bEven
 {
 	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
 	JobsUi::Cell(Row, JobsUi::CJob, FSDSUi::LinkButton(
-		FText::FromString(J.Target == TEXT("runner") ? J.Name + TEXT("  (benchweb)") : J.Name), [this, Id = J.Id]() { Open(Id); }));
+		FText::FromString(J.Target == TEXT("runner") && !J.bTeam ? J.Name + TEXT("  (benchweb)") : J.Name), [this, Id = J.Id]() { Open(Id); }));
 
 	TSharedRef<SVerticalBox> Progress = SNew(SVerticalBox);
 	TSharedRef<SVerticalBox> Answer = SNew(SVerticalBox);
@@ -542,6 +624,25 @@ void SFSDSJobsPage::RebuildList()
 
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 8) [ FSDSUi::Title(LOCTEXT("Title", "Jobs")) ];
 	Body->AddSlot().AutoHeight() [ Bar ];
+	const FFSDSRunnerLink& Link = FFSDSRunnerLink::Get();
+	if (Link.IsSetUp())
+	{
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		Row->AddSlot().FillWidth(1.f).VAlign(VAlign_Center)
+		[
+			FSDSUi::Text(FText::FromString(Link.IsAlive()
+				? FString::Printf(TEXT("This PC is the benchweb runner %s: the team's jobs for it are listed here too. They wait while you drive."), *Link.Runner())
+				: FString(TEXT("The runner agent isn't running: no team jobs come to this PC now."))),
+				10, FSlateColor(Link.IsAlive() ? FSDSTheme::Ink : FSDSTheme::Muted))
+		];
+		Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			FSDSUi::Choice(LOCTEXT("Pause", "Pause team jobs"), []() { return FFSDSRunnerLink::Get().IsPaused(); },
+				[this]() { FFSDSRunnerLink::Get().SetPaused(!FFSDSRunnerLink::Get().IsPaused()); Merge(); Rebuild(); },
+				LOCTEXT("PauseTip", "Team jobs that haven't started wait until you turn this off or close the sim. A running one goes on."))
+		];
+		Body->AddSlot().AutoHeight().Padding(0, 8, 0, 0) [ Row ];
+	}
 	if (!Note.IsEmpty())
 	{
 		Body->AddSlot().AutoHeight().Padding(0, 8, 0, 0) [ FSDSUi::Text(FText::FromString(Note), 10, FSlateColor(bNoteError ? FSDSTheme::Bad : FSDSTheme::Gold)) ];
@@ -585,7 +686,7 @@ void SFSDSJobsPage::RebuildDetail()
 	Body->AddSlot().AutoHeight().HAlign(HAlign_Left) [ FSDSUi::LinkButton(LOCTEXT("Back", "< Jobs"), [this]() { ShowList(); }) ];
 	Body->AddSlot().AutoHeight() [ FSDSUi::Title(FText::FromString(J ? J->Name : OpenId)) ];
 	TArray<FString> Sub;
-	if (J) Sub = { TEXT("This PC"), J->RequestedBy, FSDSUi::When(J->Created), J->State };
+	if (J) Sub = { J->bTeam ? TEXT("benchweb job for this PC") : TEXT("This PC"), J->RequestedBy, FSDSUi::When(J->Created), J->State };
 	if (!DetailCode.IsEmpty()) Sub.Add(DetailCode);
 	Body->AddSlot().AutoHeight() [ FSDSUi::Muted(FText::FromString(FString::Join(Sub, TEXT("  ·  ")))) ];
 
@@ -596,7 +697,8 @@ void SFSDSJobsPage::RebuildDetail()
 	if (bLive)
 	{
 		Big = J->State == TEXT("running") ? TEXT("Running") : TEXT("Waiting");
-		Rest = J->State == TEXT("running") ? J->Current : J->Waiting;
+		Rest = J->State == TEXT("running") ? J->Current : J->Waiting.IsEmpty() ? FString() : TEXT("for ") + J->Waiting;
+		if (J->State == TEXT("queued") && J->Phase == TEXT("held")) Rest = TEXT("Waiting while ") + J->Waiting + TEXT(".");
 	}
 	else if (Big.IsEmpty()) Big = J ? J->State : TEXT("...");
 	const FLinearColor Colour = bLive ? FSDSTheme::Warn : JobsUi::Level(DetailLevel);
@@ -606,7 +708,8 @@ void SFSDSJobsPage::RebuildDetail()
 	if (J && !J->Error.IsEmpty()) Answer->AddSlot().AutoHeight() [ FSDSUi::Text(FText::FromString(J->Error), 10, FSlateColor(FSDSTheme::Bad)) ];
 	Answer->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
 	[
-		FSDSUi::Muted(LOCTEXT("NotCompared", "Not compared: better or worse needs another job, which the benchweb does."), 9)
+		FSDSUi::Muted(J && J->bTeam ? LOCTEXT("TeamCompared", "Better or worse against another job: Open in benchweb.")
+			: LOCTEXT("NotCompared", "Not compared: better or worse needs another job, which the benchweb does."), 9)
 	];
 	Body->AddSlot().AutoHeight().Padding(0, 10)
 	[
@@ -616,11 +719,13 @@ void SFSDSJobsPage::RebuildDetail()
 		]
 	];
 
-	const FString Id = OpenId, Dir = JobDir(OpenId);
+	const bool bTeam = J && J->bTeam;
+	const FString Id = OpenId, Dir = bTeam ? J->Dir : JobDir(OpenId);
+	const FString LogFile = bTeam ? J->Log : Dir.IsEmpty() ? FString() : FPaths::Combine(Dir, TEXT("worker.log"));
 	TSharedRef<SHorizontalBox> Buttons = SNew(SHorizontalBox);
 	auto Add = [&Buttons](TSharedRef<SWidget> W) { Buttons->AddSlot().AutoWidth().Padding(0, 0, 6, 0) [ W ]; };
-	if (J && !bLive) Add(FSDSUi::Button(LOCTEXT("Results", "Open full results"), FSDSUi::EKind::Go, [this, Id]() { OpenResults(Id); }));
-	if (J && !bLive && bSignedIn && J->Url.IsEmpty() && J->State != TEXT("cancelled"))
+	if (J && !bLive && !bTeam) Add(FSDSUi::Button(LOCTEXT("Results", "Open full results"), FSDSUi::EKind::Go, [this, Id]() { OpenResults(Id); }));
+	if (J && !bLive && !bTeam && bSignedIn && J->Url.IsEmpty() && J->State != TEXT("cancelled"))
 	{
 		Add(FSDSUi::Button(J->bKeepUploading ? LOCTEXT("Keeping", "Uploading...") : LOCTEXT("Keep", "Upload to benchweb"), FSDSUi::EKind::Plain, [this, Id]()
 		{
@@ -633,7 +738,7 @@ void SFSDSJobsPage::RebuildDetail()
 	if (J && !J->Url.IsEmpty()) Add(FSDSUi::Button(LOCTEXT("OpenBw", "Open in benchweb"), FSDSUi::EKind::Plain, [Url = J->Url]() { FPlatformProcess::LaunchURL(*Url, nullptr, nullptr); }));
 	if (DetailSpec.IsValid()) Add(FSDSUi::Button(LOCTEXT("Again", "Launch again"), FSDSUi::EKind::Plain, [this]() { OnLaunchAgain.ExecuteIfBound(DetailSpec); }));
 	if (!Dir.IsEmpty()) Add(FSDSUi::Button(LOCTEXT("Folder", "Open folder"), FSDSUi::EKind::Plain, [Dir]() { FPlatformProcess::ExploreFolder(*Dir); }));
-	if (J && bLive && !J->bCancelRequested) Add(CancelButton(Id));
+	if (J && bLive && !bTeam && !J->bCancelRequested) Add(CancelButton(Id));
 	Body->AddSlot().AutoHeight() [ Buttons ];
 	if (!Note.IsEmpty())
 	{
@@ -671,7 +776,8 @@ void SFSDSJobsPage::RebuildDetail()
 			[
 				SNew(SBox).WidthOverride(90.f)
 				[
-					FSDSUi::LinkButton(LOCTEXT("Recording", "recording"), [Folder]() { FPlatformProcess::ExploreFolder(*Folder); })
+					R.Folder.IsEmpty() ? SNullWidget::NullWidget
+					: TSharedRef<SWidget>(FSDSUi::LinkButton(LOCTEXT("Recording", "recording"), [Folder]() { FPlatformProcess::ExploreFolder(*Folder); }))
 				]
 			];
 			Left->AddSlot().AutoHeight() [ JobsUi::RowFrame(Row, N++ % 2 ? FSDSTheme::Soft : FSDSTheme::Card) ];
@@ -689,7 +795,9 @@ void SFSDSJobsPage::RebuildDetail()
 			+ SScrollBox::Slot()
 			[
 				SAssignNew(LogText, STextBlock).Font(FSDSTheme::Font(9, TEXT("Mono"))).ColorAndOpacity(FSDSTheme::Ink).AutoWrapText(true)
-				.Text(LogShown.IsEmpty() ? LOCTEXT("NoLog", "No log on this PC yet: the worker writes it when it takes the job.") : FText::FromString(LogShown))
+				.Text(!LogShown.IsEmpty() ? FText::FromString(LogShown)
+					: bTeam ? LOCTEXT("NoTeamLog", "No log on this PC: it is written when the job starts here.")
+					: LOCTEXT("NoLog", "No log on this PC yet: the worker writes it when it takes the job."))
 			];
 		LogScroll->ScrollToEnd();
 		// and again once the text is laid out
@@ -708,13 +816,13 @@ void SFSDSJobsPage::RebuildDetail()
 			FSDSUi::Box(LogScroll.ToSharedRef())
 		]
 	];
-	if (!Dir.IsEmpty())
+	if (!LogFile.IsEmpty())
 	{
 		Right->AddSlot().AutoHeight().HAlign(HAlign_Left)
 		[
-			FSDSUi::LinkButton(LOCTEXT("OpenLog", "Open worker.log"), [Dir]()
+			FSDSUi::LinkButton(LOCTEXT("OpenLog", "Open the log file"), [LogFile]()
 			{
-				FPlatformProcess::LaunchFileInDefaultExternalApplication(*FPaths::Combine(Dir, TEXT("worker.log")));
+				FPlatformProcess::LaunchFileInDefaultExternalApplication(*LogFile);
 			})
 		];
 	}

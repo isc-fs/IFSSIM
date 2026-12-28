@@ -17,6 +17,10 @@ DECLARE_DELEGATE_OneParam(FOnFSDSLaunchAgain, TSharedPtr<FJsonObject>);
  * browser. From Mission Control's backend:
  *
  *   GET  /api/bench/queue          the worker and the jobs (the benchweb's too), newest first
+ *
+ * One queue: on a PC that is also a benchweb runner, the team's jobs for it
+ * come from the runner's agent (FFSDSRunnerLink, no sign-in) and are listed
+ * among these, with who sent each and their own page.
  *   GET  /api/bench/job/{id}       a local job's answer and runs
  *   POST /api/bench/cancel/{id}, /api/bench/worker/stop, /api/bench/results/{id}/page
  *   POST /api/bench/benchweb/keep/{id}, /api/bench/benchweb/foxglove/{id}, .../foxglove-stop
@@ -47,12 +51,20 @@ private:
 		FString Target, Runner, Url, KeepError;   // Target: local | runner; Url: the job in the benchweb
 		bool bKeepUploading = false, bKeepRetries = false;
 		FString FoxState, FoxUrl, FoxError, FoxLast;
+		bool bTeam = false;       // a team job for this PC, as the runner's agent says it
+		bool bOnlyTeam = false;   // ...and the backend doesn't list it: nothing to cancel or watch with from here
+		FString Phase, Log, Dir;  // Phase: held | preparing | running
 		bool IsLive() const { return State == TEXT("queued") || State == TEXT("running"); }
 	};
 	struct FRun { FString Scenario, Seed, Outcome, Folder, BestLap, Cones; bool bFinished = false; };
+	TArray<FJob> Backend;    // what /api/bench/queue said last
+	FString RunnerShown;     // the runner link's revision Jobs was made from
 
 	EActiveTimerReturnType Poll(double Now, float Dt);
 	void FetchQueue();
+	/** Jobs: the backend's (Local) and the team's for this PC, newest first. */
+	void Merge();
+	void FetchTeamDetail();
 	void FetchDetail();
 	void Open(const FString& Id);
 	void Rebuild();
@@ -68,7 +80,7 @@ private:
 	static FString JobDir(const FString& Id);
 	static FString ResultsDir();
 	/** The end of the job's worker.log, read from disk. */
-	static FString LogTail(const FString& Id);
+	static FString LogTail(const FString& Path);
 
 	TAttribute<bool> IsActive;
 	TSharedPtr<FFSDSMissionControlClient> Client;
