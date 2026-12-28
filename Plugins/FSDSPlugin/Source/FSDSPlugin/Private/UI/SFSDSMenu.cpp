@@ -1307,6 +1307,15 @@ TSharedRef<SWidget> SFSDSMenu::BuildRunBox()
 	[
 		MakeBigButton(LOCTEXT("MainMenu", "Main menu"), MenuUi::SecondBtn, OnMainMenu)
 	];
+	// why Drive again or Restart didn't
+	Buttons->AddSlot().AutoHeight().Padding(3, 8, 3, 0)
+	[
+		SNew(STextBlock)
+		.Text_Lambda([this]() { return FText::FromString(Message); })
+		.Visibility_Lambda([this]() { return Message.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		.ColorAndOpacity_Lambda([this]() { return FSlateColor(bMessageError ? MenuUi::Bad : MenuUi::Good); })
+		.Font(MenuUi::MenuFont(10)).AutoWrapText(true)
+	];
 
 	return SNew(SOverlay)
 		+ SOverlay::Slot()

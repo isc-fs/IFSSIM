@@ -557,6 +557,13 @@ void FFSDSMenu::Drive(const FFSDSDriveRequest& Request)
 void FFSDSMenu::StartAutonomous(const FFSDSDriveRequest& Request, bool bStackTried)
 {
 	if (bStartingSession) return;   // already on its way
+	// every way the pipeline comes to drive passes here
+	FString Busy;
+	if (!FFSDSRunnerLink::Get().Hold(Busy))
+	{
+		if (Widget) Widget->SetMessage(Busy, true);
+		return;
+	}
 	if (IsRebuilding())
 	{
 		if (Widget) Widget->SetMessage(TEXT("The pipeline is being rebuilt (Settings): Start when it's done."), true);
@@ -819,6 +826,13 @@ void FFSDSMenu::ShowRepoPrompt(const FString& Error)
 void FFSDSMenu::OnRepoChoice(int32 Choice)
 {
 	if (StackUp != EStackUp::NeedRepo) return;
+	// let go of while the question was up: taken again to carry on
+	FString Busy;
+	if (Choice >= 0 && Choice <= 2 && !FFSDSRunnerLink::Get().Hold(Busy))
+	{
+		if (Widget) Widget->SetMessage(Busy, true);
+		return;
+	}
 	FString Picked;
 	switch (Choice)
 	{
@@ -1276,6 +1290,11 @@ void FFSDSMenu::TickReplay()
 
 void FFSDSMenu::StartStack()
 {
+	if (FFSDSRunnerLink::Get().Using())
+	{
+		if (Widget) Widget->SetNotice(TEXT("A team job is using this PC: start the stack when it has finished."));
+		return;
+	}
 	if (Launcher) Launcher->StartStack();
 }
 
@@ -1310,7 +1329,9 @@ void FFSDSMenu::TickRunner()
 
 	const bool bStackUp = StackUp != EStackUp::Idle && StackUp != EStackUp::NeedRepo;
 	const bool bReplaying = Replayer.IsValid() && Replayer->IsRunning();
-	if (!bRunLive && !bStartingSession && !bStackUp && !bReplaying)
+	// the question where the team's code goes can sit for hours: nothing drives meanwhile
+	const bool bStarting = bStartingSession && StackUp != EStackUp::NeedRepo;
+	if (!bRunLive && !bStarting && !bStackUp && !bReplaying)
 	{
 		Link.Release();   // nothing drives: team jobs can
 		return;
@@ -1321,7 +1342,7 @@ void FFSDSMenu::TickRunner()
 	const AFSDSVehiclePawn* P = Pawn.Get();
 	const bool bStanding = bRunLive && !bStartingSession && P && (bPausedGame || P->GetVelocity().Size() < 50.f);   // cm/s
 	const double Now = FPlatformTime::Seconds();
-	if (!bStanding || !Link.IsJobWaiting())
+	if (!bStanding || !Link.IsJobWaiting() || Link.IsPaused())   // paused: it waits for the switch, not for the car
 	{
 		IdleSince = 0.0;
 		return;
@@ -1415,6 +1436,13 @@ void FFSDSMenu::Restart()
 {
 	if (!Current.IsSet()) return;
 	const FFSDSDriveRequest Again = *Current;
+	// before the box closes: a team job may have the sim by now
+	FString Busy;
+	if (!FFSDSRunnerLink::Get().Hold(Busy))
+	{
+		if (Widget) Widget->SetMessage(Busy, true);
+		return;
+	}
 	if (Again.bAutonomous)
 	{
 		// The Drive page, so the steps of the new start show under Start.

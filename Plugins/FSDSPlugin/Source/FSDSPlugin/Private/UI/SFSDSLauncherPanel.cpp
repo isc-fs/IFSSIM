@@ -1,4 +1,5 @@
 #include "UI/SFSDSLauncherPanel.h"
+#include "UI/FSDSRunnerLink.h"
 #include "UI/FSDSTheme.h"
 
 #include "FSDSReferee.h"
@@ -1602,6 +1603,7 @@ TSharedRef<SWidget> SFSDSLauncherPanel::BuildStackBlock()
 					MakeButton(
 						TAttribute<FText>::CreateLambda([this]()
 						{
+							if (FFSDSRunnerLink::Get().Using()) return LOCTEXT("StackTeamJob", "A team job is using this PC");
 							return Stack.IsValid() && Stack->IsRunning()
 								? LOCTEXT("StackRunning", "Starting...")
 								: LOCTEXT("StackStart", "Start stack");
@@ -1614,7 +1616,7 @@ TSharedRef<SWidget> SFSDSLauncherPanel::BuildStackBlock()
 						}),
 						TAttribute<bool>::CreateLambda([this]()
 						{
-							return !ComposeDir.IsEmpty() && !(Stack.IsValid() && Stack->IsRunning());
+							return !ComposeDir.IsEmpty() && !(Stack.IsValid() && Stack->IsRunning()) && !FFSDSRunnerLink::Get().Using();
 						}))
 				]
 			]

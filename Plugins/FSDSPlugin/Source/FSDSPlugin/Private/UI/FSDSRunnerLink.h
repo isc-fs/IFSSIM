@@ -69,6 +69,7 @@ public:
 private:
 	void Read();
 	void Write() const;
+	static FString SimFile();
 	FString LockPath() const;
 
 	bool bSetUp = false, bAlive = false, bPaused = false;

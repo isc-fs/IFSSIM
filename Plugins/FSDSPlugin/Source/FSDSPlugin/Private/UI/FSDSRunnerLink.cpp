@@ -16,6 +16,7 @@
 #include "Windows/HideWindowsPlatformTypes.h"
 #else
 #include <fcntl.h>
+#include <stdio.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -26,12 +27,37 @@ namespace RunnerLinkUi
 {
 	constexpr double EveryS = 1.0;
 	constexpr double StaleS = 15.0;   // the agent rewrites queue.json every 2 s
+	constexpr double OtherSimS = 10.0;   // another sim rewrites sim.json every second while it runs
 
 	FString Str(const TSharedPtr<FJsonObject>& O, const TCHAR* Key)
 	{
 		FString S;
 		O->TryGetStringField(Key, S);
 		return S;
+	}
+
+	// sim.json as it is, if another sim on this PC wrote it (null: ours, none or unreadable).
+	TSharedPtr<FJsonObject> OtherSims(const FString& Path)
+	{
+		FString Text;
+		TSharedPtr<FJsonObject> Doc;
+		uint32 Pid = 0;
+		if (!FFileHelper::LoadFileToString(Text, *Path) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Doc)
+			|| !Doc.IsValid() || !Doc->TryGetNumberField(TEXT("pid"), Pid) || Pid == FPlatformProcess::GetCurrentProcessId()) return nullptr;
+		return Doc;
+	}
+
+	// Renamed into place: the agent never reads half of it.
+	void Replace(const FString& Path, const FString& Text)
+	{
+		const FString Tmp = FString::Printf(TEXT("%s.%u.tmp"), *Path, FPlatformProcess::GetCurrentProcessId());
+		if (!FFileHelper::SaveStringToFile(Text, *Tmp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) return;
+#if PLATFORM_WINDOWS
+		const bool bMoved = MoveFileExW(*Tmp, *Path, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+		const bool bMoved = rename(TCHAR_TO_UTF8(*Tmp), TCHAR_TO_UTF8(*Path)) == 0;
+#endif
+		if (!bMoved) IFileManager::Get().Delete(*Tmp, false, false, true);   // busy: the next write has it
 	}
 }
 
@@ -141,14 +167,32 @@ void FFSDSRunnerLink::Read()
 	Shown = Key;
 }
 
+FString FFSDSRunnerLink::SimFile()
+{
+	return FPaths::Combine(DataDir(), TEXT("sim.json"));
+}
+
 void FFSDSRunnerLink::Write() const
 {
 	const FString Dir = DataDir();
 	// no runner on this PC: nobody to tell
 	if (Dir.IsEmpty() || !IFileManager::Get().DirectoryExists(*Dir)) return;
-	FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\"driving\": %s, \"pause_team_jobs\": %s}"),
-		IsHolding() ? TEXT("true") : TEXT("false"), bPaused ? TEXT("true") : TEXT("false")),
-		*FPaths::Combine(Dir, TEXT("sim.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	const FString Path = SimFile();
+	// A second sim with nothing to say leaves the first one's "driving" or "paused" alone.
+	if (!IsHolding() && !bPaused
+		&& (FDateTime::UtcNow() - IFileManager::Get().GetTimeStamp(*Path)).GetTotalSeconds() < RunnerLinkUi::OtherSimS)
+	{
+		const TSharedPtr<FJsonObject> Other = RunnerLinkUi::OtherSims(Path);
+		bool bTheirs = false, bTheirPause = false;
+		if (Other.IsValid())
+		{
+			Other->TryGetBoolField(TEXT("driving"), bTheirs);
+			Other->TryGetBoolField(TEXT("pause_team_jobs"), bTheirPause);
+		}
+		if (bTheirs || bTheirPause) return;
+	}
+	RunnerLinkUi::Replace(Path, FString::Printf(TEXT("{\"driving\": %s, \"pause_team_jobs\": %s, \"pid\": %u}"),
+		IsHolding() ? TEXT("true") : TEXT("false"), bPaused ? TEXT("true") : TEXT("false"), FPlatformProcess::GetCurrentProcessId()));
 }
 
 const FFSDSRunnerLink::FJob* FFSDSRunnerLink::Using() const
@@ -251,6 +295,12 @@ void FFSDSRunnerLink::Release()
 void FFSDSRunnerLink::Shutdown()
 {
 	Release();
-	const FString Dir = DataDir();
-	if (!Dir.IsEmpty()) IFileManager::Get().Delete(*FPaths::Combine(Dir, TEXT("sim.json")), false, false, true);
+	// Ours only: a sim that wrote nothing, or a second one closing, leaves the file.
+	const FString Path = SimFile();
+	FString Text;
+	if (!DataDir().IsEmpty() && FFileHelper::LoadFileToString(Text, *Path)
+		&& Text.Contains(FString::Printf(TEXT("\"pid\": %u}"), FPlatformProcess::GetCurrentProcessId())))
+	{
+		IFileManager::Get().Delete(*Path, false, false, true);
+	}
 }
