@@ -225,6 +225,8 @@ FFSDSRpcServer::~FFSDSRpcServer()
 
 void FFSDSRpcServer::Start(uint16 Port)
 {
+	if (bRunning) return;
+
 	// Once, at start: the folder may be rebuilt while this process runs.
 	BuildInfoString.Reset();
 	if (FFileHelper::LoadFileToString(BuildInfoString, *FPaths::Combine(FPaths::RootDir(), TEXT("build.json"))))
@@ -232,7 +234,6 @@ void FFSDSRpcServer::Start(uint16 Port)
 		BuildInfoString.ReplaceInline(TEXT("\r"), TEXT(" "));
 		BuildInfoString.ReplaceInline(TEXT("\n"), TEXT(" "));
 	}
-	if (bRunning) return;
 
 	bRunning = true;
 	ServerPort = Port;
