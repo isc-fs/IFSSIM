@@ -25,6 +25,8 @@ shipping pipeline, documentation.
 - **Sim updater:** a Latest build no longer offers itself as an update (the zip's name carries 8 characters of the
   commit, `build.json` up to 12).
 - **Local benchmark worker:** waits while another job holds the sim's session lock.
+- **Mission benchmark:** a second job on the same pipeline commit keeps its results in `<commit>-<batch>` instead of
+  overwriting the first one's.
 
 ### Added
 

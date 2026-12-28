@@ -5,6 +5,8 @@
 #include "Widgets/SCompoundWidget.h"
 
 class SVerticalBox;
+class SScrollBox;
+class STextBlock;
 class FFSDSMissionControlClient;
 
 DECLARE_DELEGATE_OneParam(FOnFSDSLaunchAgain, TSharedPtr<FJsonObject>);
@@ -38,7 +40,7 @@ public:
 private:
 	struct FJob
 	{
-		FString Id, Name, State, Created, RequestedBy, Current, Waiting, Error, Answer, Level;
+		FString Id, Name, State, Created, RequestedBy, Current, Progress, Waiting, Error, Answer, Level;
 		TArray<bool> Squares;
 		int32 Done = 0, Total = 0;
 		bool bCancelRequested = false;
@@ -92,4 +94,7 @@ private:
 	FString DetailError, DetailCode, DetailAnswer, DetailLevel, LogShown;
 	TSharedPtr<FJsonObject> DetailSpec;
 	TArray<FRun> Runs;
+	/** The job page's log: kept across rebuilds, so it stays where it was scrolled to. */
+	TSharedPtr<SScrollBox> LogScroll;
+	TSharedPtr<STextBlock> LogText;
 };

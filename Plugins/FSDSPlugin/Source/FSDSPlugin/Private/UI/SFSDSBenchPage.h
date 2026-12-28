@@ -31,6 +31,8 @@ struct FFSDSMcReply;
  * Each test in the cart is a copy of its card's spec (the draft), so what the form doesn't show
  * (notes, a sweep) rides along.
  */
+DECLARE_DELEGATE_OneParam(FOnFSDSQueued, const FString& /*job id*/);
+
 class SFSDSBenchPage : public SCompoundWidget
 {
 public:
@@ -42,9 +44,13 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnDrivePage)
 		/** The whole cart is queued. */
 		SLATE_EVENT(FSimpleDelegate, OnLaunched)
+		/** Each job as it is queued. */
+		SLATE_EVENT(FOnFSDSQueued, OnQueued)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	/** The cart and the whole cart's versions are kept for the menu's next opening. */
+	virtual ~SFSDSBenchPage() override;
 
 	/** Puts a job's spec in the cart again (the job page's Launch again). */
 	void AddSpec(const TSharedPtr<FJsonObject>& Spec, const FString& Title);
@@ -153,6 +159,8 @@ private:
 	void SaveOpen();
 	void RebuildCart();
 	void RebuildCards();
+	/** Whether a spec runs a benchmark that reads bags, and there are none of its kind. */
+	bool LacksBags(const TSharedPtr<FJsonObject>& Spec) const;
 	void PostNext(const FString& SnapshotId);
 	/** Only the worker's state: the jobs are the Jobs page's. */
 	void FetchQueue();
@@ -222,12 +230,14 @@ private:
 	TArray<FCard> Cards;
 	TArray<FBundle> Bundles, Own;   // Own: saved on the benchweb
 	TArray<FCartItem> Cart;
+	static TArray<FCartItem> KeptCart;
 	int32 OpenItem = INDEX_NONE;    // the one whose settings show; its draft is in Draft
 	FPreset Current;                // what the open item was made from
 	TSharedPtr<FJsonObject> PlanningSpec;   // the planning-control check, for job names
 	TMap<FString, FString> CartCode;        // code.<repo> for every test in the cart
 	int32 Launched = 0;
 	FSimpleDelegate OnDrivePage, OnLaunched;
+	FOnFSDSQueued OnQueued;
 	TArray<FOverride> Overrides;
 	FString PresetsNote;
 	TSharedPtr<SVerticalBox> CardBox, CartBox;

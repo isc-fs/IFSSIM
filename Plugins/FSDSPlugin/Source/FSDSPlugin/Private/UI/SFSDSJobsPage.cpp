@@ -211,6 +211,16 @@ void SFSDSJobsPage::FetchQueue()
 			if ((*JO)->TryGetObjectField(TEXT("status"), St))
 			{
 				(*St)->TryGetStringField(TEXT("current"), J.Current);
+				const TSharedPtr<FJsonObject>* Pr = nullptr;
+				if ((*St)->TryGetObjectField(TEXT("progress"), Pr))
+				{
+					double Fraction = 0.0;
+					(*Pr)->TryGetStringField(TEXT("detail"), J.Progress);
+					if (!J.Progress.IsEmpty() && (*Pr)->TryGetNumberField(TEXT("fraction"), Fraction))
+					{
+						J.Progress += FString::Printf(TEXT(" (%d%%)"), FMath::RoundToInt(100.0 * Fraction));
+					}
+				}
 				(*St)->TryGetStringField(TEXT("waiting"), J.Waiting);
 				(*St)->TryGetStringField(TEXT("error"), J.Error);
 				(*St)->TryGetNumberField(TEXT("done"), J.Done);
@@ -221,6 +231,7 @@ void SFSDSJobsPage::FetchQueue()
 		FString Key = FString::Printf(TEXT("%d%d%d|"), Self->bWorkerAlive, Self->bWorkerStopping, Self->bSignedIn);
 		for (const FJob& J : Jobs)
 		{
+			Key += J.Progress;
 			Key += FString::Printf(TEXT("%s|%s|%d/%d|%s|%s|%s|%d|%s|%d|%s|%s|%s|%s|%s|%s\n"), *J.Id, *J.State, J.Done, J.Total, *J.Current,
 				*J.Waiting, *J.Error, J.bCancelRequested ? 1 : 0, *J.Url, J.bKeepUploading ? 1 : 0, *J.KeepError,
 				*J.FoxState, *J.FoxUrl, *J.FoxError, *J.FoxLast, *J.Answer);
@@ -253,6 +264,7 @@ void SFSDSJobsPage::Open(const FString& Id)
 	DetailSpec.Reset();
 	Runs.Reset();
 	LogShown = LogTail(Id);
+	LogScroll.Reset();
 	Rebuild();
 	FetchDetail();
 }
@@ -260,7 +272,14 @@ void SFSDSJobsPage::Open(const FString& Id)
 void SFSDSJobsPage::FetchDetail()
 {
 	const FString Log = LogTail(OpenId);
-	if (Log != LogShown) { LogShown = Log; Rebuild(); }
+	if (Log != LogShown && LogScroll.IsValid())
+	{
+		// follow the end, unless scrolled up to read
+		const bool bAtEnd = LogShown.IsEmpty() || LogScroll->GetScrollOffset() >= LogScroll->GetScrollOffsetOfEnd() - 4.f;
+		LogShown = Log;
+		LogText->SetText(FText::FromString(LogShown));
+		if (bAtEnd) LogScroll->ScrollToEnd();
+	}
 	if (!Client.IsValid()) return;
 	TWeakPtr<SFSDSJobsPage> Weak = SharedThis(this);
 	Client->Get(FString::Printf(TEXT("/api/bench/job/%s"), *FFSDSMissionControlClient::EncodeSegment(OpenId)), [Weak, Id = OpenId](const FFSDSMcReply& R)
@@ -427,7 +446,7 @@ TSharedRef<SWidget> SFSDSJobsPage::ListRow(const FJob& J, bool bLive, bool bEven
 		];
 		TArray<FString> Lines;
 		if (J.Total > 0) Lines.Add(FString::Printf(TEXT("%d of %d done"), J.Done, J.Total));
-		if (bRunning && !J.Current.IsEmpty()) Lines.Add(J.Current);
+		if (bRunning && !J.Current.IsEmpty()) Lines.Add(J.Progress.IsEmpty() ? J.Current : J.Progress);
 		if (!bRunning && !J.Waiting.IsEmpty()) Lines.Add(TEXT("waiting: ") + J.Waiting);
 		if (J.FoxState == TEXT("ready")) Lines.Add(TEXT("Foxglove: ") + J.FoxUrl + TEXT("  ") + J.FoxLast);
 		if (J.FoxState == TEXT("error")) Lines.Add(TEXT("Foxglove: ") + J.FoxError);
@@ -656,18 +675,23 @@ void SFSDSJobsPage::RebuildDetail()
 		}
 	}
 
+	if (!LogScroll.IsValid())
+	{
+		LogScroll = SNew(SScrollBox)
+			+ SScrollBox::Slot()
+			[
+				SAssignNew(LogText, STextBlock).Font(FSDSTheme::Font(9, TEXT("Mono"))).ColorAndOpacity(FSDSTheme::Ink).AutoWrapText(true)
+				.Text(LogShown.IsEmpty() ? LOCTEXT("NoLog", "No log on this PC yet: the worker writes it when it takes the job.") : FText::FromString(LogShown))
+			];
+		LogScroll->ScrollToEnd();
+	}
 	TSharedRef<SVerticalBox> Right = SNew(SVerticalBox);
 	Right->AddSlot().AutoHeight().Padding(0, 0, 0, 6) [ FSDSUi::Text(LOCTEXT("Log", "Log"), 13, FSlateColor(FLinearColor::White), TEXT("Title")) ];
 	Right->AddSlot().AutoHeight()
 	[
 		SNew(SBox).HeightOverride(360.f)
 		[
-			FSDSUi::Box(SNew(SScrollBox)
-				+ SScrollBox::Slot()
-				[
-					SNew(STextBlock).Font(FSDSTheme::Font(9, TEXT("Mono"))).ColorAndOpacity(FSDSTheme::Ink).AutoWrapText(true)
-					.Text(LogShown.IsEmpty() ? LOCTEXT("NoLog", "No log on this PC yet: the worker writes it when it takes the job.") : FText::FromString(LogShown))
-				])
+			FSDSUi::Box(LogScroll.ToSharedRef())
 		]
 	];
 	if (!Dir.IsEmpty())

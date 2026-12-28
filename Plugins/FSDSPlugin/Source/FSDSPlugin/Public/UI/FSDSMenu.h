@@ -182,8 +182,9 @@ private:
 	void Replay(const FString& BagDir, const FString& TrackName);
 	void StopReplay(const FString& Why);
 	void TickReplay();
-	/** While a session from outside drives a job launched here: ask the queue
-	 *  until it is done, then open the menu on Jobs. */
+	/** While jobs queued here are unfinished: ask the queue. A session from
+	 *  outside that arrives while one of them runs is theirs, and the menu
+	 *  opens again on Jobs when they are done. */
 	void TickJobWait();
 	static FString ComposeDirForStop();
 	void StartStack();
@@ -236,8 +237,10 @@ private:
 	bool bReturnToBags = false;
 	FString BagsNote;
 	bool bBagsNoteError = false;
-	/** Jobs: launched from this menu, their session now drives, the queue asked. */
-	bool bMenuLaunched = false;
+	/** Jobs queued from this menu and not finished; a session just arrived from
+	 *  outside; it was theirs. */
+	TSet<FString> LaunchedJobs;
+	bool bSessionArrived = false;
 	bool bAwaitJobs = false;
 	bool bReturnToJobs = false;
 	bool bJobsAsked = false;

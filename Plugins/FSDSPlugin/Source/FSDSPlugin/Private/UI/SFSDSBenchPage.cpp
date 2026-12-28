@@ -283,6 +283,9 @@ namespace BenchUi
 			if (Dot != INDEX_NONE) E = E.RightChop(11 + Dot + 1);
 			E.RemoveFromStart(TEXT("settings."));
 		}
+		// the worker's path to its bags folder says nothing here
+		const int32 Bags = E.Find(TEXT("choose bags from "));
+		if (Bags != INDEX_NONE) return E.Left(Bags) + TEXT("no recorded bags to choose from");
 		int32 Colon = INDEX_NONE;
 		if (E.FindChar(TEXT(':'), Colon) && Colon > 0)
 		{
@@ -452,13 +455,38 @@ namespace BenchUi
 // ---------------------------------------------------------------------------
 // The page
 
+namespace BenchUi
+{
+	/** The menu is rebuilt every time it opens: what outlives the page (one menu per process). */
+	struct FKept
+	{
+		TMap<FString, FString> CartCode;
+		int32 OpenItem = INDEX_NONE;
+	};
+	FKept Kept;
+}
+
+TArray<SFSDSBenchPage::FCartItem> SFSDSBenchPage::KeptCart;
+
+SFSDSBenchPage::~SFSDSBenchPage()
+{
+	SaveOpen();
+	BenchUi::Kept.CartCode = CartCode;
+	BenchUi::Kept.OpenItem = OpenItem;
+	KeptCart = MoveTemp(Cart);
+}
+
 void SFSDSBenchPage::Construct(const FArguments& InArgs)
 {
 	IsActive = InArgs._IsActive;
 	Client = InArgs._Client;
 	OnDrivePage = InArgs._OnDrivePage;
 	OnLaunched = InArgs._OnLaunched;
+	OnQueued = InArgs._OnQueued;
 	Draft = MakeShared<FJsonObject>();
+	Cart = MoveTemp(KeptCart);
+	KeptCart.Reset();
+	CartCode = BenchUi::Kept.CartCode;
 
 	ChildSlot
 	[
@@ -610,6 +638,7 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 
 	RebuildCards();
 	RebuildCart();
+	if (Cart.IsValidIndex(BenchUi::Kept.OpenItem)) ShowItem(BenchUi::Kept.OpenItem);
 	RebuildForm();
 	RebuildTarget();
 	RegisterActiveTimer(0.25f, FWidgetActiveTimerDelegate::CreateSP(this, &SFSDSBenchPage::Poll));
@@ -668,10 +697,11 @@ void SFSDSBenchPage::RebuildCards()
 {
 	if (!CardBox.IsValid()) return;
 	CardBox->ClearChildren();
-	auto Card = [](const FString& Title, const FString& Sub, TFunction<void()> OnClick) -> TSharedRef<SWidget>
+	auto Card = [](const FString& Title, const FString& Sub, TFunction<void()> OnClick, bool bEnabled = true) -> TSharedRef<SWidget>
 	{
 		return SNew(SButton)
 			.IsFocusable(false)
+			.IsEnabled(bEnabled)
 			.ButtonStyle(&FSDSTheme::FlatButton())
 			.ButtonColorAndOpacity(FSDSTheme::Line)
 			.ContentPadding(FMargin(0.f))
@@ -709,9 +739,11 @@ void SFSDSBenchPage::RebuildCards()
 	const TSharedRef<SWrapBox> Replay = Group(LOCTEXT("GReplay", "REPLAY A RECORDING"));
 	for (const FCard& C : Cards)
 	{
+		const bool bLacks = LacksBags(C.Spec);
 		(C.Group == TEXT("replay") ? Replay : InSim)->AddSlot()
 		[
-			Card(C.Title, C.Sub, [this, C]() { AddToCart(C.Title, C.Check, C.Spec, false); })
+			Card(C.Title, bLacks ? FString(TEXT("no recorded bags")) : C.Sub,
+				[this, C]() { AddToCart(C.Title, C.Check, C.Spec, false); }, !bLacks)
 		];
 	}
 	const TSharedRef<SWrapBox> Saved = Group(LOCTEXT("GBundles", "BUNDLES AND SAVED PRESETS"));
@@ -721,10 +753,33 @@ void SFSDSBenchPage::RebuildCards()
 	{
 		Saved->AddSlot()
 		[
-			Card(B.Title, B.Sub, [this, B]() { for (const FBundleItem& I : B.Items) AddToCart(I.Title, I.Check, I.Spec, B.bOwn); })
+			Card(B.Title, B.Sub, [this, B]()
+			{
+				TArray<FString> Out;
+				for (const FBundleItem& I : B.Items)
+				{
+					if (LacksBags(I.Spec)) Out.Add(I.Title);
+					else AddToCart(I.Title, I.Check, I.Spec, B.bOwn);
+				}
+				if (Out.Num()) SetNote(TEXT("Left out, no recorded bags: ") + FString::Join(Out, TEXT(", ")), false);
+			})
 		];
 	}
 	if (!PresetsNote.IsEmpty()) CardBox->AddSlot().AutoHeight() [ FSDSUi::Text(FText::FromString(PresetsNote), 10, FSlateColor(FSDSTheme::Bad)) ];
+}
+
+bool SFSDSBenchPage::LacksBags(const TSharedPtr<FJsonObject>& Spec) const
+{
+	const TSharedPtr<FJsonObject>* All = nullptr;
+	if (!bManifestKnown || !Spec.IsValid() || !Spec->TryGetObjectField(TEXT("benchmarks"), All)) return false;
+	for (const FBench& B : Benches)
+	{
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		if (B.Bags.IsEmpty() || !(*All)->TryGetObjectField(B.Name, O) || (*O)->HasField(TEXT("bags"))) continue;
+		const TArray<FString>* Have = BagsByKind.Find(B.Bags);
+		if (!Have || Have->Num() == 0) return true;
+	}
+	return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -923,10 +978,15 @@ void SFSDSBenchPage::PostNext(const FString& SnapshotIdIn)
 			const FString Why = Self->Unreachable(FString::Printf(TEXT("Couldn't queue %s"), *Name), R);
 			if (Self->Cart.IsValidIndex(0)) Self->Cart[0].Error = Why;
 			Self->RebuildCart();
-			Self->SetNote(FString::Printf(TEXT("%d queued. %s"), Self->Launched, *Why), true);
+			// what did get queued still needs its worker
+			FString Error;
+			if (Self->Launched > 0 && !Self->bRunner && !Self->bWorkerAlive) LaunchWorker(Error);
+			Self->SetNote(FString::Printf(TEXT("%d queued. %s %s"), Self->Launched, *Why, *Error), true);
 			return;
 		}
 		++Self->Launched;
+		FString Id;
+		if (R.Object()->TryGetStringField(TEXT("id"), Id)) Self->OnQueued.ExecuteIfBound(Id);
 		Self->RemoveItem(0);
 		Self->PostNext(SnapshotIdIn);
 	});
@@ -2652,6 +2712,7 @@ void SFSDSBenchPage::FetchManifest()
 				Self->MissionTracks.Add(FString(*KV.Key), MoveTemp(L));
 			}
 		}
+		Self->RebuildCards();
 		if (!Self->bEdited) { Self->FillBags(); Self->CheckDueAt = FPlatformTime::Seconds(); }
 		Self->RebuildForm();
 	});
@@ -2685,6 +2746,7 @@ void SFSDSBenchPage::Check()
 		Self->CheckErrors.Reset();
 		Self->CheckLabels.Reset();
 		Self->CheckLines.Reset();
+		Self->CheckNeeds.Reset();   // TryGetStringArrayField appends
 		// An invalid draft answers {"ok": false, "errors": [...]}, which the client calls a failure.
 		if (!O.IsValid() || !O->HasField(TEXT("errors")))
 		{

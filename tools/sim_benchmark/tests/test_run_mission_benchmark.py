@@ -1348,3 +1348,13 @@ def test_build_info_script(tmp_path):
     (tmp_path / "Source").mkdir()
     (tmp_path / "Source" / "new.cpp").write_text("x")
     assert info()["dirty"] is True
+
+
+def test_another_jobs_runs_of_the_same_commit_are_not_overwritten(tmp_path):
+    seed = tmp_path / "abc1234" / "seed1"
+    seed.mkdir(parents=True)
+    assert rmb._code_folder(tmp_path, "abc1234", {"batch_id": "20260101_000000_1_aaaa"}) == "abc1234"  # no spec there
+    (seed / "spec.json").write_text('{"batch_id": "20260101_000000_1_aaaa"}')
+    assert rmb._code_folder(tmp_path, "abc1234", {"batch_id": "20260101_000000_1_aaaa"}) == "abc1234"
+    assert rmb._code_folder(tmp_path, "abc1234", {"batch_id": "20260102_000000_2_bbbb"}) == "abc1234-bbbb"
+    assert rmb._code_folder(tmp_path, "abc1234", {}) == "abc1234"  # a run by hand

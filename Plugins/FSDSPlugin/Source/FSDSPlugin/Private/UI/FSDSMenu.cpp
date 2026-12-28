@@ -286,7 +286,7 @@ void FFSDSMenu::Show(EMode InMode)
 		.StartInEditor(Mode == EMode::Main && bReturnToEditor)
 		.StartInBags(Mode == EMode::Main && bReturnToBags)
 		.StartInJobs(Mode == EMode::Main && bReturnToJobs)
-		.OnLaunched(FSimpleDelegate::CreateLambda([this]() { bMenuLaunched = true; }))
+		.OnQueued(FOnFSDSQueued::CreateLambda([this](const FString& Id) { LaunchedJobs.Add(Id); }))
 		.BagsNote(BagsNote)
 		.BagsNoteError(bBagsNoteError)
 		.OnReplay(FOnFSDSReplayBag::CreateRaw(this, &FFSDSMenu::Replay))
@@ -398,11 +398,11 @@ bool FFSDSMenu::Tick(float DeltaTime)
 			UE_LOG(LogTemp, Log, TEXT("FSDS Menu: a session started over RPC; closing the menu"));
 			Hide();
 		}
-		// Jobs launched here: that session may be theirs; come back when the queue is done.
-		if (bMenuLaunched)
+		// Jobs queued here: ask now whether one of them is running, and so this is its session.
+		if (LaunchedJobs.Num() > 0 && !bAwaitJobs)
 		{
-			bMenuLaunched = false;
-			bAwaitJobs = true;
+			bSessionArrived = true;
+			NextJobsAsk = 0.0;
 		}
 	}
 
@@ -483,7 +483,7 @@ bool FFSDSMenu::Tick(float DeltaTime)
 
 void FFSDSMenu::Drive(const FFSDSDriveRequest& Request)
 {
-	bMenuLaunched = bAwaitJobs = false;   // the driver has the sim now
+	bSessionArrived = bAwaitJobs = false;   // the driver has the sim now
 	if (bRunLive) RecordRun();
 
 	if (Request.bAutonomous)
@@ -1274,7 +1274,8 @@ void FFSDSMenu::OnEscape()
 
 void FFSDSMenu::TickJobWait()
 {
-	if (!bAwaitJobs || !Client.IsValid() || bJobsAsked || FPlatformTime::Seconds() < NextJobsAsk) return;
+	if (!Client.IsValid() || bJobsAsked || FPlatformTime::Seconds() < NextJobsAsk) return;
+	if (LaunchedJobs.Num() == 0 && !bAwaitJobs) return;
 	bJobsAsked = true;
 	const TWeakPtr<bool> Token = Alive;
 	Client->Get(TEXT("/api/bench/queue"), [this, Token](const FFSDSMcReply& R)
@@ -1284,23 +1285,47 @@ void FFSDSMenu::TickJobWait()
 		NextJobsAsk = FPlatformTime::Seconds() + 3.0;
 		const TSharedPtr<FJsonObject> O = R.Object();
 		const TArray<TSharedPtr<FJsonValue>>* Jobs = nullptr;
-		if (!bAwaitJobs || !R.Ok() || !O.IsValid() || !O->TryGetArrayField(TEXT("jobs"), Jobs)) return;
+		if (!R.Ok() || !O.IsValid() || !O->TryGetArrayField(TEXT("jobs"), Jobs)) return;
 		bool bWorker = false;
 		const TSharedPtr<FJsonObject>* W = nullptr;
 		if (O->TryGetObjectField(TEXT("worker"), W)) (*W)->TryGetBoolField(TEXT("alive"), bWorker);
+		FString BenchwebError;
+		const TSharedPtr<FJsonObject>* Bw = nullptr;
+		if (O->TryGetObjectField(TEXT("benchweb"), Bw)) (*Bw)->TryGetStringField(TEXT("error"), BenchwebError);
+
+		TSet<FString> Left;
+		bool bRunning = false, bComing = false;
 		for (const TSharedPtr<FJsonValue>& V : *Jobs)
 		{
 			const TSharedPtr<FJsonObject> J = V->AsObject();
-			if (!J.IsValid()) continue;
-			FString State, Target, Waiting;
+			FString Id, State, Target, Runner, Waiting;
+			if (!J.IsValid() || !J->TryGetStringField(TEXT("id"), Id) || !LaunchedJobs.Contains(Id)) continue;
 			J->TryGetStringField(TEXT("state"), State);
 			J->TryGetStringField(TEXT("target"), Target);
+			J->TryGetStringField(TEXT("runner"), Runner);
 			const TSharedPtr<FJsonObject>* St = nullptr;
 			if (J->TryGetObjectField(TEXT("status"), St)) (*St)->TryGetStringField(TEXT("waiting"), Waiting);
-			if (Target == TEXT("runner")) continue;
+			// a benchweb runner drives this sim only if it is this PC's
+			if (Target == TEXT("runner") && !Runner.Equals(FPlatformProcess::ComputerName(), ESearchCase::IgnoreCase)) continue;
+			if (State != TEXT("queued") && State != TEXT("running")) continue;
+			Left.Add(Id);
 			// a queued one the worker can't take yet (the sim is in use) isn't on its way
-			if (State == TEXT("running") || (State == TEXT("queued") && bWorker && Waiting.IsEmpty())) return;
+			bRunning |= State == TEXT("running") && Waiting.IsEmpty();
+			bComing |= State == TEXT("queued") && Waiting.IsEmpty() && (bWorker || Target == TEXT("runner"));
 		}
+		// the benchweb didn't answer: its jobs are missing, not finished
+		if (!BenchwebError.IsEmpty())
+		{
+			for (const FString& Id : LaunchedJobs) if (Id.StartsWith(TEXT("bw-"))) Left.Add(Id);
+		}
+		LaunchedJobs = MoveTemp(Left);
+		if (bSessionArrived)
+		{
+			bSessionArrived = false;
+			bAwaitJobs = bRunning;
+			UE_LOG(LogTemp, Log, TEXT("FSDS Menu: the session is %s"), bRunning ? TEXT("a job queued here") : TEXT("someone else's"));
+		}
+		if (!bAwaitJobs || bRunning || bComing) return;
 		bAwaitJobs = false;
 		if (!IsOpen() && !bRunLive)
 		{

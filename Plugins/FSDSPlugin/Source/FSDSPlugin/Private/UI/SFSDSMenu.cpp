@@ -97,7 +97,7 @@ void SFSDSMenu::Construct(const FArguments& InArgs)
 	if (InArgs._StartInEditor) Page = EPage::Editor;
 	if (InArgs._StartInBags) Page = EPage::Bags;
 	if (InArgs._StartInJobs) Page = EPage::Jobs;
-	OnLaunched = InArgs._OnLaunched;
+	OnQueued = InArgs._OnQueued;
 	OnReplay = InArgs._OnReplay;
 	BagsNote = InArgs._BagsNote;
 	bBagsNoteError = InArgs._BagsNoteError;
@@ -354,11 +354,11 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 		.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Launch; })
 		.Client(Client)
 		.OnDrivePage_Lambda([this]() { Go(EPage::Drive); })
+		.OnQueued(OnQueued)
 		.OnLaunched_Lambda([this]()
 		{
 			if (JobsPage.IsValid()) JobsPage->ShowList();
 			Go(EPage::Jobs);
-			OnLaunched.ExecuteIfBound();
 		});
 
 	return SNew(SBorder).BorderImage(MenuUi::White()).BorderBackgroundColor(MenuUi::Ground).Padding(0.f)

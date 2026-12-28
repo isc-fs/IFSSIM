@@ -39,8 +39,8 @@ public:
 		SLATE_ARGUMENT(bool, StartInEditor)
 		SLATE_ARGUMENT(bool, StartInBags)
 		SLATE_ARGUMENT(bool, StartInJobs)
-		/** The Launch page's cart is queued. */
-		SLATE_EVENT(FSimpleDelegate, OnLaunched)
+		/** A job was queued from the Launch page. */
+		SLATE_EVENT(FOnFSDSQueued, OnQueued)
 		SLATE_ARGUMENT(FString, BagsNote)
 		SLATE_ARGUMENT(bool, BagsNoteError)
 		SLATE_EVENT(FOnFSDSReplayBag, OnReplay)
@@ -144,7 +144,7 @@ private:
 	TSharedPtr<SFSDSBagsPage> BagsPage;
 	TSharedPtr<SFSDSBenchPage> BenchPage;
 	TSharedPtr<class SFSDSJobsPage> JobsPage;
-	FSimpleDelegate OnLaunched;
+	FOnFSDSQueued OnQueued;
 	FString BagsNote;
 	bool bBagsNoteError = false;
 
