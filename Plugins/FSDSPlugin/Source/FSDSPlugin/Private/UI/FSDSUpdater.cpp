@@ -175,6 +175,31 @@ void FFSDSUpdater::SetChannel(EChannel InChannel)
 	if (State != EState::NoBuildInfo && State != EState::Downloading) Check(/*bInteractive=*/false);
 }
 
+const TCHAR* FFSDSUpdater::PlatformName()
+{
+	return UpdaterUi::PlatformName;
+}
+
+FString FFSDSUpdater::AssetCommit(const FString& AssetName)
+{
+	TArray<FString> Parts;
+	AssetName.ParseIntoArray(Parts, TEXT("-"));
+	for (const FString& P : Parts)
+	{
+		bool bHex = P.Len() >= 7;
+		for (const TCHAR Ch : P) bHex = bHex && FChar::IsHexDigit(Ch);
+		if (bHex) return P;
+	}
+	return FString();
+}
+
+void FFSDSUpdater::GithubGet(const FString& Path, TFunction<void(int32, const FString&)> Done)
+{
+	if (!Alive.IsValid()) return;
+	if (Token.IsEmpty()) Token = FPlatformMisc::GetEnvironmentVariable(TEXT("IFSSIM_GITHUB_TOKEN"));
+	UpdaterUi::GetText(FString(UpdaterUi::Api) + Path, Token, TEXT("application/vnd.github+json"), Alive, MoveTemp(Done));
+}
+
 FString FFSDSUpdater::CurrentText() const
 {
 	if (!Build.bValid) return TEXT("Built here (no build.json)");
@@ -407,9 +432,11 @@ void FFSDSUpdater::OnRelease(const FString& Body, int32 Code)
 		}
 	}
 
-	// Newer: published after this build's commit, and not this build.
+	// Newer: published after this build's commit, and not this build. The zip's name has a
+	// shorter commit than build.json may (8 against 12 characters).
+	const FString ZipCommit = AssetCommit(R.AssetName);
 	const bool bSame = Channel == EChannel::Latest
-		? R.AssetName.Contains(Build.Commit)
+		? !ZipCommit.IsEmpty() && (Build.Commit.StartsWith(ZipCommit) || ZipCommit.StartsWith(Build.Commit))
 		: R.Tag == TEXT("v") + Build.Version;
 	Found = R;
 	if (R.Published > Build.CommitTime && !bSame)

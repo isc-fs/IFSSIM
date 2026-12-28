@@ -12,6 +12,20 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Changed
+
+- **Sim menu, redesigned as the benchweb:** a top bar with Launch, Jobs, Releases and Settings, in near black; the
+  3D view shows only while driving. Launch is a cart of test cards (Launch starts the local worker); Jobs lists what
+  waits, runs and finished, with each local job's answer, runs and log; Releases shows this build, the newest one, what
+  changed and each release's zips. "Track editor" is now "Draw a track"; "Results" and "Bags" are one page, "Drives
+  and bags". After a job launched from the menu, the menu comes back on Jobs.
+
+### Fixed
+
+- **Sim updater:** a Latest build no longer offers itself as an update (the zip's name carries 8 characters of the
+  commit, `build.json` up to 12).
+- **Local benchmark worker:** waits while another job holds the sim's session lock.
+
 ### Added
 
 - **A benchmark records which sim build it drove:** `manifest.json` `code.sim_build` has the source commit and dirty

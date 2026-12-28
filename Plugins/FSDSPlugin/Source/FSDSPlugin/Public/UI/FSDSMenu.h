@@ -32,7 +32,7 @@ struct FFSDSMenuTrack
 	FString Venue;       // the venue it is drawn on (docs/venues.md), from a <venue>__ name
 };
 
-/** What START asks for. */
+/** What Start asks for. */
 struct FFSDSDriveRequest
 {
 	FFSDSMenuTrack Track;
@@ -46,7 +46,7 @@ struct FFSDSDriveRequest
 	double Reference = 0.0;
 };
 
-/** One run, manual or autonomous, for the Results page. */
+/** One run, manual or autonomous, for Drives and bags. */
 struct FFSDSRunResult
 {
 	FString Track;
@@ -74,8 +74,8 @@ struct FFSDSRunResult
 
 /**
  * The front-end menu: what the sim opens on. Pick an event, a track and who
- * drives, then START. A manual run needs nothing but the sim (no Docker);
- * Esc pauses it, and the run's laps and cones land on the Results page.
+ * drives, then Start. A manual run needs nothing but the sim (no Docker);
+ * Esc pauses it, and the run's laps and cones land under Drives and bags.
  *
  * Off with -NoMenu, -RenderOffscreen, "Menu": {"Enabled": false}, or no
  * viewport. It also steps aside when a session arrives from outside (a
@@ -122,11 +122,11 @@ private:
 	void ScanTracks();
 	void Drive(const FFSDSDriveRequest& Request);
 	/**
-	 * START with the pipeline driving, all from the menu: through Mission
+	 * Start with the pipeline driving, all from the menu: through Mission
 	 * Control's backend, as the panel and the mission benchmark do. Stop
 	 * any session, load the picked track (cones, car on the start gate,
 	 * referee cleared), then start the event's mission; the menu shows each
-	 * step under START and closes once the pipeline has the car.
+	 * step under Start and closes once the pipeline has the car.
 	 */
 	void StartAutonomous(const FFSDSDriveRequest& Request, bool bStackTried = false);
 	/** StartAutonomous's steps through the backend, once the code is synced. */
@@ -134,7 +134,7 @@ private:
 	/**
 	 * Copy the pipeline's source from the team's code into the running
 	 * container (the folders compose watch syncs: docker compose config
-	 * says which), then Then. So an edit runs on the next START without
+	 * says which), then Then. So an edit runs on the next Start without
 	 * compose watch, and the container's copy never goes stale. A failure
 	 * (no stack yet, Docker down) just goes on to Then.
 	 */
@@ -153,15 +153,15 @@ public:
 private:
 	void TickRebuild();
 	/**
-	 * START found no backend: bring up the pipeline and the backend
+	 * Start found no backend: bring up the pipeline and the backend
 	 * (docker compose, opening Docker Desktop first if its engine is down),
-	 * wait until the backend sees the sim, then START again. False when
+	 * wait until the backend sees the sim, then Start again. False when
 	 * there is no docker-compose.yml to start them from.
 	 */
 	bool BringUpStack(const FFSDSDriveRequest& Request);
-	/** docker compose for the services START needs (building them the first time). */
+	/** docker compose for the services Start needs (building them the first time). */
 	void StartCompose();
-	/** The answer to START's question when the team's code isn't on this PC
+	/** The answer to Start's question when the team's code isn't on this PC
 	 *  (SFSDSMenu::SetRepoPrompt): 0 get it here, 1 somewhere else, 2 I have
 	 *  it, 3 not now. */
 	void OnRepoChoice(int32 Choice);
@@ -169,7 +169,7 @@ private:
 	void StartClone(const FString& Dir);
 	void ShowRepoPrompt(const FString& Error = FString());
 	void TickStackUp();
-	/** BringUpStack is over: START again, or show why not (Error). */
+	/** BringUpStack is over: Start again, or show why not (Error). */
 	void EndStackUp(const FString& Error);
 	/** Stop the pipeline's session (the car stays where it is, under EBS). */
 	void StopSession();
@@ -177,11 +177,14 @@ private:
 	static FString MissionName(EFSDSEventType Event);
 	/** The track editor's Test drive: the saved track, in Practice. */
 	void TestDrive(const FString& TrackName);
-	/** The Bags page's Replay: the bag's track, the car following the
+	/** Drives and bags' Replay: the bag's track, the car following the
 	 *  recording, the pipeline view showing what the pipeline saw. */
 	void Replay(const FString& BagDir, const FString& TrackName);
 	void StopReplay(const FString& Why);
 	void TickReplay();
+	/** While a session from outside drives a job launched here: ask the queue
+	 *  until it is done, then open the menu on Jobs. */
+	void TickJobWait();
 	static FString ComposeDirForStop();
 	void StartStack();
 	void Resume();
@@ -233,8 +236,14 @@ private:
 	bool bReturnToBags = false;
 	FString BagsNote;
 	bool bBagsNoteError = false;
+	/** Jobs: launched from this menu, their session now drives, the queue asked. */
+	bool bMenuLaunched = false;
+	bool bAwaitJobs = false;
+	bool bReturnToJobs = false;
+	bool bJobsAsked = false;
+	double NextJobsAsk = 0.0;
 
-	/** The last START, kept for Restart and to preselect the menu. */
+	/** The last Start, kept for Restart and to preselect the menu. */
 	TOptional<FFSDSDriveRequest> Current;
 	bool bRunLive = false;
 	bool bRunRecorded = false;

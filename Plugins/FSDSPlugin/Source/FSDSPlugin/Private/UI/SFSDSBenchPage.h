@@ -11,38 +11,25 @@ class FFSDSMissionControlClient;
 struct FFSDSMcReply;
 
 /**
- * The menu's Benchmarks page: pick what to test, set that test's few things, queue it
- * and watch the queue, through Mission Control's backend (bench_queue.py):
+ * The menu's Launch page, as the benchweb's: a shop. Each card adds a test to the cart; the
+ * pipeline and the runner are the whole cart's; Launch queues them one by one and starts the
+ * local worker. Through Mission Control's backend (bench_queue.py):
  *
  *   GET  /api/bench/presets      what a launch starts from (bench.yaml's checks) and override files
  *   GET  /api/bench/manifest     what a spec can set: benchmarks and their settings, bags, missions, tracks
  *   POST /api/bench/check        the worker's validation: the spec's problems, or its jobs
  *   POST /api/bench/name         the job's name, by the benchweb's rule
  *   POST /api/bench/launch       queue it: Local, or a benchweb runner (its id, with the working copy's snapshot)
- *   GET  /api/bench/queue        the worker and the jobs (the benchweb's too), newest first
- *   GET  /api/bench/benchweb     signed in to the benchweb? (POST .../signin, GET .../signin: GitHub's device flow)
- *   GET  /api/bench/benchweb/runners   the runners, each with its capabilities as rig parts
- *   GET  /api/bench/benchweb/checks    the presets saved on the benchweb
- *   POST /api/bench/benchweb/estimate  how long it would take on a runner
- *   GET  /api/bench/benchweb/snapshot  what `run_spec.py --snapshot` (on the host) did with the working copy
- *   POST /api/bench/benchweb/keep/{id} upload a finished local run's results to the benchweb now
- *   POST /api/bench/cancel/{id}
- *   POST /api/bench/worker/stop  the worker stops once no spec is running
+ *   GET  /api/bench/queue      whether a worker is up (the jobs are SFSDSJobsPage's)
  *   GET  /api/bench/rig          this machine's checks, for the component boxes
  *
- * The tests and their words are the benchweb's: the checks, the presets saved there and
- * its job names. The form shows the picked test's own settings; everything else bench.yaml
- * declares is under More settings (drawn from the manifest, so a new setting appears
- * without touching the sim). The spec fields it sets, and its words for them, are
+ * The cards and bundles are the benchweb's (bench_queue.py). The open test's own settings are
+ * shown under them; everything else bench.yaml declares is under More settings (drawn from the
+ * manifest, so a new setting appears without touching the sim). The spec fields it sets, and its words for them, are
  * registered in SFSDSBenchPageFields.inl; tools/sim_benchmark/tests/test_schema.py checks
  * that list against run_spec.py --print-schema (the benchweb's form) both ways.
- * The form edits a copy of the test's spec (the draft), so what it doesn't show (notes,
- * a sweep) rides along. A bar under the form says what will run, or what's wrong, next
- * to Queue.
- *
- * The right column shows this machine (green ready, yellow not now, grey not here
- * or not known) and the queue with its worker
- * (tools/sim_benchmark/run_spec.py --work), which Start worker launches.
+ * Each test in the cart is a copy of its card's spec (the draft), so what the form doesn't show
+ * (notes, a sweep) rides along.
  */
 class SFSDSBenchPage : public SCompoundWidget
 {
@@ -51,9 +38,23 @@ public:
 		/** Whether the page is on screen: it polls the backend only then. */
 		SLATE_ATTRIBUTE(bool, IsActive)
 		SLATE_ARGUMENT(TSharedPtr<FFSDSMissionControlClient>, Client)
+		/** The Drive card. */
+		SLATE_EVENT(FSimpleDelegate, OnDrivePage)
+		/** The whole cart is queued. */
+		SLATE_EVENT(FSimpleDelegate, OnLaunched)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+
+	/** Puts a job's spec in the cart again (the job page's Launch again). */
+	void AddSpec(const TSharedPtr<FJsonObject>& Spec, const FString& Title);
+	/** Starts the local queue's worker on the host; false, with why, if it couldn't. */
+	static bool LaunchWorker(FString& Error);
+	/** The benchweb, for the menu's top bar. */
+	const FString& BenchwebLogin() const { return BwLogin; }
+	const FString& BenchwebUrl() const { return BwUrl; }
+	void OpenSignIn();
+	void SignOut();
 
 	/** What a component box shows. */
 	enum class EBox : uint8 { Ready, NotNow, Never, Unknown };
@@ -75,15 +76,18 @@ private:
 		TArray<FString> Parts;
 		TArray<FSetting> Settings;
 	};
-	struct FJob
+	/** A card: a test it adds to the cart. */
+	struct FCard { FString Title, Sub, Group, Check; TSharedPtr<FJsonObject> Spec; };
+	struct FBundleItem { FString Title, Check; TSharedPtr<FJsonObject> Spec; };
+	/** A bundle or a saved preset: several tests at once. */
+	struct FBundle { FString Title, Sub; TArray<FBundleItem> Items; bool bOwn = false; };
+	/** A test in the cart: its own draft of the spec, as the form left it. */
+	struct FCartItem
 	{
-		FString Id, Name, State, Created, RequestedBy, Current, Waiting, Error;
-		int32 Done = 0, Total = 0;
-		bool bCancelRequested = false;
-		FString Target, Runner, Url, KeepError;   // Target: local | runner; Url: the job in the benchweb
-		bool bKeepUploading = false, bKeepRetries = false, bAsksKeep = false;
-		// Foxglove on a running benchweb job (the backend serves FoxUrl): starting | ready | error | ended
-		FString FoxState, FoxUrl, FoxError, FoxLast;
+		FString Title, Check, DraftName, AutoName, Error;
+		TSharedPtr<FJsonObject> Base, Draft;
+		TArray<FString> Overrides;
+		bool bOwn = false, bNameTouched = false, bEdited = false;
 	};
 	struct FPart { FString Status, Reason; };
 	/** A benchweb runner: what the Target choice and, when picked, the component boxes read. */
@@ -99,7 +103,6 @@ private:
 	EActiveTimerReturnType Poll(double Now, float Dt);
 	void FetchPresets();
 	void FetchManifest();
-	void FetchQueue();
 	// --- the benchweb ---------------------------------------------------------
 	void FetchBenchweb();
 	void FetchRunners();
@@ -107,17 +110,11 @@ private:
 	void FetchOwnPresets();
 	void StartSignIn();
 	void PollSignIn();
-	void SignOut();
 	void RebuildTarget();
 	void PickTarget(int32 RunnerId);
 	const FRunner* CurrentRunner() const;
 	/** The working copy goes to a hidden ref (on the host), then the job is queued with it. */
 	void LaunchOnRunner();
-	void PostLaunch(const FString& SnapshotId);
-	void KeepInBenchweb(const FString& Id);
-	/** Foxglove on a running runner job: the backend relays it to ws://localhost:8767. */
-	void StartFoxglove(const FString& Id);
-	void StopFoxglove();
 	/** Whether the spec leaves a repository's code to this working copy. */
 	bool UsesWorkingCopy() const;
 	void FetchRig();
@@ -128,14 +125,8 @@ private:
 	/** A test that reads bags starts with the newest one. */
 	void FillBags();
 	void Launch();
-	void Cancel(const FString& Id);
-	void StartWorker();
-	void StopWorker();
 
 	// --- the draft spec ------------------------------------------------------
-	void PickPreset(const FString& Name);
-	/** The test picked when none is, or the picked one has gone. */
-	FString FirstPick() const;
 	/** The draft's benchmarks.<Bench>, made when bCreate. */
 	TSharedPtr<FJsonObject> BenchObj(const FString& Bench, bool bCreate = false) const;
 	TSharedPtr<FJsonObject> SettingsObj(const FString& Bench, bool bCreate = false) const;
@@ -155,12 +146,25 @@ private:
 	void SetPipelineOn(const FString& Where);
 	bool CanPickPipeline() const;
 
+	// --- the cart --------------------------------------------------------------
+	void AddToCart(const FString& Title, const FString& Check, const TSharedPtr<FJsonObject>& Spec, bool bOwn);
+	void ShowItem(int32 Index);
+	void RemoveItem(int32 Index);
+	void SaveOpen();
+	void RebuildCart();
+	void RebuildCards();
+	void PostNext(const FString& SnapshotId);
+	/** Only the worker's state: the jobs are the Jobs page's. */
+	void FetchQueue();
+	FText MachineText() const;
+	FText SumText() const;
+	FText DetailText() const;
+	bool HasNotReady() const;
+
 	// --- drawing -------------------------------------------------------------
-	void RebuildPresets();
 	void RebuildForm();
 	/** The Setup tab: the components and this machine. */
 	void RebuildSetup();
-	void RebuildQueue();
 	/** The choices that matter for a benchmark; and, under More settings, its others. */
 	void AddBenchRows(const FBench& B);
 	void AddMoreRows(const FBench& B);
@@ -206,8 +210,6 @@ private:
 	FString NeverHere() const;
 	const TArray<FString>& Needs() const;
 	bool CanQueue() const;
-	/** <repo>/tools/sim_benchmark/results/.bench/queue/<id>, or empty. */
-	static FString JobDir(const FString& Id);
 	static FString RepoDir();
 	void SetNote(const FString& Text, bool bError) { Note = Text; bNoteError = bError; }
 	FString Unreachable(const FString& What, const FFSDSMcReply& R) const;
@@ -217,11 +219,18 @@ private:
 	bool bWasActive = false;
 	double NextQueue = 0.0, NextRig = 0.0;
 
-	TArray<FPreset> Presets;
+	TArray<FCard> Cards;
+	TArray<FBundle> Bundles, Own;   // Own: saved on the benchweb
+	TArray<FCartItem> Cart;
+	int32 OpenItem = INDEX_NONE;    // the one whose settings show; its draft is in Draft
+	FPreset Current;                // what the open item was made from
+	TSharedPtr<FJsonObject> PlanningSpec;   // the planning-control check, for job names
+	TMap<FString, FString> CartCode;        // code.<repo> for every test in the cart
+	int32 Launched = 0;
+	FSimpleDelegate OnDrivePage, OnLaunched;
 	TArray<FOverride> Overrides;
-	FString PresetName;
 	FString PresetsNote;
-	TSharedPtr<SWrapBox> PresetBox;
+	TSharedPtr<SVerticalBox> CardBox, CartBox;
 
 	bool bManifestKnown = false;
 	FString ManifestError;
@@ -260,7 +269,6 @@ private:
 	bool bMoreOpen = false;
 	FString AutoName;           // the benchweb's name for the draft
 	FString Estimate;           // "about 12 min", on a runner with past runs
-	TSharedPtr<SWrapBox> OwnBox;
 	bool bTracksOpen = false, bOverridesOpen = false;
 	TSharedPtr<SVerticalBox> FormBox;
 	TSharedPtr<SVerticalBox> SetupBox;
@@ -283,7 +291,7 @@ private:
 	TArray<FRunner> Runners;
 	bool bRunnersKnown = false;
 	FString RunnersError;
-	TSharedPtr<SHorizontalBox> TargetBox;
+	TSharedPtr<SVerticalBox> TargetBox;
 	TSharedPtr<SVerticalBox> BwBox;
 	double NextBw = 0.0, NextRunners = 0.0, NextSignInPoll = 0.0;
 	bool bKeepLocal = false;    // signed in, keep the next local run's results on this PC
@@ -299,15 +307,7 @@ private:
 	double NextMachineCheck = 0.0, MachineCheckUntil = 0.0;
 
 	bool bQueueKnown = false;
-	bool bWorkerAlive = false, bWorkerStopping = false;
-	FString WorkerHost;
-	int32 WorkerPid = 0;
-	double WorkerStartingUntil = 0.0;   // Start worker pressed: waiting for its heartbeat
-	TArray<FJob> Jobs;
-	FString JobsShown;   // what the list was last built from, so a poll that changes nothing keeps it
-	TSharedPtr<SVerticalBox> QueueList;
-	FString CancelArmedFor;
-	double CancelArmedUntil = 0.0;
+	bool bWorkerAlive = false;
 
 	FString Note;
 	bool bNoteError = false;

@@ -18,6 +18,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include "UI/FSDSWidgets.h"
+
 #define LOCTEXT_NAMESPACE "FSDSTrackEditor"
 
 // Always qualified (EditorUi::...): other UI files share the unity blob.
@@ -30,11 +32,11 @@ namespace EditorUi
 	const FLinearColor Good = FSDSTheme::Good;
 	const FLinearColor Warn = FSDSTheme::Warn;
 	const FLinearColor Bad = FSDSTheme::Bad;
-	const FLinearColor Box(1.f, 1.f, 1.f, 0.04f);
+	const FLinearColor Box = FSDSTheme::Card;
 	const FLinearColor PlainBtn = FSDSTheme::PlainBtn;
 	const FLinearColor SecondBtn = FSDSTheme::SecondBtn;
 	const FLinearColor GoBtn = FSDSTheme::GoBtn;
-	const FLinearColor SaveBtn = FSDSTheme::Gold;
+	const FLinearColor SaveBtn = FSDSTheme::GoBtn;
 	const FLinearColor Off(0.f, 0.f, 0.f, 0.f);
 
 	constexpr double DebounceS = 0.25;
@@ -63,6 +65,7 @@ namespace EditorUi
 	{
 		return SNew(SButton)
 			.IsFocusable(false)
+			.ButtonStyle(&FSDSTheme::FlatButton())
 			.ButtonColorAndOpacity(Color)
 			.ContentPadding(FMargin(10.f, 5.f))
 			.HAlign(HAlign_Center)
@@ -76,16 +79,7 @@ namespace EditorUi
 	/** A toggle that reads as on (accent text) or off, like the menu's choices. */
 	TSharedRef<SWidget> Choice(const FText& Label, TFunction<bool()> IsOn, TFunction<void()> OnPick)
 	{
-		return SNew(SButton)
-			.IsFocusable(false)
-			.ContentPadding(FMargin(8.f, 4.f))
-			.HAlign(HAlign_Center)
-			.ButtonColorAndOpacity_Lambda([IsOn]() { return FSlateColor(IsOn() ? PlainBtn : FLinearColor(1, 1, 1, 0.06f)); })
-			.OnClicked_Lambda([OnPick]() { OnPick(); return FReply::Handled(); })
-			[
-				SNew(STextBlock).Text(Label).Font(EdFont(10, TEXT("Bold")))
-				.ColorAndOpacity_Lambda([IsOn]() { return FSlateColor(IsOn() ? Accent : Muted); })
-			];
+		return FSDSUi::Choice(Label, MoveTemp(IsOn), MoveTemp(OnPick));
 	}
 
 	/** A labelled number box. */
@@ -193,7 +187,7 @@ TSharedRef<SWidget> SFSDSTrackEditor::BuildLeft()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 			[
-				SNew(STextBlock).Text(LOCTEXT("Title", "Track editor"))
+				SNew(STextBlock).Text(LOCTEXT("Title", "Draw a track"))
 				.Font(EditorUi::EdFont(20, TEXT("Title"))).ColorAndOpacity(EditorUi::Ink)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(3, 0)
@@ -312,6 +306,7 @@ TSharedRef<SWidget> SFSDSTrackEditor::BuildOpenList()
 			SNew(SButton)
 			.IsFocusable(false)
 			.ContentPadding(FMargin(8.f, 3.f))
+			.ButtonStyle(&FSDSTheme::FlatButton())
 			.ButtonColorAndOpacity_Lambda([this, Name = T.Name]()
 			{
 				return FSlateColor(State->Name == Name ? EditorUi::PlainBtn : EditorUi::Off);
@@ -511,6 +506,7 @@ TSharedRef<SWidget> SFSDSTrackEditor::BuildRight()
 				[
 					SNew(SButton)
 					.IsFocusable(false)
+					.ButtonStyle(&FSDSTheme::FlatButton())
 					.ButtonColorAndOpacity(EditorUi::SaveBtn)
 					.ContentPadding(FMargin(14.f, 5.f))
 					.IsEnabled_Lambda([this]() { return CanSave(); })
@@ -527,7 +523,7 @@ TSharedRef<SWidget> SFSDSTrackEditor::BuildRight()
 								: FPlatformTime::Seconds() < OverwriteArmedUntil ? LOCTEXT("Replace", "Replace?")
 								: LOCTEXT("Save", "Save track");
 						})
-						.Font(EditorUi::EdFont(11, TEXT("Bold"))).ColorAndOpacity(FLinearColor::Black)
+						.Font(EditorUi::EdFont(11, TEXT("Bold"))).ColorAndOpacity(FLinearColor::White)
 					]
 				]
 			]
@@ -542,6 +538,7 @@ TSharedRef<SWidget> SFSDSTrackEditor::BuildRight()
 			[
 				SNew(SButton)
 				.IsFocusable(false)
+				.ButtonStyle(&FSDSTheme::FlatButton())
 				.ButtonColorAndOpacity(EditorUi::GoBtn)
 				.ContentPadding(FMargin(14.f, 8.f))
 				.HAlign(HAlign_Center)
@@ -714,7 +711,7 @@ void SFSDSTrackEditor::RefreshLibrary()
 			E->LibraryNote = E->Library.Num() ? FString() : FString(TEXT("The library is empty."));
 		}
 		// a read needs no API key: 401 is the benchweb sign-in
-		else if (R.Code == 401) E->LibraryNote = TEXT("Sign in to the benchweb on the Benchmarks page first.");
+		else if (R.Code == 401) E->LibraryNote = TEXT("Sign in to the benchweb on the Launch page first.");
 		else if (R.Code == 404) E->LibraryNote = TEXT("This backend has no track library yet: rebuild it.");
 		else E->LibraryNote = R.Error;
 		E->RebuildLibrary();
@@ -739,6 +736,7 @@ void SFSDSTrackEditor::RebuildLibrary()
 			SNew(SButton)
 			.IsFocusable(false)
 			.ContentPadding(FMargin(8.f, 3.f))
+			.ButtonStyle(&FSDSTheme::FlatButton())
 			.ButtonColorAndOpacity(EditorUi::Off)
 			.OnClicked_Lambda([this, Name = T.Key]() { OpenFromLibrary(Name); return FReply::Handled(); })
 			[
@@ -846,6 +844,7 @@ void SFSDSTrackEditor::RebuildSections()
 				[
 					SNew(SButton)
 					.IsFocusable(false)
+					.ButtonStyle(&FSDSTheme::FlatButton())
 					.ButtonColorAndOpacity(EditorUi::PlainBtn)
 					.ContentPadding(FMargin(8.f, 3.f))
 					.OnClicked_Lambda([this, Sec, Options, Field]()

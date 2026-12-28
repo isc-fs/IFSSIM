@@ -3,7 +3,9 @@
 
 #include "UI/SFSDSTrackMap.h"
 #include "UI/SFSDSLogsPage.h"
-#include "UI/SFSDSBenchRuns.h"
+#include "UI/SFSDSJobsPage.h"
+#include "UI/SFSDSReleasesPage.h"
+#include "UI/FSDSWidgets.h"
 #include "UI/FSDSGraphics.h"
 #include "UI/FSDSHud.h"
 #include "UI/FSDSPipelineView.h"
@@ -46,12 +48,9 @@ namespace MenuUi
 	const FLinearColor Muted = FSDSTheme::Muted;
 	const FLinearColor Good = FSDSTheme::Good;
 	const FLinearColor Bad = FSDSTheme::Bad;
-	const FLinearColor Ground = FSDSTheme::Ground.CopyWithNewOpacity(0.95f);
-	const FLinearColor Card = FSDSTheme::Ground.CopyWithNewOpacity(0.92f);
-	const FLinearColor Dim(0.f, 0.f, 0.f, 0.35f);
+	const FLinearColor Ground = FSDSTheme::Ground;   // opaque: the 3D view shows only while driving
+	const FLinearColor Card = FSDSTheme::Card;
 	const FLinearColor PlainBtn = FSDSTheme::PlainBtn;
-	// Slate's button darkens its colour a lot: the big buttons start brighter
-	// so they still read as green and grey.
 	const FLinearColor GoBtn = FSDSTheme::GoBtn;
 	const FLinearColor SecondBtn = FSDSTheme::SecondBtn;
 	const FLinearColor Off(0.f, 0.f, 0.f, 0.f);
@@ -97,6 +96,8 @@ void SFSDSMenu::Construct(const FArguments& InArgs)
 	EditorState = InArgs._EditorState;
 	if (InArgs._StartInEditor) Page = EPage::Editor;
 	if (InArgs._StartInBags) Page = EPage::Bags;
+	if (InArgs._StartInJobs) Page = EPage::Jobs;
+	OnLaunched = InArgs._OnLaunched;
 	OnReplay = InArgs._OnReplay;
 	BagsNote = InArgs._BagsNote;
 	bBagsNoteError = InArgs._BagsNoteError;
@@ -105,7 +106,7 @@ void SFSDSMenu::Construct(const FArguments& InArgs)
 	if (Last.IsSet())
 	{
 		// Back from a drive: its page, not the first one.
-		if (Page == EPage::Bench) Page = EPage::Drive;
+		if (Page == EPage::Launch) Page = EPage::Drive;
 		Event = Last->Event;
 		bPractice = Last->bPractice;
 		Laps = Last->Event == EFSDSEventType::Trackdrive && !Last->bPractice ? Last->Laps : Laps;
@@ -166,7 +167,7 @@ FReply SFSDSMenu::OnKeyDown(const FGeometry&, const FKeyEvent& KeyEvent)
 		}
 		else if (Screen == EScreen::Main && Page != EPage::Editor)
 		{
-			Page = EPage::Bench;
+			Page = EPage::Launch;
 		}
 		return FReply::Handled();
 	}
@@ -189,32 +190,32 @@ TSharedRef<SWidget> SFSDSMenu::MakeHeading(const FText& Title)
 		];
 }
 
-TSharedRef<SWidget> SFSDSMenu::MakeNavButton(const FText& Label, EPage InPage)
+void SFSDSMenu::Go(EPage InPage)
 {
-	return SNew(SButton)
-		.IsFocusable(false)
-		.ContentPadding(FMargin(10.f, 8.f))
-		.ButtonColorAndOpacity_Lambda([this, InPage]()
+	Page = InPage;
+	// Tracks may have come or gone outside the menu (Mission Control,
+	// envgen, a file manager): read the folders again.
+	if (InPage == EPage::Drive || InPage == EPage::Editor) OnTracksChanged.ExecuteIfBound();
+}
+
+bool SFSDSMenu::InGroup(EPage Tab) const
+{
+	switch (Tab)
+	{
+	case EPage::Launch: return Page == EPage::Launch || Page == EPage::Drive || Page == EPage::Editor;
+	case EPage::Jobs:   return Page == EPage::Jobs || Page == EPage::Bags || Page == EPage::Logs;
+	default:            return Page == Tab;
+	}
+}
+
+TSharedRef<SWidget> SFSDSMenu::NavTab(const FText& Label, EPage InPage, bool bSub)
+{
+	return FSDSUi::Tab(Label, [this, InPage, bSub]() { return bSub ? Page == InPage : InGroup(InPage); },
+		[this, InPage]()
 		{
-			return FSlateColor(Page == InPage ? MenuUi::PlainBtn : MenuUi::Off);
-		})
-		.OnClicked_Lambda([this, InPage]()
-		{
-			Page = InPage;
-			// Tracks may have come or gone outside the menu (Mission Control,
-			// envgen, a file manager): read the folders again.
-			if (InPage == EPage::Drive || InPage == EPage::Editor) OnTracksChanged.ExecuteIfBound();
-			return FReply::Handled();
-		})
-		[
-			SNew(STextBlock)
-			.Text(Label)
-			.Font(MenuUi::MenuFont(15, TEXT("Bold")))
-			.ColorAndOpacity_Lambda([this, InPage]()
-			{
-				return FSlateColor(Page == InPage ? MenuUi::Accent : MenuUi::Ink);
-			})
-		];
+			Go(InPage);
+			if (InPage == EPage::Jobs && JobsPage.IsValid()) JobsPage->ShowList();
+		}, bSub ? 11 : 13);
 }
 
 TSharedRef<SWidget> SFSDSMenu::GraphicsRow(const FText& Label, const TArray<FGraphicsChoice>& Choices)
@@ -243,40 +244,16 @@ TSharedRef<SWidget> SFSDSMenu::SpeedChoice(const FText& Label, double Speed)
 
 TSharedRef<SWidget> SFSDSMenu::MakeChoice(TAttribute<FText> Label, TFunction<bool()> IsOn, TFunction<void()> OnPick)
 {
-	// Slate darkens a button's colour, so "on" is marked by the accent text
-	// on a lighter button, as the panel's tabs are.
-	return SNew(SButton)
-		.IsFocusable(false)
-		.ContentPadding(FMargin(10.f, 7.f))
-		.HAlign(HAlign_Center)
-		.ButtonColorAndOpacity_Lambda([IsOn]()
-		{
-			return FSlateColor(IsOn() ? MenuUi::PlainBtn : FLinearColor(1.f, 1.f, 1.f, 0.06f));
-		})
-		.OnClicked_Lambda([OnPick]()
-		{
-			OnPick();
-			return FReply::Handled();
-		})
-		[
-			SNew(STextBlock)
-			.Text(Label)
-			.Font(MenuUi::MenuFont(11, TEXT("Bold")))
-			.ColorAndOpacity_Lambda([IsOn]()
-			{
-				return FSlateColor(IsOn() ? MenuUi::Accent : MenuUi::Muted);
-			})
-		];
+	return FSDSUi::Choice(Label, MoveTemp(IsOn), MoveTemp(OnPick));
 }
 
 TSharedRef<SWidget> SFSDSMenu::MakeBigButton(const FText& Label, FLinearColor Color, FSimpleDelegate OnClick,
 	TAttribute<bool> Enabled)
 {
-	const bool bGold = Color == FSDSTheme::Gold;   // the main action: its own flat style
 	return SNew(SButton)
 		.IsFocusable(false)
-		.ButtonStyle(bGold ? &FSDSTheme::GoldButton() : &FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
-		.ButtonColorAndOpacity(bGold ? FLinearColor::White : Color)
+		.ButtonStyle(&FSDSTheme::FlatButton())
+		.ButtonColorAndOpacity(Color)
 		.ContentPadding(FMargin(16.f, 10.f))
 		.HAlign(HAlign_Center)
 		.IsEnabled(Enabled)
@@ -286,126 +263,164 @@ TSharedRef<SWidget> SFSDSMenu::MakeBigButton(const FText& Label, FLinearColor Co
 			return FReply::Handled();
 		})
 		[
-			SNew(STextBlock).Text(Label).Font(MenuUi::MenuFont(13, TEXT("Bold")))
-			.ColorAndOpacity(bGold ? FSlateColor::UseForeground() : FSlateColor(FLinearColor::White))
+			SNew(STextBlock).Text(Label).Font(MenuUi::MenuFont(13, TEXT("Bold"))).ColorAndOpacity(FLinearColor::White)
 		];
 }
 
 // ---------------------------------------------------------------------------
 // The front end
 
-TSharedRef<SWidget> SFSDSMenu::BuildMain()
+TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 {
-	return SNew(SOverlay)
-		+ SOverlay::Slot()
+	auto Link = [](const TAttribute<FText>& Label, TFunction<void()> OnClick)
+	{
+		return FSDSUi::LinkButton(Label, MoveTemp(OnClick), 11);
+	};
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
 		[
-			SNew(SBorder).BorderImage(MenuUi::White()).BorderBackgroundColor(MenuUi::Dim)
-		]
-		+ SOverlay::Slot()
-		[
-			SNew(SHorizontalBox)
-			// Title and navigation.
-			+ SHorizontalBox::Slot().AutoWidth()
+			SNew(SBorder).BorderImage(MenuUi::White()).BorderBackgroundColor(FSDSTheme::Green).Padding(FMargin(24.f, 10.f))
 			[
-				SNew(SBorder)
-				.BorderImage(MenuUi::White())
-				.BorderBackgroundColor(MenuUi::Ground)
-				.Padding(FMargin(32.f, 40.f))
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 28, 0)
 				[
-					SNew(SBox).WidthOverride(230.f)
-					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							SNew(STextBlock).Text(LOCTEXT("Title", "IFSSIM"))
-							.Font(MenuUi::MenuFont(34, TEXT("Title"))).ColorAndOpacity(MenuUi::Accent)
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
-						[
-							SNew(STextBlock).Text(LOCTEXT("Subtitle", "Formula Student Driverless simulator"))
-							.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 40)
-						[
-							SNew(STextBlock).Text(LOCTEXT("Team", "ISC Racing Team"))
-							.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted)
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
-						[
-							SNew(STextBlock).Text(LOCTEXT("UpdateBadge", "A new build is out: Settings, Updates"))
-							.Visibility_Lambda([]() { return FFSDSUpdater::Get().HasUpdate() ? EVisibility::Visible : EVisibility::Collapsed; })
-							.Font(MenuUi::MenuFont(10, TEXT("Bold"))).ColorAndOpacity(MenuUi::Good)
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavBench", "Benchmarks"), EPage::Bench) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavDrive", "Drive"), EPage::Drive) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavEditor", "Track editor"), EPage::Editor) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavResults", "Results"), EPage::Results) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavLogs", "Logs"), EPage::Logs) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavBags", "Bags"), EPage::Bags) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2) [ MakeNavButton(LOCTEXT("NavSettings", "Settings"), EPage::Settings) ]
-						+ SVerticalBox::Slot().FillHeight(1.f) [ SNew(SSpacer) ]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							SNew(SButton)
-							.IsFocusable(false)
-							.ContentPadding(FMargin(10.f, 8.f))
-							.ButtonColorAndOpacity(MenuUi::Off)
-							.OnClicked_Lambda([this]() { OnQuit.ExecuteIfBound(); return FReply::Handled(); })
-							[
-								SNew(STextBlock).Text(LOCTEXT("Quit", "Quit"))
-								.Font(MenuUi::MenuFont(13, TEXT("Bold"))).ColorAndOpacity(MenuUi::Muted)
-							]
-						]
-					]
+					SNew(STextBlock).Text(LOCTEXT("Title", "IFSSIM")).Font(MenuUi::MenuFont(19, TEXT("Title"))).ColorAndOpacity(FLinearColor::White)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavLaunch", "Launch"), EPage::Launch) ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavJobs", "Jobs"), EPage::Jobs) ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavReleases", "Releases"), EPage::Releases) ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center) [ NavTab(LOCTEXT("NavSettings", "Settings"), EPage::Settings) ]
+				+ SHorizontalBox::Slot().FillWidth(1.f) [ SNew(SSpacer) ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 20, 0)
+				[
+					SNew(SBox).Visibility_Lambda([]() { return FFSDSUpdater::Get().HasUpdate() ? EVisibility::Visible : EVisibility::Collapsed; })
+					[ Link(LOCTEXT("UpdateBadge", "A new build is out"), [this]() { Go(EPage::Releases); }) ]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 20, 0)
+				[
+					SNew(SBox).Visibility_Lambda([this]() { return BenchPage.IsValid() && !BenchPage->BenchwebUrl().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+					[ Link(LOCTEXT("OpenBw", "Open the benchweb"), [this]()
+						{
+							if (BenchPage.IsValid()) FPlatformProcess::LaunchURL(*BenchPage->BenchwebUrl(), nullptr, nullptr);
+						}) ]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 20, 0)
+				[
+					Link(TAttribute<FText>::CreateLambda([this]()
+						{
+							return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty()
+								? FText::FromString(BenchPage->BenchwebLogin()) : LOCTEXT("SignIn", "Sign in");
+						}), [this]()
+						{
+							if (!BenchPage.IsValid()) return;
+							if (!BenchPage->BenchwebLogin().IsEmpty()) { Go(EPage::Settings); return; }
+							Go(EPage::Launch);
+							BenchPage->OpenSignIn();
+						})
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					Link(LOCTEXT("Quit", "Quit"), [this]() { OnQuit.ExecuteIfBound(); })
 				]
 			]
-			// The page.
-			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(FMargin(40.f))
+		]
+		// the strip under the bar, as the benchweb's
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SBox).HeightOverride(5.f)
 			[
-				SNew(SBorder)
-				.BorderImage(MenuUi::White())
-				.BorderBackgroundColor(MenuUi::Card)
-				.Padding(FMargin(28.f, 24.f))
-				[
-					SNew(SWidgetSwitcher)
-					.WidgetIndex_Lambda([this]() { return static_cast<int32>(Page); })
-					+ SWidgetSwitcher::Slot() [ BuildDrivePage() ]
-					+ SWidgetSwitcher::Slot()
-					[
-						SAssignNew(EditorPage, SFSDSTrackEditor)
-						.State(EditorState)
-						.Client(Client)
-						.Tracks(Tracks)
-						.Venues(Venues)
-						.OnTestDrive(OnTestDrive)
-						.OnSaved(OnTracksChanged)
-						.OnStartStack(OnStartStack)
-					]
-					+ SWidgetSwitcher::Slot() [ BuildResultsPage() ]
-					+ SWidgetSwitcher::Slot() [ BuildSettingsPage() ]
-					+ SWidgetSwitcher::Slot()
-					[
-						SNew(SFSDSLogsPage)
-						.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Logs; })
-					]
-					+ SWidgetSwitcher::Slot()
-					[
-						SAssignNew(BagsPage, SFSDSBagsPage)
-						.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Bags; })
-						.OnReplay(OnReplay)
-						.Client(Client)
-						.Note(BagsNote)
-						.NoteError(bBagsNoteError)
-					]
-					+ SWidgetSwitcher::Slot()
-					[
-						SNew(SFSDSBenchPage)
-						.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Bench; })
-						.Client(Client)
-					]
-				]
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(0.885f) [ SNew(SBorder).BorderImage(MenuUi::White()).BorderBackgroundColor(FSDSTheme::GreenDeep) ]
+				+ SHorizontalBox::Slot().FillWidth(0.115f) [ SNew(SBorder).BorderImage(MenuUi::White()).BorderBackgroundColor(FSDSTheme::Gold) ]
 			]
 		];
+}
+
+TSharedRef<SWidget> SFSDSMenu::BuildMain()
+{
+	// Launch and Jobs hold several pages: their own row of tabs.
+	auto SubRow = [this](EPage Group, std::initializer_list<TPair<FText, EPage>> Pages)
+	{
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
+			.Visibility_Lambda([this, Group]() { return InGroup(Group) ? EVisibility::Visible : EVisibility::Collapsed; });
+		for (const TPair<FText, EPage>& P : Pages)
+		{
+			Row->AddSlot().AutoWidth().Padding(0, 0, 20, 10) [ NavTab(P.Key, P.Value, /*bSub=*/true) ];
+		}
+		return Row;
+	};
+
+	TSharedRef<SWidget> Launch = SAssignNew(BenchPage, SFSDSBenchPage)
+		.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Launch; })
+		.Client(Client)
+		.OnDrivePage_Lambda([this]() { Go(EPage::Drive); })
+		.OnLaunched_Lambda([this]()
+		{
+			if (JobsPage.IsValid()) JobsPage->ShowList();
+			Go(EPage::Jobs);
+			OnLaunched.ExecuteIfBound();
+		});
+
+	return SNew(SBorder).BorderImage(MenuUi::White()).BorderBackgroundColor(MenuUi::Ground).Padding(0.f)
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight() [ BuildTopBar() ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(28, 14, 28, 0)
+		[
+			SubRow(EPage::Launch, { { LOCTEXT("SubLaunch", "Launch"), EPage::Launch }, { LOCTEXT("SubDrive", "Drive"), EPage::Drive },
+				{ LOCTEXT("SubEditor", "Draw a track"), EPage::Editor } })
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(28, 0)
+		[
+			SubRow(EPage::Jobs, { { LOCTEXT("SubJobs", "Jobs"), EPage::Jobs }, { LOCTEXT("SubBags", "Drives and bags"), EPage::Bags },
+				{ LOCTEXT("SubLogs", "Stack logs"), EPage::Logs } })
+		]
+		+ SVerticalBox::Slot().FillHeight(1.f).Padding(28, 6, 28, 20)
+		[
+			// in EPage's order
+			SNew(SWidgetSwitcher)
+			.WidgetIndex_Lambda([this]() { return static_cast<int32>(Page); })
+			+ SWidgetSwitcher::Slot() [ Launch ]
+			+ SWidgetSwitcher::Slot() [ BuildDrivePage() ]
+			+ SWidgetSwitcher::Slot()
+			[
+				SAssignNew(EditorPage, SFSDSTrackEditor)
+				.State(EditorState)
+				.Client(Client)
+				.Tracks(Tracks)
+				.Venues(Venues)
+				.OnTestDrive(OnTestDrive)
+				.OnSaved(OnTracksChanged)
+				.OnStartStack(OnStartStack)
+			]
+			+ SWidgetSwitcher::Slot()
+			[
+				SAssignNew(JobsPage, SFSDSJobsPage)
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Jobs; })
+				.Client(Client)
+				.OnNewRun_Lambda([this]() { Go(EPage::Launch); })
+				.OnLaunchAgain_Lambda([this](TSharedPtr<FJsonObject> Spec)
+				{
+					FString Name;
+					if (Spec.IsValid()) Spec->TryGetStringField(TEXT("name"), Name);
+					if (BenchPage.IsValid()) BenchPage->AddSpec(Spec, Name.IsEmpty() ? FString(TEXT("Again")) : Name);
+					Go(EPage::Launch);
+				})
+			]
+			+ SWidgetSwitcher::Slot() [ BuildBagsPage() ]
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SFSDSLogsPage)
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Logs; })
+			]
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SFSDSReleasesPage)
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Releases; })
+			]
+			+ SWidgetSwitcher::Slot() [ BuildSettingsPage() ]
+		]
+	];
 }
 
 TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
@@ -432,10 +447,6 @@ TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
 				[
 					SNew(STextBlock).Text(LOCTEXT("DriveAbout", "Drive a track, or watch the pipeline drive it. These runs aren't kept as benchmarks."))
 					.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
-				]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(3, 6, 3, 0)
-				[
-					MakeChoice(LOCTEXT("ToBench", "Go to Benchmarks"), []() { return false; }, [this]() { Page = EPage::Bench; })
 				]
 				// Where: a venue and its tracks, or anywhere (every track). Only
 				// with venues to pick from.
@@ -521,7 +532,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
 					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(3.f).VAlign(VAlign_Center)
 					[
 						SNew(STextBlock)
-						.Text(LOCTEXT("NewTracksHint", "New tracks, drawn or random: Track editor."))
+						.Text(LOCTEXT("NewTracksHint", "New tracks, drawn or random: Draw a track."))
 						.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
 					]
 					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(3.f).VAlign(VAlign_Center)
@@ -591,7 +602,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
 					{
 						return bAutonomous
 							? FText::Format(LOCTEXT("AutoHint",
-								"The DV pipeline drives. START loads the track and starts the session through "
+								"The DV pipeline drives. Start loads the track and starts the session through "
 								"Mission Control's backend, starting the Docker stack first if it isn't running. Esc during the run: stop "
 								"it or start again. ({0} opens the engineers' panel.)"), LauncherKey)
 							: bPractice ? LOCTEXT("ManualHintPractice", "You drive with the keyboard or a gamepad. Esc pauses. "
@@ -602,7 +613,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(3, 14, 3, 0)
 				[
-					MakeBigButton(LOCTEXT("Start", "START"), FSDSTheme::Gold,
+					MakeBigButton(LOCTEXT("Start", "Start"), MenuUi::GoBtn,
 						FSimpleDelegate::CreateLambda([this]()
 						{
 							if (!Tracks.IsValidIndex(Selected)) return;
@@ -785,7 +796,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
 		];
 }
 
-TSharedRef<SWidget> SFSDSMenu::BuildResultsPage()
+TSharedRef<SWidget> SFSDSMenu::BuildBagsPage()
 {
 	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
 	const int32 N = Results.IsValid() ? Results->Num() : 0;
@@ -809,13 +820,13 @@ TSharedRef<SWidget> SFSDSMenu::BuildResultsPage()
 		}
 		Body += FString::Printf(TEXT("   cones down %d   off course %d"), R.ConesDown, R.OffCourse);
 		if (R.bScored && R.bFinished) Body += TEXT("\n") + ScoreText(R);
-		if (R.bBag) Body += TEXT("\nBag recorded: it shows on the Bags page once it is copied out (a few minutes).");
+		if (R.bBag) Body += TEXT("\nBag recorded: it shows in Drives and bags once it is copied out (a few minutes).");
 
 		List->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
 		[
 			SNew(SBorder)
 			.BorderImage(MenuUi::White())
-			.BorderBackgroundColor(FLinearColor(1.f, 1.f, 1.f, 0.04f))
+			.BorderBackgroundColor(MenuUi::Card)
 			.Padding(FMargin(12.f, 8.f))
 			[
 				SNew(SVerticalBox)
@@ -850,40 +861,22 @@ TSharedRef<SWidget> SFSDSMenu::BuildResultsPage()
 		];
 	}
 
-	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			SNew(STextBlock).Text(LOCTEXT("ResultsTitle", "Results"))
-			.Font(MenuUi::MenuFont(20, TEXT("Title"))).ColorAndOpacity(MenuUi::Ink)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("ResultsHint", "Your benchmark runs, and the drives since the sim started."))
-			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
-		]
+	TSharedRef<SWidget> Drives = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8) [ FSDSUi::Title(LOCTEXT("DrivesTitle", "Drives since the sim started")) ]
 		+ SVerticalBox::Slot().FillHeight(1.f)
 		[
 			SNew(SScrollBox)
-			+ SScrollBox::Slot() [ MakeHeading(LOCTEXT("Benchmarks", "BENCHMARKS")) ]
-			+ SScrollBox::Slot()
-			[
-				SNew(SFSDSBenchRuns)
-				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Results; })
-				.Client(Client)
-			]
-			+ SScrollBox::Slot() [ MakeHeading(LOCTEXT("Runs", "DRIVES")) ]
 			+ SScrollBox::Slot() [ List ]
 			+ SScrollBox::Slot() [ MakeHeading(LOCTEXT("SessionLog", "SESSION LOG")) ]
 			+ SScrollBox::Slot()
 			[
 				SNew(SHorizontalBox)
 				.Visibility_Lambda([this]() { return Client.IsValid() ? EVisibility::Visible : EVisibility::Collapsed; })
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 3, 0)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
 				[
 					MakeChoice(LOCTEXT("ShowLog", "Show the session log"), [this]() { return bLogLoading; }, [this]() { FetchLog(); })
 				]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 3, 0)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
 				[
 					MakeChoice(LOCTEXT("SaveLog", "Save it to a file"), []() { return false; }, [this]() { SaveLog(); })
 				]
@@ -897,6 +890,26 @@ TSharedRef<SWidget> SFSDSMenu::BuildResultsPage()
 			[
 				SAssignNew(LogBox, SVerticalBox)
 			]
+		];
+
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().FillHeight(1.f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 24, 0) [ Drives ]
+			+ SHorizontalBox::Slot().FillWidth(1.f)
+			[
+				SAssignNew(BagsPage, SFSDSBagsPage)
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Bags; })
+				.OnReplay(OnReplay)
+				.Client(Client)
+				.Note(BagsNote)
+				.NoteError(bBagsNoteError)
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)
+		[
+			FSDSUi::Muted(LOCTEXT("BenchRecs", "A benchmark's recordings are on its job page. They have no point clouds and aren't replayed in the sim."))
 		];
 }
 
@@ -930,19 +943,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 	Row(LauncherKey, LOCTEXT("KPanelW", "Mission Control panel (for engineers)"));
 	Row(LOCTEXT("KPad", "Gamepad"), LOCTEXT("KPadW", "Right trigger throttle, left trigger brake, left stick steer"));
 
-	TSharedRef<SVerticalBox> Content = SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			SNew(STextBlock).Text(LOCTEXT("SettingsTitle", "Settings"))
-			.Font(MenuUi::MenuFont(20, TEXT("Title"))).ColorAndOpacity(MenuUi::Ink)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-		[
-			SNew(STextBlock).Text(LOCTEXT("SettingsAbout", "Keys, graphics, updates and the team's code."))
-			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted)
-		]
-		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Controls", "CONTROLS")) ]
-		+ SVerticalBox::Slot().AutoHeight() [ Keys ]
+	TSharedRef<SVerticalBox> Left = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Performance", "PERFORMANCE")) ]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
@@ -1066,71 +1067,9 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 				"room within each 1/60 s frame."))
 			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
 		]
-		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Updates", "UPDATES")) ]
-		+ SVerticalBox::Slot().AutoHeight() [ GraphicsRow(LOCTEXT("UChannel", "Builds"),
-			{ { LOCTEXT("UStable", "Stable"), []() { return FFSDSUpdater::Get().GetChannel() == FFSDSUpdater::EChannel::Stable; },
-				  []() { FFSDSUpdater::Get().SetChannel(FFSDSUpdater::EChannel::Stable); } },
-			  { LOCTEXT("ULatest", "Latest"), []() { return FFSDSUpdater::Get().GetChannel() == FFSDSUpdater::EChannel::Latest; },
-				  []() { FFSDSUpdater::Get().SetChannel(FFSDSUpdater::EChannel::Latest); } } }) ]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[
-				SNew(SBox).WidthOverride(230.f)
-				[
-					SNew(STextBlock).Text(LOCTEXT("UThis", "This build")).Font(MenuUi::MenuFont(11, TEXT("Bold"))).ColorAndOpacity(MenuUi::Ink)
-				]
-			]
-			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
-			[
-				SNew(STextBlock).Text_Lambda([]() { return FText::FromString(FFSDSUpdater::Get().CurrentText()); })
-				.Font(MenuUi::MenuFont(11)).ColorAndOpacity(MenuUi::Ink)
-			]
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 3, 0)
-			[
-				MakeChoice(LOCTEXT("UCheck", "Check now"), []() { return false; },
-					[]() { FFSDSUpdater::Get().Check(/*bInteractive=*/true); })
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 3, 0)
-			[
-				SNew(SBox).Visibility_Lambda([]() { return FFSDSUpdater::Get().HasUpdate() ? EVisibility::Visible : EVisibility::Collapsed; })
-				[
-					MakeChoice(LOCTEXT("UUpdate", "Update and restart"), []() { return false; },
-						[]() { FFSDSUpdater::Get().Update(); })
-				]
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 3, 0)
-			[
-				SNew(SBox).Visibility_Lambda([]() { return FFSDSUpdater::Get().CanRollBack() ? EVisibility::Visible : EVisibility::Collapsed; })
-				[
-					MakeChoice(LOCTEXT("URollBack", "Back to the previous build"), []() { return false; },
-						[]() { FFSDSUpdater::Get().RollBack(); })
-				]
-			]
-			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(9, 0, 0, 0)
-			[
-				SNew(STextBlock)
-				.Text_Lambda([]() { return FText::FromString(FFSDSUpdater::Get().StatusText()); })
-				.ColorAndOpacity_Lambda([]() { return FSlateColor(FFSDSUpdater::Get().GetState() == FFSDSUpdater::EState::Failed ? MenuUi::Bad
-					: FFSDSUpdater::Get().HasUpdate() ? MenuUi::Good : MenuUi::Ink); })
-				.Font(MenuUi::MenuFont(10)).AutoWrapText(true)
-			]
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("UpdatesHint",
-				"New builds come from the repo's GitHub Releases. Stable: the tagged releases. Latest: the last build of "
-				"dev, newer but less tested. "
-				"Updating downloads the build, restarts the sim into it, and keeps this one: Back to the previous build "
-				"returns to it. After updating, Rebuild pipeline below so the stack matches."))
-			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
-		]
+		;
+
+	TSharedRef<SVerticalBox> Right = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("PipelineCode", "PIPELINE CODE")) ]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
@@ -1159,7 +1098,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 				SNew(STextBlock)
 				.Text_Lambda([this]()
 				{
-					if (RepoShown.IsEmpty()) return FText::FromString(TEXT("Not on this PC. START with Autonomous offers to get it."));
+					if (RepoShown.IsEmpty()) return FText::FromString(TEXT("Not on this PC. Start with Autonomous offers to get it."));
 					FString Shown = RepoShown;
 					FPaths::MakePlatformFilename(Shown);   // C:\Users\..., as Windows shows it
 					return FText::FromString(Shown);
@@ -1174,7 +1113,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			{
 				return FText::FromString(RepoNote.IsEmpty()
 					? FString(TEXT("The team's code (the IFSSIM repo): the pipeline and Mission Control's backend run from it in Docker, "
-						"and START with Autonomous starts them."))
+						"and Start with Autonomous starts them."))
 					: RepoNote);
 			})
 			.Font(MenuUi::MenuFont(10)).ColorAndOpacity_Lambda([this]() { return FSlateColor(RepoNote.IsEmpty() ? MenuUi::Muted : MenuUi::Bad); })
@@ -1231,11 +1170,34 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 		[
 			SNew(STextBlock)
 			.Text(LOCTEXT("RebuildHint",
-				"Python changes in pipeline/ need nothing: START copies your pipeline code into the container before "
+				"Python changes in pipeline/ need nothing: Start copies your pipeline code into the container before "
 				"every run. Rebuild after changing C++, messages, launch files or a setup.py, or after a git pull: it "
 				"builds the pipeline and the backend from your code (seconds to minutes) and restarts them."))
 			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
 		]
+		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Benchweb", "BENCHWEB")) ]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				FSDSUi::Text(TAttribute<FText>::CreateLambda([this]()
+					{
+						return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty()
+							? FText::Format(LOCTEXT("SignedInAs", "Signed in as {0}"), FText::FromString(BenchPage->BenchwebLogin()))
+							: LOCTEXT("NotSignedIn", "Not signed in: sign in from the top bar.");
+					}), 11)
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SBox).Visibility_Lambda([this]() { return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+				[
+					FSDSUi::Button(LOCTEXT("SignOut", "Sign out"), FSDSUi::EKind::Plain, [this]() { if (BenchPage.IsValid()) BenchPage->SignOut(); })
+				]
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Controls", "CONTROLS")) ]
+		+ SVerticalBox::Slot().AutoHeight() [ Keys ]
 		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Config", "CONFIGURATION")) ]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
@@ -1245,8 +1207,19 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 				"to skip this menu, or set \"Menu\": {\"Enabled\": false}."))
 			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
 		];
-	// Taller than a 900-pixel window: without this the last sections are out of reach.
-	return SNew(SScrollBox) + SScrollBox::Slot() [ Content ];
+	// Taller than a 900-pixel window: without the scroll the last sections are out of reach.
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight() [ FSDSUi::Title(LOCTEXT("SettingsTitle", "Settings")) ]
+		+ SVerticalBox::Slot().FillHeight(1.f)
+		[
+			SNew(SScrollBox)
+			+ SScrollBox::Slot()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 36, 0) [ Left ]
+				+ SHorizontalBox::Slot().FillWidth(1.f) [ Right ]
+			]
+		];
 }
 
 // ---------------------------------------------------------------------------
@@ -1384,10 +1357,10 @@ TSharedRef<SWidget> SFSDSMenu::BuildRunBox()
 								// A run stopped short has no FS time worth showing.
 								FString S = !R.bFinished
 									? FString(TEXT("The car was stopped before the finish (EBS). RES shows in the session log "
-										"(Results); otherwise the pipeline stopped it itself, its safety watchdog or a failure: "
+										"(Jobs, Drives and bags); otherwise the pipeline stopped it itself, its safety watchdog or a failure: "
 										"its own log says why (docker compose logs dv_pipeline_stack)."))
 									: R.bScored ? ScoreText(R) : FString(TEXT("Asking Mission Control for the score..."));
-								if (R.bBag) S += TEXT("\nBag recorded: it shows on the Bags page once it is copied out (a few minutes).");
+								if (R.bBag) S += TEXT("\nBag recorded: it shows in Drives and bags once it is copied out (a few minutes).");
 								return FText::FromString(S);
 							})
 							.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Ink).AutoWrapText(true)
@@ -1621,6 +1594,7 @@ void SFSDSMenu::RebuildTrackList()
 			SNew(SButton)
 			.IsFocusable(false)
 			.ContentPadding(FMargin(10.f, 5.f))
+			.ButtonStyle(&FSDSTheme::FlatButton())
 			.ButtonColorAndOpacity_Lambda([this, i]()
 			{
 				return FSlateColor(Selected == i ? MenuUi::PlainBtn : MenuUi::Off);

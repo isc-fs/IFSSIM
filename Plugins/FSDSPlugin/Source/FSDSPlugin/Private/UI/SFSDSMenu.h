@@ -17,8 +17,8 @@ class SVerticalBox;
 DECLARE_DELEGATE_OneParam(FOnFSDSDrive, const FFSDSDriveRequest&);
 
 /**
- * The menu's screens. Main: the full-screen front end (Benchmarks, Drive,
- * Track editor, Results, ...). Pause and Finished: a box over the paused or ended
+ * The menu's screens. Main: the full-screen front end, laid out as the benchweb: a top bar
+ * (Launch, Jobs, Releases, Settings) and, under Launch and Jobs, their pages. Pause and Finished: a box over the paused or ended
  * run. FFSDSMenu owns it and does the work; this only draws and asks.
  */
 class SFSDSMenu : public SCompoundWidget
@@ -38,6 +38,9 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<FSDSTrackSpec::FEditorState>, EditorState)
 		SLATE_ARGUMENT(bool, StartInEditor)
 		SLATE_ARGUMENT(bool, StartInBags)
+		SLATE_ARGUMENT(bool, StartInJobs)
+		/** The Launch page's cart is queued. */
+		SLATE_EVENT(FSimpleDelegate, OnLaunched)
 		SLATE_ARGUMENT(FString, BagsNote)
 		SLATE_ARGUMENT(bool, BagsNoteError)
 		SLATE_EVENT(FOnFSDSReplayBag, OnReplay)
@@ -57,30 +60,35 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-	/** A line under START, e.g. why a track would not load. */
+	/** A line under Start, e.g. why a track would not load. */
 	void SetMessage(const FString& Msg, bool bError);
-	/** START's question when the team's code isn't on this PC: Text and the
+	/** Start's question when the team's code isn't on this PC: Text and the
 	 *  answers (FFSDSMenu::OnRepoChoice). An empty Text hides it. */
 	void SetRepoPrompt(const FString& Text, TFunction<void(int32)> OnChoice);
 
 	/** The tracks folders changed, e.g. a track was saved in the editor. */
 	void SetTracks(const TArray<FFSDSMenuTrack>& InTracks, const TArray<FSDSVenue::FVenueRef>& InVenues);
-	/** A note on the Bags page (a replay that couldn't start). */
+	/** A note on the bags list (a replay that couldn't start). */
 	void SetBagsMessage(const FString& Text, bool bError) { if (BagsPage.IsValid()) BagsPage->SetNote(Text, bError); }
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) override;
 
 private:
-	enum class EPage : int32 { Drive = 0, Editor = 1, Results = 2, Settings = 3, Logs = 4, Bags = 5, Bench = 6 };
+	enum class EPage : int32 { Launch = 0, Drive, Editor, Jobs, Bags, Logs, Releases, Settings };
 
 	TSharedRef<SWidget> BuildMain();
 	TSharedRef<SWidget> BuildRunBox();
 	TSharedRef<SWidget> BuildDrivePage();
-	TSharedRef<SWidget> BuildResultsPage();
+	/** Drives and bags. */
+	TSharedRef<SWidget> BuildBagsPage();
 	TSharedRef<SWidget> BuildSettingsPage();
+	TSharedRef<SWidget> BuildTopBar();
+	void Go(EPage InPage);
+	/** Whether Tab (a top bar entry) holds the page shown. */
+	bool InGroup(EPage Tab) const;
 
-	TSharedRef<SWidget> MakeNavButton(const FText& Label, EPage Page);
+	TSharedRef<SWidget> NavTab(const FText& Label, EPage InPage, bool bSub = false);
 	TSharedRef<SWidget> MakeChoice(TAttribute<FText> Label, TFunction<bool()> IsOn, TFunction<void()> OnPick);
 	/** A TIMING choice: the speed while the pipeline drives (FFSDSRealTime). */
 	TSharedRef<SWidget> SpeedChoice(const FText& Label, double Speed);
@@ -113,7 +121,7 @@ private:
 	FText TrackSummary(int32 Index) const;
 
 	EScreen Screen = EScreen::Main;
-	EPage Page = EPage::Bench;
+	EPage Page = EPage::Launch;
 
 	TArray<FFSDSMenuTrack> Tracks;
 	TArray<FSDSVenue::FVenueRef> Venues;
@@ -134,6 +142,9 @@ private:
 	FSimpleDelegate OnResume, OnRestart, OnMainMenu, OnQuit;
 	FOnFSDSReplayBag OnReplay;
 	TSharedPtr<SFSDSBagsPage> BagsPage;
+	TSharedPtr<SFSDSBenchPage> BenchPage;
+	TSharedPtr<class SFSDSJobsPage> JobsPage;
+	FSimpleDelegate OnLaunched;
 	FString BagsNote;
 	bool bBagsNoteError = false;
 
@@ -166,7 +177,7 @@ private:
 	bool bResActive = false;
 	bool bSimPaused = false;
 	FString RunNote;
-	/** Results: the session log (/api/session/log), and its export. */
+	/** Drives and bags: the session log (/api/session/log), and its export. */
 	struct FLogLine { FString Time; FString Type; FString Text; };
 	TArray<FLogLine> LogLines;
 	TSharedPtr<SVerticalBox> LogBox;
@@ -175,7 +186,7 @@ private:
 	void FetchLog();
 	void SaveLog();
 	void RebuildLogBox();
-	/** An autonomous run's score, for the results box and the Results page. */
+	/** An autonomous run's score, for the results box and Drives and bags. */
 	static FString ScoreText(const FFSDSRunResult& R);
 	FString RepoPrompt;
 	TFunction<void(int32)> OnRepoChoice;

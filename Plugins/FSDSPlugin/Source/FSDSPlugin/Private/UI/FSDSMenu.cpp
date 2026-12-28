@@ -285,6 +285,8 @@ void FFSDSMenu::Show(EMode InMode)
 		.EditorState(Editor)
 		.StartInEditor(Mode == EMode::Main && bReturnToEditor)
 		.StartInBags(Mode == EMode::Main && bReturnToBags)
+		.StartInJobs(Mode == EMode::Main && bReturnToJobs)
+		.OnLaunched(FSimpleDelegate::CreateLambda([this]() { bMenuLaunched = true; }))
 		.BagsNote(BagsNote)
 		.BagsNoteError(bBagsNoteError)
 		.OnReplay(FOnFSDSReplayBag::CreateRaw(this, &FFSDSMenu::Replay))
@@ -307,6 +309,7 @@ void FFSDSMenu::Show(EMode InMode)
 	{
 		bReturnToEditor = false;
 		bReturnToBags = false;
+		bReturnToJobs = false;
 		BagsNote.Reset();
 	}
 
@@ -395,6 +398,12 @@ bool FFSDSMenu::Tick(float DeltaTime)
 			UE_LOG(LogTemp, Log, TEXT("FSDS Menu: a session started over RPC; closing the menu"));
 			Hide();
 		}
+		// Jobs launched here: that session may be theirs; come back when the queue is done.
+		if (bMenuLaunched)
+		{
+			bMenuLaunched = false;
+			bAwaitJobs = true;
+		}
 	}
 
 	if (IsOpen() && Mode == EMode::Main)
@@ -402,14 +411,15 @@ bool FFSDSMenu::Tick(float DeltaTime)
 		UpdateOrbit(DeltaTime);
 	}
 	TickStackUp();
+	TickJobWait();
 	TickRebuild();
 	TickReplay();
 	UpdateFrameCap();
 	ThrottleFrame();
 
-	// Settings, Graphics: the view off while the pipeline drives, to give its
-	// GPU and CPU time back (the LiDAR renders on its own). Drawn again
-	// whenever the menu is up, so the box over the run has the scene behind it.
+	// The 3D view is for driving: off behind the menu's pages (they are opaque)
+	// and, if Settings, Graphics says so, while the pipeline drives (the LiDAR
+	// renders on its own). Drawn under the box over a run.
 	{
 		// API control alone isn't driving: the pipeline stack's bridge takes
 		// it as soon as it connects, and holds the car under EBS until a
@@ -417,7 +427,8 @@ bool FFSDSMenu::Tick(float DeltaTime)
 		const AFSDSVehiclePawn* P = Pawn.Get();
 		const bool bHide = FFSDSGraphics::Get().GetSettings().bHideViewWhileAutonomous
 			&& P && P->IsApiControlEnabled() && !P->IsEbsLatched() && !IsOpen();
-		FFSDSGraphics::Get().SetViewDrawn(!bHide);
+		const bool bBehindMenu = IsOpen() && Mode == EMode::Main && !FFSDSGraphics::Get().IsRecommending();
+		FFSDSGraphics::Get().SetViewDrawn(!bHide && !bBehindMenu);
 	}
 
 	// The pipeline stopped the car itself (its watchdog, RES, a failure): the
@@ -472,6 +483,7 @@ bool FFSDSMenu::Tick(float DeltaTime)
 
 void FFSDSMenu::Drive(const FFSDSDriveRequest& Request)
 {
+	bMenuLaunched = bAwaitJobs = false;   // the driver has the sim now
 	if (bRunLive) RecordRun();
 
 	if (Request.bAutonomous)
@@ -530,7 +542,7 @@ void FFSDSMenu::StartAutonomous(const FFSDSDriveRequest& Request, bool bStackTri
 	if (bStartingSession) return;   // already on its way
 	if (IsRebuilding())
 	{
-		if (Widget) Widget->SetMessage(TEXT("The pipeline is being rebuilt (Settings): START when it's done."), true);
+		if (Widget) Widget->SetMessage(TEXT("The pipeline is being rebuilt (Settings): Start when it's done."), true);
 		return;
 	}
 	ComposeDir = FFSDSStackStarter::FindComposeDir();
@@ -581,7 +593,7 @@ void FFSDSMenu::RunSessionSteps(const FFSDSDriveRequest& Request, bool bStackTri
 		if (!Token.IsValid()) return;
 		if (!Stop.Reached())
 		{
-			// Nothing answers: start the stack, then START again.
+			// Nothing answers: start the stack, then Start again.
 			if (!bStackTried && BringUpStack(Req)) return;
 			Fail(FString::Printf(TEXT("Mission Control's backend isn't reachable at %s: start the Docker stack. (%s)"),
 				*Client->GetBaseUrl(), *Stop.Error));
@@ -635,7 +647,7 @@ void FFSDSMenu::RunSessionSteps(const FFSDSDriveRequest& Request, bool bStackTri
 
 namespace StackUpUi
 {
-	// Only what START needs: a plain `up -d` would also build Lichtblick
+	// Only what Start needs: a plain `up -d` would also build Lichtblick
 	// (minutes) and the web UI. Each is built when its image is missing (a
 	// fresh clone), and left as it is otherwise.
 	const TCHAR* Services = TEXT("dv_pipeline_stack mission_control_backend");
@@ -647,7 +659,7 @@ namespace StackUpUi
 
 bool FFSDSMenu::BringUpStack(const FFSDSDriveRequest& Request)
 {
-	// bStartingSession stays set from here on: START is still on its way.
+	// bStartingSession stays set from here on: Start is still on its way.
 	StackUpRequest = Request;
 	DockerOpenedAt = 0.0;
 	bStackProbe = false;
@@ -675,7 +687,7 @@ void FFSDSMenu::StartCompose()
 	{
 		FPlatformProcess::LaunchURL(TEXT("https://www.docker.com/products/docker-desktop/"), nullptr, nullptr);
 		EndStackUp(TEXT("Docker isn't installed: its download page is open in your browser. Install Docker Desktop, "
-			"open it once, then START again."));
+			"open it once, then Start again."));
 		return;
 	}
 	FString Error;
@@ -723,7 +735,7 @@ void FFSDSMenu::RebuildPipeline()
 	ComposeDir = FFSDSStackStarter::FindComposeDir();
 	if (ComposeDir.IsEmpty())
 	{
-		RebuildStatus = TEXT("The team's code isn't on this PC: START with Autonomous offers to get it.");
+		RebuildStatus = TEXT("The team's code isn't on this PC: Start with Autonomous offers to get it.");
 		bRebuildFailed = true;
 		return;
 	}
@@ -735,7 +747,7 @@ void FFSDSMenu::RebuildPipeline()
 	}
 	if (!Rebuilder.IsValid()) Rebuilder = MakeShared<FFSDSStackStarter>();
 	// As tools/refresh-bridge.sh, for both: the code volumes are left, since
-	// START copies the team's code over them before every run.
+	// Start copies the team's code over them before every run.
 	FString Error;
 	if (!Rebuilder->Run(ComposeDir, TEXT("docker compose build dv_pipeline_stack mission_control_backend && "
 		"docker compose up -d --force-recreate dv_pipeline_stack mission_control_backend"), Error))
@@ -759,7 +771,7 @@ void FFSDSMenu::TickRebuild()
 	}
 	if (Rebuilder->ExitCode() == 0)
 	{
-		RebuildStatus = FString::Printf(TEXT("Rebuilt at %s: the next START runs it."), *FDateTime::Now().ToString(TEXT("%H:%M")));
+		RebuildStatus = FString::Printf(TEXT("Rebuilt at %s: the next Start runs it."), *FDateTime::Now().ToString(TEXT("%H:%M")));
 		return;
 	}
 	bRebuildFailed = true;
@@ -813,7 +825,7 @@ void FFSDSMenu::OnRepoChoice(int32 Choice)
 		return;
 	default:
 		if (Widget) Widget->SetRepoPrompt(FString(), nullptr);
-		EndStackUp(TEXT("Autonomous needs the team's code: START again when you want to get it."));
+		EndStackUp(TEXT("Autonomous needs the team's code: Start again when you want to get it."));
 		return;
 	}
 }
@@ -848,7 +860,7 @@ void FFSDSMenu::StartClone(const FString& Dir)
 		if (!FFSDSStackStarter::HasTool(TEXT("winget")))
 		{
 			FPlatformProcess::LaunchURL(TEXT("https://git-scm.com/download/win"), nullptr, nullptr);
-			EndStackUp(TEXT("git isn't installed: its download page is open in your browser. Install it, then START again."));
+			EndStackUp(TEXT("git isn't installed: its download page is open in your browser. Install it, then Start again."));
 			return;
 		}
 		if (!StackStarter->Run(FPlatformProcess::UserTempDir(), TEXT("winget install --id Git.Git -e --source winget "
@@ -975,7 +987,7 @@ void FFSDSMenu::TickStackUp()
 		}
 		FPlatformProcess::LaunchURL(TEXT("https://git-scm.com/download/win"), nullptr, nullptr);
 		EndStackUp(FString::Printf(TEXT("git didn't install (%s): its download page is open in your browser. "
-			"Install it, then START again."), *StackStarter->LastLine().Left(120)));
+			"Install it, then Start again."), *StackStarter->LastLine().Left(120)));
 		return;
 	}
 	case EStackUp::Clone:
@@ -1000,7 +1012,7 @@ void FFSDSMenu::TickStackUp()
 			|| Out.Contains(TEXT("Authentication failed")) || Out.Contains(TEXT("could not read Username")))
 		{
 			EndStackUp(TEXT("GitHub said no: the account you signed in with can't see isc-fs/IFSSIM. Ask to be added "
-				"to the isc-fs organization (or sign in with that account), then START again."));
+				"to the isc-fs organization (or sign in with that account), then Start again."));
 			return;
 		}
 		EndStackUp(FString::Printf(TEXT("git clone failed: %s"), *StackStarter->LastLine().Left(160)));
@@ -1021,7 +1033,7 @@ void FFSDSMenu::TickStackUp()
 			if (FFSDSStackStarter::HostNetworkingOff())
 			{
 				EndStackUp(TEXT("Docker's host networking is off, so the sim can't reach the pipeline. In Docker Desktop: "
-					"Settings, Resources, Network, tick Enable host networking, Apply & restart. Then START again."));
+					"Settings, Resources, Network, tick Enable host networking, Apply & restart. Then Start again."));
 				return;
 			}
 			// Docker Desktop may still have put its window over the sim.
@@ -1053,7 +1065,7 @@ void FFSDSMenu::TickStackUp()
 				StackUpNextTry = Now + StackUpUi::DockerRetryS;
 				return;
 			}
-			EndStackUp(TEXT("Docker didn't start within 3 minutes: open Docker Desktop, then START again."));
+			EndStackUp(TEXT("Docker didn't start within 3 minutes: open Docker Desktop, then Start again."));
 			return;
 		}
 		EndStackUp(FString::Printf(TEXT("docker compose failed: %s"), *StackStarter->LastLine()));
@@ -1137,7 +1149,7 @@ void FFSDSMenu::Replay(const FString& BagDir, const FString& TrackName)
 	if (!FFSDSPipelineView::Get().IsReceiving())
 	{
 		Note(TEXT("Replay needs the Docker stack running: its viz_relay sends the recording to the sim. "
-			"START an autonomous run once (or Settings, Rebuild pipeline), then replay."));
+			"Start an autonomous run once (or Settings, Rebuild pipeline), then replay."));
 		return;
 	}
 	ScanTracks();
@@ -1151,7 +1163,7 @@ void FFSDSMenu::Replay(const FString& BagDir, const FString& TrackName)
 	const FString Repo = FFSDSStackStarter::FindComposeDir();
 	if (Repo.IsEmpty())
 	{
-		Note(TEXT("The IFSSIM repo isn't set: START once to set it up."));
+		Note(TEXT("The IFSSIM repo isn't set: Start once to set it up."));
 		return;
 	}
 
@@ -1255,8 +1267,47 @@ void FFSDSMenu::OnEscape()
 	{
 		// No run of the menu's (a session from Mission Control or the
 		// benchmark, or nothing yet): the front end, without touching the car.
+		bReturnToJobs = bAwaitJobs;
 		Show(EMode::Main);
 	}
+}
+
+void FFSDSMenu::TickJobWait()
+{
+	if (!bAwaitJobs || !Client.IsValid() || bJobsAsked || FPlatformTime::Seconds() < NextJobsAsk) return;
+	bJobsAsked = true;
+	const TWeakPtr<bool> Token = Alive;
+	Client->Get(TEXT("/api/bench/queue"), [this, Token](const FFSDSMcReply& R)
+	{
+		if (!Token.IsValid()) return;
+		bJobsAsked = false;
+		NextJobsAsk = FPlatformTime::Seconds() + 3.0;
+		const TSharedPtr<FJsonObject> O = R.Object();
+		const TArray<TSharedPtr<FJsonValue>>* Jobs = nullptr;
+		if (!bAwaitJobs || !R.Ok() || !O.IsValid() || !O->TryGetArrayField(TEXT("jobs"), Jobs)) return;
+		bool bWorker = false;
+		const TSharedPtr<FJsonObject>* W = nullptr;
+		if (O->TryGetObjectField(TEXT("worker"), W)) (*W)->TryGetBoolField(TEXT("alive"), bWorker);
+		for (const TSharedPtr<FJsonValue>& V : *Jobs)
+		{
+			const TSharedPtr<FJsonObject> J = V->AsObject();
+			if (!J.IsValid()) continue;
+			FString State, Target, Waiting;
+			J->TryGetStringField(TEXT("state"), State);
+			J->TryGetStringField(TEXT("target"), Target);
+			const TSharedPtr<FJsonObject>* St = nullptr;
+			if (J->TryGetObjectField(TEXT("status"), St)) (*St)->TryGetStringField(TEXT("waiting"), Waiting);
+			if (Target == TEXT("runner")) continue;
+			// a queued one the worker can't take yet (the sim is in use) isn't on its way
+			if (State == TEXT("running") || (State == TEXT("queued") && bWorker && Waiting.IsEmpty())) return;
+		}
+		bAwaitJobs = false;
+		if (!IsOpen() && !bRunLive)
+		{
+			bReturnToJobs = true;
+			Show(EMode::Main);
+		}
+	}, 10.f);
 }
 
 void FFSDSMenu::Resume()
@@ -1270,7 +1321,7 @@ void FFSDSMenu::Restart()
 	const FFSDSDriveRequest Again = *Current;
 	if (Again.bAutonomous)
 	{
-		// The Drive page, so the steps of the new start show under START.
+		// The Drive page, so the steps of the new start show under Start.
 		if (bRunLive) RecordRun();
 		bRunLive = false;
 		Hide();
@@ -1392,7 +1443,7 @@ void FFSDSMenu::ThrottleFrame()
 
 void FFSDSMenu::HoldCar()
 {
-	// The car waits under EBS while nobody drives it; START releases it.
+	// The car waits under EBS while nobody drives it; Start releases it.
 	if (AFSDSVehiclePawn* P = Pawn.Get())
 	{
 		P->ActivateEbs();

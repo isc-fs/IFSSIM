@@ -45,7 +45,7 @@ public:
 	/** Whether viz_relay has sent anything in the last two seconds. */
 	bool IsReceiving() const;
 
-	/** A bag replays (the Bags page): the car follows the recorded ground
+	/** A bag replays (Drives and bags): the car follows the recorded ground
 	 *  truth viz_relay forwards, with its physics off, and the view draws
 	 *  without the pipeline driving. EndReplay gives the car its physics back. */
 	void BeginReplay();

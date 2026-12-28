@@ -29,7 +29,7 @@ namespace BagsUi
 	const FLinearColor Bad = FSDSTheme::Bad;
 	const FLinearColor PlainBtn = FSDSTheme::PlainBtn;
 	const FLinearColor GoBtn = FSDSTheme::GoBtn;
-	const FLinearColor Card(1.f, 1.f, 1.f, 0.04f);
+	const FLinearColor Card = FSDSTheme::Card;
 
 	FSlateFontInfo Font(int32 Size, const TCHAR* Weight = TEXT("Regular"))
 	{
@@ -40,6 +40,7 @@ namespace BagsUi
 	{
 		return SNew(SButton)
 			.IsFocusable(false)
+			.ButtonStyle(&FSDSTheme::FlatButton())
 			.ButtonColorAndOpacity(Color)
 			.ContentPadding(FMargin(10.f, 4.f))
 			.HAlign(HAlign_Center)
@@ -78,7 +79,7 @@ void SFSDSBagsPage::Construct(const FArguments& InArgs)
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1.f)
 			[
-				SNew(STextBlock).Text(LOCTEXT("Title", "Bags"))
+				SNew(STextBlock).Text(LOCTEXT("Title", "Bags from autonomous drives"))
 				.Font(BagsUi::Font(20, TEXT("Title"))).ColorAndOpacity(BagsUi::Ink)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 4, 0)

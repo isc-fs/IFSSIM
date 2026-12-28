@@ -40,8 +40,8 @@ PLOTLY_SRI = "sha384-AFNp2MtSm5/oZbEs/J19F/Ah57MEiVsoed8nE3fq2Wnccdl1u/EkyJ9XKKU
 
 # The team's palette (the slide template), as in the benchweb's app.css: (light, dark)
 COLOURS = {
-    "bg": ("#f7f5f1", "#0b1712"), "card": ("#ffffff", "#10211a"), "soft": ("#efece5", "#152a21"),
-    "line": ("#dfdbd2", "#2b4236"), "edge": ("#8c8983", "#7d8a82"), "fg": ("#404040", "#efece5"),
+    "bg": ("#f7f5f1", "#0e1110"), "card": ("#ffffff", "#171b19"), "soft": ("#efece5", "#1e2321"),
+    "line": ("#dfdbd2", "#2e3532"), "edge": ("#8c8983", "#7d8a82"), "fg": ("#404040", "#efece5"),
     "title": ("#064229", "#ffffff"), "muted": ("#66635d", "#a9a69d"),
     "ok": ("#147a3b", "#5ccb7a"), "warn": ("#9a4a00", "#f0a35e"), "bad": ("#b3261e", "#ff8a80"),
     "s1": ("#1f7a4d", "#35a872"), "s2": ("#a63d8f", "#cf66b4"), "s3": ("#8a7a00", "#a8960f"),

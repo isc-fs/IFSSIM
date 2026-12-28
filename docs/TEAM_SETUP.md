@@ -96,17 +96,20 @@ All in the sim, no web page or terminal:
 
 ## Updating the sim
 
-Settings, UPDATES. The sim checks the repo's GitHub Releases when it starts
-and says on the main menu when a newer build is out.
+The menu's **Releases** page. The sim checks the repo's GitHub Releases when it
+starts and says in the top bar when a newer build is out. The page shows this
+build, the newest one, the commits between them and which zips each release has;
+**Open download page** opens the newest on GitHub.
 
 - **Builds**: **Stable** (the default) gets the tagged releases; **Latest**
   gets the last build of `dev`, newer but less tested.
+- Only Windows updates itself; on Linux and macOS, download the zip.
 - **Update and restart** downloads it, restarts the sim into it and keeps the
   build you had next to it (`<folder>-previous`): **Back to the previous
   build** returns to it. A `settings.json` you changed in the sim's folder is
   kept as `settings.previous.json`, and tracks you added there come along.
 - The sim compares the team's code with the commit it was built from
-  (Settings, PIPELINE CODE). When your copy is older, has no changes and is
+  (Settings, Pipeline code). When your copy is older, has no changes and is
   on `dev`, **Bring the stack in step** moves it forward and rebuilds. The
   pipeline moves with it only when you haven't touched it: a branch of your
   own or any change in `pipeline/` stays exactly as it is. Otherwise it only

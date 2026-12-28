@@ -420,15 +420,18 @@ def _cards(checks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dic
     def replay(bench: str, body: dict[str, Any]) -> dict[str, Any]:
         return {"benchmarks": {bench: copy.deepcopy(body)}}
 
-    cards = [{"id": k, "group": "drive", "title": title, "sub": sub, "spec": mission(k, name, 3, True)}
-             for k, name, title, sub in _MISSIONS]
-    cards += [{"id": k, "group": "replay", "title": title, "sub": sub, "spec": replay(bench, body)}
+    # check: what decides its result on the benchweb (cart.js kindCheck)
+    cards = [{"id": k, "group": "drive", "title": title, "sub": sub, "check": "planning-control",
+              "spec": mission(k, name, 3, True)} for k, name, title, sub in _MISSIONS]
+    cards += [{"id": k, "group": "replay", "title": title, "sub": sub,
+               "check": {"per": "perception"}.get(k, k), "spec": replay(bench, body)}
               for k, title, sub, bench, body in _REPLAYS]
 
     def bundle(title: str, runs: int, extra: list[tuple[str, dict]]) -> dict[str, Any]:
-        items = [{"title": t, "spec": mission(k, name, runs, False)} for k, name, t, _ in _MISSIONS]
-        items += [{"title": t, "spec": replay(bench, body)} for _, t, _, bench, body in _REPLAYS[:2]]
-        items += [{"title": t, "spec": spec} for t, spec in extra]
+        items = [{"title": t, "check": "planning-control", "spec": mission(k, name, runs, False)} for k, name, t, _ in _MISSIONS]
+        items += [{"title": t, "check": {"per": "perception"}.get(k, k), "spec": replay(bench, body)}
+                  for k, t, _, bench, body in _REPLAYS[:2]]
+        items += [{"title": t, "spec": spec} | ({"check": "timing"} if t == "Timing" else {}) for t, spec in extra]
         return {"title": title, "items": items}
 
     timing = ("Timing", replay("car_timing", {}))
