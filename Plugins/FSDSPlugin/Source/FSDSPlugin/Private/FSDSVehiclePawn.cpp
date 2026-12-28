@@ -4,6 +4,7 @@
 #include "FSDSGameMode.h"
 #include "UI/FSDSLauncher.h"
 #include "UI/FSDSHud.h"
+#include "UI/FSDSRunnerLink.h"
 #include "GameFramework/PlayerController.h"
 #include "FSDSRandom.h"
 #include "Environment/FSDSWorldActor.h"
@@ -2039,16 +2040,23 @@ void AFSDSVehiclePawn::OnToggleLauncher()
 	}
 }
 
+// A team job has the sim (menu closed with "Watch it"): the keyboard and gamepad don't touch the car.
+static bool TeamJobHasCar()
+{
+	const FFSDSRunnerLink& Link = FFSDSRunnerLink::Get();
+	return Link.Using() && !Link.IsHolding();
+}
+
 void AFSDSVehiclePawn::OnThrottleInput(float Value)
 {
-	if (bEbsLatched) return;
+	if (bEbsLatched || TeamJobHasCar()) return;
 	if (!bApiControlEnabled)
 		CurrentControls.Throttle = FMath::Clamp(Value, -1.f, 1.f);
 }
 
 void AFSDSVehiclePawn::OnSteeringInput(float Value)
 {
-	if (bEbsLatched) return;
+	if (bEbsLatched || TeamJobHasCar()) return;
 	if (!bApiControlEnabled)
 		CurrentControls.Steering = FMath::Clamp(Value, -1.f, 1.f);
 }
@@ -2060,20 +2068,20 @@ void AFSDSVehiclePawn::OnBrakeInput(float Value)
 	// force is motor regen (rear axle). EBS is a separate latched channel
 	// (handbrake binding above), and front-axle deceleration only comes
 	// from aero drag.
-	if (bEbsLatched) return;
+	if (bEbsLatched || TeamJobHasCar()) return;
 	if (!bApiControlEnabled)
 		CurrentControls.Regen = FMath::Clamp(Value, 0.f, 1.f);
 }
 
 void AFSDSVehiclePawn::OnHandbrakePressed()
 {
-	if (bEbsLatched) return;
+	if (bEbsLatched || TeamJobHasCar()) return;
 	if (!bApiControlEnabled) CurrentControls.bHandbrake = true;
 }
 
 void AFSDSVehiclePawn::OnHandbrakeReleased()
 {
-	if (bEbsLatched) return;
+	if (bEbsLatched || TeamJobHasCar()) return;
 	if (!bApiControlEnabled) CurrentControls.bHandbrake = false;
 }
 
