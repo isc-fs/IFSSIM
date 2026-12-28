@@ -94,6 +94,10 @@ private:
 		TSharedPtr<FJsonObject> Base, Draft;
 		TArray<FString> Overrides;
 		bool bOwn = false, bNameTouched = false, bEdited = false;
+		/** Its check while another item is open: of which spec, and what it said. */
+		FString CheckedKey;
+		bool bCheckDone = false, bCheckOk = false;
+		TArray<FString> Needs, Errors;
 	};
 	struct FPart { FString Status, Reason; };
 	/** A benchweb runner: what the Target choice and, when picked, the component boxes read. */
@@ -146,6 +150,7 @@ private:
 	void Edited();
 	/** What is queued: the draft, its name and the chosen override files merged in. */
 	TSharedRef<FJsonObject> BuildSpec() const;
+	TSharedRef<FJsonObject> BuildSpec(const TSharedPtr<FJsonObject>& From, const TArray<FString>& Picked, const FString& Name) const;
 	FString SpecName() const;
 	/** settings.pipeline_on of the benchmarks that have it: bench_pc unless set. */
 	FString PipelineOn() const;
@@ -216,6 +221,8 @@ private:
 	EBox BoxState(const FString& Part, FString* Why = nullptr) const;
 	/** What the draft needs that this machine never has; empty if nothing. */
 	FString NeverHere() const;
+	/** Checks the cart's other items, each again whenever its spec changes. */
+	void CheckOthers();
 	const TArray<FString>& Needs() const;
 	bool CanQueue() const;
 	static FString RepoDir();

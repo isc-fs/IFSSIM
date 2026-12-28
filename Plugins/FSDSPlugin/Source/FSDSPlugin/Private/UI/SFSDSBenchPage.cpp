@@ -582,7 +582,8 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 								FSDSUi::Text(TAttribute<FText>::CreateLambda([this]() { return DetailText(); }), 10,
 									TAttribute<FSlateColor>::CreateLambda([this]()
 									{
-										return FSlateColor(Cart.Num() == 0 || (bCheckOk && NeverHere().IsEmpty()) ? FSDSTheme::Muted : FSDSTheme::Bad);
+										return FSlateColor(Cart.Num() == 0 || (bCheckOk && NeverHere().IsEmpty()
+											&& !Cart.ContainsByPredicate([](const FCartItem& I) { return I.bCheckDone && !I.bCheckOk; })) ? FSDSTheme::Muted : FSDSTheme::Bad);
 									}))
 							]
 							+ SVerticalBox::Slot().AutoHeight()
@@ -655,7 +656,7 @@ FText SFSDSBenchPage::MachineText() const
 	const FRunner* R = CurrentRunner();
 	const FString Where = bRunner && R ? R->Name : FString(TEXT("This PC"));
 	const FString Never = NeverHere();
-	if (!Never.IsEmpty()) return FText::FromString(FString::Printf(TEXT("%s can't run it: %s."), *Where, *Never));
+	if (!Never.IsEmpty()) return FText::FromString(FString::Printf(TEXT("%s can't run %s."), *Where, *Never));
 	for (const FString& P : Needs())
 	{
 		FString Why;
@@ -678,6 +679,11 @@ FText SFSDSBenchPage::DetailText() const
 	if (Cart.IsValidIndex(OpenItem) && bChecked && CheckDueAt <= 0.0 && !bCheckOk)
 	{
 		for (const FString& E : CheckErrors) Out.Add(Cart[OpenItem].Title + TEXT(": ") + BenchUi::Pretty(E));
+	}
+	for (int32 i = 0; i < Cart.Num(); ++i)
+	{
+		if (i == OpenItem || !Cart[i].bCheckDone || Cart[i].bCheckOk) continue;
+		for (const FString& E : Cart[i].Errors) Out.Add(Cart[i].Title + TEXT(": ") + BenchUi::Pretty(E));
 	}
 	if (Out.Num() == 0)
 	{
@@ -1179,8 +1185,13 @@ void SFSDSBenchPage::FillBags()
 
 TSharedRef<FJsonObject> SFSDSBenchPage::BuildSpec() const
 {
-	const TSharedPtr<FJsonObject> S = BenchUi::Copy(Draft);
-	S->SetStringField(TEXT("name"), SpecName());
+	return BuildSpec(Draft, ChosenOverrides, SpecName());
+}
+
+TSharedRef<FJsonObject> SFSDSBenchPage::BuildSpec(const TSharedPtr<FJsonObject>& From, const TArray<FString>& Picked, const FString& Name) const
+{
+	const TSharedPtr<FJsonObject> S = BenchUi::Copy(From);
+	S->SetStringField(TEXT("name"), Name);
 	if (CartCode.Num() > 0)
 	{
 		const TSharedPtr<FJsonObject>* Have = nullptr;
@@ -1188,14 +1199,14 @@ TSharedRef<FJsonObject> SFSDSBenchPage::BuildSpec() const
 		for (const TPair<FString, FString>& KV : CartCode) Code2->SetStringField(KV.Key, KV.Value);
 		S->SetObjectField(TEXT("code"), Code2);
 	}
-	if (ChosenOverrides.Num() > 0)
+	if (Picked.Num() > 0)
 	{
 		const TSharedPtr<FJsonObject>* Have = nullptr;
 		const TSharedPtr<FJsonObject> Pipeline = S->TryGetObjectField(TEXT("pipeline"), Have) ? *Have : MakeShared<FJsonObject>();
 		// in the order they were picked: a later file wins, as run_spec.py merges files
-		for (const FString& Name : ChosenOverrides)
+		for (const FString& File : Picked)
 		{
-			const FOverride* O = Overrides.FindByPredicate([&Name](const FOverride& X) { return X.Name == Name; });
+			const FOverride* O = Overrides.FindByPredicate([&File](const FOverride& X) { return X.Name == File; });
 			if (!O || !O->Pipeline.IsValid()) continue;
 			for (const auto& Comp : O->Pipeline->Values)
 			{
@@ -2416,13 +2427,19 @@ const TArray<FString>& SFSDSBenchPage::Needs() const
 
 FString SFSDSBenchPage::NeverHere() const
 {
+	// every item in the cart, named: "Release: virtual boards (IFS-vHIL not found)"
 	TArray<FString> Out;
-	for (const FString& Part : Needs())
+	for (int32 i = 0; i < Cart.Num(); ++i)
 	{
-		FString Why;
-		if (BoxState(Part, &Why) == EBox::Never) Out.Add(Why.IsEmpty() ? Part : Why);
+		TArray<FString> Whys;
+		for (const FString& Part : i == OpenItem ? Needs() : Cart[i].Needs)
+		{
+			FString Why;
+			if (BoxState(Part, &Why) == EBox::Never) Whys.Add(Why.IsEmpty() ? Part : Why);
+		}
+		if (Whys.Num() > 0) Out.Add(Cart[i].Title + TEXT(" (") + FString::Join(Whys, TEXT("; ")) + TEXT(")"));
 	}
-	return FString::Join(Out, TEXT("; "));
+	return FString::Join(Out, TEXT(", "));
 }
 
 bool SFSDSBenchPage::CanQueue() const
@@ -2435,6 +2452,10 @@ bool SFSDSBenchPage::CanQueue() const
 	}
 	// Without the manifest the specs go as they are, and the worker checks them.
 	if (!bManifestKnown || !ManifestError.IsEmpty() || !Cart.IsValidIndex(OpenItem)) return true;
+	for (int32 i = 0; i < Cart.Num(); ++i)
+	{
+		if (i != OpenItem && !(Cart[i].bCheckDone && Cart[i].bCheckOk)) return false;
+	}
 	return CheckDueAt <= 0.0 && bChecked && bCheckOk;
 }
 
@@ -2455,6 +2476,7 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 		FetchPresets();
 		FetchManifest();
 		NextQueue = NextRig = NextMachineCheck = NextBw = NextRunners = 0.0;
+		for (FCartItem& I : Cart) I.CheckedKey.Reset();
 	}
 	bWasActive = bActive;
 	if (!bActive)
@@ -2471,6 +2493,7 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 	if (bBwSigning && T >= NextSignInPoll) PollSignIn();
 	if (T >= NextRig && !bRunner) FetchRig();
 	if (CheckDueAt > 0.0 && T >= CheckDueAt) Check();
+	CheckOthers();
 	return EActiveTimerReturnType::Continue;
 }
 
@@ -2761,6 +2784,46 @@ void SFSDSBenchPage::Check()
 		O->TryGetNumberField(TEXT("jobs"), Self->CheckJobs);
 		if (!O->TryGetNumberField(TEXT("runs"), Self->CheckRuns)) Self->CheckRuns = Self->CheckJobs;   // an older backend
 	});
+}
+
+void SFSDSBenchPage::CheckOthers()
+{
+	if (!Client.IsValid() || !bManifestKnown || bLaunching) return;
+	for (int32 i = 0; i < Cart.Num(); ++i)
+	{
+		FCartItem& I = Cart[i];
+		if (i == OpenItem || !I.Draft.IsValid()) continue;
+		const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+		Body->SetObjectField(TEXT("spec"), BuildSpec(I.Draft, I.Overrides, I.Title));
+		FString Key;
+		FJsonSerializer::Serialize(Body, TJsonWriterFactory<>::Create(&Key));
+		if (Key == I.CheckedKey) continue;
+		I.CheckedKey = Key;
+		I.bCheckDone = false;
+		TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
+		Client->Post(TEXT("/api/bench/check"), Body, [Weak, Key](const FFSDSMcReply& R)
+		{
+			TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
+			if (!Self.IsValid()) return;
+			const TSharedPtr<FJsonObject> O = R.Object();
+			for (FCartItem& Item : Self->Cart)
+			{
+				if (Item.CheckedKey != Key) continue;
+				Item.bCheckDone = true;
+				Item.bCheckOk = false;
+				Item.Needs.Reset();
+				Item.Errors.Reset();
+				if (!O.IsValid() || !O->HasField(TEXT("errors")))
+				{
+					Item.Errors.Add(Self->Unreachable(TEXT("Couldn't check it"), R));
+					continue;
+				}
+				O->TryGetBoolField(TEXT("ok"), Item.bCheckOk);
+				O->TryGetStringArrayField(TEXT("errors"), Item.Errors);
+				O->TryGetStringArrayField(TEXT("needs"), Item.Needs);
+			}
+		});
+	}
 }
 
 void SFSDSBenchPage::FetchOwnPresets()
