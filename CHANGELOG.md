@@ -12,6 +12,12 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Added
+
+- **A benchmark records which sim build it drove:** `manifest.json` `code.sim_build` has the source commit and dirty
+  flag from the build's `build.json` (`tools/build_info.sh`), asked of the running sim (`getBuildInfo`). A build made
+  before this, or without the file, is `"not recorded"`. Needs a new sim build made with the file written.
+
 ### Fixed
 
 - **Sim menu:** Benchmarks shows why a run can't be queued, not "Couldn't check it: the backend said no"; Settings

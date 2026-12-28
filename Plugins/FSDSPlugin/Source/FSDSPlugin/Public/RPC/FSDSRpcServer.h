@@ -149,6 +149,8 @@ private:
 	AFSDSReferee* Referee = nullptr;
 	UWorld* World = nullptr;
 	FString SettingsString;
+	/** The packaged build's build.json on one line, read at Start(); empty without one. */
+	FString BuildInfoString;
 	class FFSDSUdpBroadcaster* UdpBroadcaster = nullptr;
 
 	// Start-gate pose set by loadTrack when car_aligned=true. Returned by

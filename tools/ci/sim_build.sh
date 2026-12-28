@@ -47,12 +47,17 @@ needs_package() {
 }
 
 package() {
+  # what the build starts from (tools/build_info.sh)
+  local info
+  info="$(tools/build_info.sh)" || info=""
+  rm -f "$STAGE/Linux/build.json"
   # Lowest CPU priority: the build shares the box with Flamenco renders.
   nice -n 19 "$UE5_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
     -project="$PWD/IFSSIM.uproject" -platform=Linux \
     -configuration=Development -clientconfig=Development \
     -build -cook -iterate -stage -pak -iostore -compressed -noeditor \
     -unattended -nop4 -utf8output -stagingdirectory="$STAGE"
+  if [ -n "$info" ]; then printf '%s\n' "$info" > "$STAGE/Linux/build.json"; fi
 }
 
 # Copies the new build to $SHARED/dev-<commit> and points $SHARED/dev at it in

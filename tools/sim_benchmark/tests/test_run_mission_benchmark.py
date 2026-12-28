@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 import socketserver
 import subprocess
 import sys
@@ -30,7 +31,9 @@ class FakeWorld:
         sim_step=None,
         assi=None,
         dies_after=None,
+        build=None,
     ):
+        self.build = build  # the sim's build.json; None: a build that can't say
         # referee polls after which the sim is dead: it stops answering, and Mission Control's
         # state keeps only what comes from the ROS side
         self.dies_after = dies_after
@@ -139,7 +142,9 @@ def serve_sim(world: FakeWorld) -> tuple[str, int]:
             world.calls.append(f"SIM {line}")
             if world.dead:
                 return
-            if line == "getStartGatePose":
+            if line == "getBuildInfo":
+                out = world.build or {"error": "unknown method"}
+            elif line == "getStartGatePose":
                 out = {
                     "x": 10.0,
                     "y": 0.0,
@@ -358,6 +363,7 @@ def test_a_run_on_the_bench_pc_writes_what_the_sim_pages_read(
     assert man["job_type"] == "sim_e2e" and man["mock"] is False
     assert man["referee"]["bFinished"] and man["referee"]["Laps"] == [30.0, 31.0]
     assert man["code"]["pipeline"]["ran_on"] == "bench_pc"
+    assert man["code"]["sim_build"] == {"id": "not recorded", "plugin_sha": ""}
     assert "own stack" in man["code"]["pipeline"]["sha_source"]
     assert (
         res["race/finished"] == 1
@@ -1299,3 +1305,46 @@ def test_the_probe_notes_arrivals_and_stops_with_the_recorder(tmp_path, world, d
     assert json.loads(doc.read_text())["scans"]["rows"][0][-1] == 30
     assert any(c[0] == "exec" and "latency_probe.py /tmp" in c[-1] for c in docker.calls)
     assert all("kill -INT $q" in k[-1] for k in _kills(docker))
+
+
+@pytest.mark.parametrize(
+    "reply, sha, id_",
+    [
+        ({"commit": "0123456789ab", "dirty": False}, "0123456789ab", "0123456789ab"),
+        ({"commit": "0123456789ab", "dirty": True}, "0123456789ab", "0123456789ab+dirty"),
+        ({"error": "unknown method"}, "", "not recorded"),
+        ({"error": "no build.json"}, "", "not recorded"),
+        ({"commit": "unknown"}, "", "not recorded"),
+        ({"commit": "0123456789ab"}, "0123456789ab", "0123456789ab"),
+    ],
+)
+def test_sim_build_comes_from_the_running_build(reply, sha, id_):
+    sim = rmb.Sim(*serve_sim(FakeWorld(build=reply)))
+    got = sim.build_info()
+    assert (got["plugin_sha"], got["id"]) == (sha, id_)
+
+
+def test_build_info_script(tmp_path):
+    """tools/build_info.sh, in a throwaway repo: clean, then dirty."""
+    (tmp_path / "tools").mkdir()
+    shutil.copy(Path(rmb.__file__).parents[1] / "build_info.sh", tmp_path / "tools")
+
+    def git(*a):
+        return subprocess.run(
+            ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    def info():
+        r = subprocess.run(["bash", str(tmp_path / "tools" / "build_info.sh")],
+                           check=True, capture_output=True, text=True)
+        return json.loads(r.stdout)
+
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "c")
+    got = info()
+    assert got["commit"] == git("rev-parse", "--short=12", "HEAD") and got["dirty"] is False
+    (tmp_path / "Source").mkdir()
+    (tmp_path / "Source" / "new.cpp").write_text("x")
+    assert info()["dirty"] is True
