@@ -626,7 +626,7 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 		+ SWidgetSwitcher::Slot()
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left) [ FSDSUi::LinkButton(LOCTEXT("BackToLaunch", "< Launch"), [this]() { Tab = 0; }) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left) [ FSDSUi::LinkButton(LOCTEXT("BackToLaunch", "< Launch"), [this]() { Tab = 0; }, 10, false) ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
 			[
 				SNew(SHorizontalBox)

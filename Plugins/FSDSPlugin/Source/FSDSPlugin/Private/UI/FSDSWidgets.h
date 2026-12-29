@@ -56,8 +56,9 @@ namespace FSDSUi
 			];
 	}
 
-	/** Text that does something when clicked. */
-	inline TSharedRef<SButton> LinkButton(const TAttribute<FText>& Value, TFunction<void()> OnClick, int32 Size = 10)
+	/** Text that does something when clicked. bWrap false for a short one in an auto-sized slot, which
+	 *  wrapping would break in two at a scale below 1. */
+	inline TSharedRef<SButton> LinkButton(const TAttribute<FText>& Value, TFunction<void()> OnClick, int32 Size = 10, bool bWrap = true)
 	{
 		return SNew(SButton)
 			.IsFocusable(false)
@@ -65,7 +66,7 @@ namespace FSDSUi
 			.ContentPadding(FMargin(0.f, 2.f))
 			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
 			[
-				SNew(STextBlock).Text(Value).Font(FSDSTheme::Font(Size, TEXT("Bold"))).ColorAndOpacity(FSDSTheme::Link).AutoWrapText(true)
+				SNew(STextBlock).Text(Value).Font(FSDSTheme::Font(Size, TEXT("Bold"))).ColorAndOpacity(FSDSTheme::Link).AutoWrapText(bWrap)
 			];
 	}
 

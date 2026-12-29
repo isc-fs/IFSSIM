@@ -697,7 +697,7 @@ void SFSDSJobsPage::RebuildList()
 void SFSDSJobsPage::RebuildDetail()
 {
 	const FJob* J = Find(OpenId);
-	Body->AddSlot().AutoHeight().HAlign(HAlign_Left) [ FSDSUi::LinkButton(LOCTEXT("Back", "< Jobs"), [this]() { ShowList(); }) ];
+	Body->AddSlot().AutoHeight().HAlign(HAlign_Left) [ FSDSUi::LinkButton(LOCTEXT("Back", "< Jobs"), [this]() { ShowList(); }, 10, false) ];
 	Body->AddSlot().AutoHeight() [ FSDSUi::Title(FText::FromString(J ? J->Name : OpenId)) ];
 	TArray<FString> Sub;
 	if (J) Sub = { J->bTeam ? TEXT("benchweb job for this PC") : TEXT("This PC"), J->RequestedBy, FSDSUi::When(J->Created), J->State };
