@@ -319,6 +319,13 @@ def test_the_queue_has_the_local_and_the_benchweb_jobs_together(signed_in, tmp_p
     assert next(j for j in q["jobs"] if j["id"] == local)["target"] == "local"
 
 
+def test_an_uploaded_local_run_is_listed_once(signed_in, tmp_path):
+    local = bq.launch(SPEC, "local", requested_by="me")["id"]
+    bq.launch(SPEC, "runner", runner=1)  # bw-40, taken here as the local run's upload
+    bw.kept_file(tmp_path, local).write_text(json.dumps({"job": 40, "url": f"{URL}/jobs/40"}))
+    assert [j["id"] for j in bq.queue()["jobs"]] == [local]
+
+
 def test_the_queue_without_a_sign_in_is_the_local_one(web):
     bq.launch(SPEC, "local")
     q = bq.queue()

@@ -901,6 +901,9 @@ def queue(limit: int = 50) -> dict[str, Any]:
         except _bw.LinkError as e:
             out["benchweb"]["error"] = str(e)
             remote = []
+        # an uploaded local run is listed once, as the local one (it links to the benchweb)
+        uploaded = {k["job"] for k in kept.values()}
+        remote = [j for j in remote if j["benchweb_job"] not in uploaded]
         for j in remote:
             fox = _bw.foxglove_state(j["id"])
             if fox is not None:
