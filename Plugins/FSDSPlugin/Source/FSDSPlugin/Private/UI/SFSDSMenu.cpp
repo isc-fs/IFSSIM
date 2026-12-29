@@ -1,5 +1,7 @@
 #include "UI/SFSDSMenu.h"
 
+#include "HAL/CriticalSection.h"
+
 #include "UI/FSDSRunnerLink.h"
 #include "UI/FSDSTheme.h"
 
@@ -349,7 +351,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 /** Whether another copy of the sim was running when this one first asked. */
 static bool AnotherSimIsRunning()
 {
-	static FPlatformProcess::FSystemWideCriticalSection Only(TEXT("IFSSIM-sim"), FTimespan::Zero());
+	static FSystemWideCriticalSection Only(TEXT("IFSSIM-sim"), FTimespan::Zero());
 	return !Only.IsValid();
 }
 
