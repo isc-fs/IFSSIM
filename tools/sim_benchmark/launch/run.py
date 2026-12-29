@@ -336,6 +336,21 @@ def run_queued(
             remove_pipeline_worktree(m, tree)
 
 
+def _why(log: Path, start: int, rc: int) -> str:
+    """One line on why a job failed, for the queue's row: the benchmark's last "error:" in
+    what it added to the log, else how it ended."""
+    try:
+        with log.open("rb") as f:
+            f.seek(start)
+            lines = f.read().decode(errors="replace").splitlines()
+    except OSError:
+        lines = []
+    for line in reversed(lines):
+        if line.startswith("error: "):
+            return line[len("error: "):].strip()
+    return "timed out" if rc == 124 else f"failed (exit {rc}): see the log"
+
+
 def _run_jobs(
     m: mf.Manifest, j: dict[str, Any], spec: dict[str, Any], jobs: list[Any], d: Path,
     env: dict[str, str], on_tick: Callable[[], None],
@@ -349,7 +364,7 @@ def _run_jobs(
     )
     origin = where_and_who() | {"requested_by": j.get("requested_by") or _me()}
     trigger = j.get("trigger") or "local"
-    failed = 0
+    failed, why = 0, None
     for i, job in enumerate(jobs, 1):
         rec = job.record(spec) | {
             "job_id": f"{trigger}:{jid}/{i}",
@@ -367,21 +382,25 @@ def _run_jobs(
                 lq.set_state(m.results, jid, progress=p)
             return lq.cancel_requested(m.results, jid)
 
+        log = d / "worker.log"
+        start = log.stat().st_size if log.is_file() else 0
         rc = execute(
-            m, rec, d / str(i), log=d / "worker.log", should_stop=stop,
+            m, rec, d / str(i), log=log, should_stop=stop,
             env={**env, ENV_PROGRESS: str(progress)},
         )
         last = lq.read_json(progress)  # a job may end before its first check
         if rc == 130 and lq.cancel_requested(m.results, jid):
             lq.set_state(m.results, jid, state="cancelled", ended=lq.now(), exit=130)
             return "cancelled"
-        failed += rc != 0
+        if rc != 0:
+            failed += 1
+            why = why or _why(log, start, rc)
         lq.set_state(
             m.results, jid, done=i, failed_jobs=failed,
             **({"progress": last} if last is not None else {}),
         )
     final = "done" if failed == 0 else "failed"
-    lq.set_state(m.results, jid, state=final, ended=lq.now(), current=None)
+    lq.set_state(m.results, jid, state=final, ended=lq.now(), current=None, error=why)
     return final
 
 

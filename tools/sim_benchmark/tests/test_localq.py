@@ -34,6 +34,8 @@ p = os.environ.get("BENCH_PROGRESS_FILE")
 if p:
     Path(p).write_text(json.dumps({"fraction": 0.5, "detail": "half way"}))
 time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
+if os.environ.get("FAKE_SAYS"):
+    print("error: " + os.environ["FAKE_SAYS"], flush=True)
 sys.exit(int(os.environ.get("FAKE_RC", "0")))
 """
 
@@ -131,6 +133,12 @@ def test_a_failed_benchmark_fails_the_spec(m, monkeypatch):
     run.work(m, once=True, check_rig=lambda: READY_RIG)
     st = lq.job(m.results, jid)["status"]
     assert st["state"] == "failed" and st["failed_jobs"] == 1
+    assert st["error"] == "failed (exit 3): see the log"
+
+    monkeypatch.setenv("FAKE_SAYS", "another pipeline stack is running")
+    jid = lq.enqueue(m.results, spec(), requested_by="alice")
+    run.work(m, once=True, check_rig=lambda: READY_RIG)
+    assert lq.job(m.results, jid)["status"]["error"] == "another pipeline stack is running"
 
 
 def test_a_spec_the_manifest_refuses_fails_with_the_reason(m):

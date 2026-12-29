@@ -921,6 +921,13 @@ FString SFSDSBenchPage::CodeRef(const FString& Repo) const
 	return CartCode.FindRef(Repo);
 }
 
+/** A ref as a card shows it: a pinned commit's 40 characters don't break, so eight of them. */
+static FString ShortRef(const FString& Ref)
+{
+	int32 At = INDEX_NONE;
+	return Ref.FindChar(TEXT('@'), At) && Ref.Len() - At - 1 > 12 ? Ref.Left(At + 9) : Ref;
+}
+
 void SFSDSBenchPage::SetCodeRef(const FString& Repo, const FString& Ref)
 {
 	if (CartCode.FindRef(Repo) == Ref) return;
@@ -1211,7 +1218,11 @@ TSharedRef<FJsonObject> SFSDSBenchPage::BuildSpec(const TSharedPtr<FJsonObject>&
 	{
 		const TSharedPtr<FJsonObject>* Have = nullptr;
 		const TSharedPtr<FJsonObject> Code2 = S->TryGetObjectField(TEXT("code"), Have) ? *Have : MakeShared<FJsonObject>();
-		for (const TPair<FString, FString>& KV : CartCode) Code2->SetStringField(KV.Key, KV.Value);
+		for (const TPair<FString, FString>& KV : CartCode)
+		{
+			// a local run uses this sim: a pinned IFSSIM is for a runner, and would only misname the run
+			if (bRunner || KV.Key != TEXT("ifssim")) Code2->SetStringField(KV.Key, KV.Value);
+		}
 		S->SetObjectField(TEXT("code"), Code2);
 	}
 	if (Picked.Num() > 0)
@@ -1693,21 +1704,21 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeComponents()
 		const FString Ref = CodeRef(TEXT("ifssim"));
 		if (Ref.IsEmpty() && bRunner) return FString(TEXT("IFSSIM: your working copy, snapshotted when you queue (uncommitted files too)"));
 		if (Ref.IsEmpty()) return Here();
-		return bRunner ? FString::Printf(TEXT("IFSSIM %s, checked out on the runner"), *Ref)
-			: FString::Printf(TEXT("%s (IFSSIM %s is for a runner: a local run uses this sim)"), *Here(), *Ref);
+		return bRunner ? FString::Printf(TEXT("IFSSIM %s, checked out on the runner"), *ShortRef(Ref))
+			: FString::Printf(TEXT("%s (IFSSIM %s is for a runner: a local run uses this sim)"), *Here(), *ShortRef(Ref));
 	};
 	TSharedRef<SWidget> SimExtra = SNew(SBox)
 		.Visibility_Lambda([this]() { return bRunner ? EVisibility::Visible : EVisibility::Collapsed; })
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+			SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f))
+			+ SWrapBox::Slot()
 			[
 				BenchUi::Button(LOCTEXT("ChangeSimVersion", "Change version"), BenchUi::PlainBtn, [this, Title = SimCode.Label]()
 				{
 					OpenPicker(Title, IfssimRepo, CodeRef(TEXT("ifssim")), [this](const FString& Ref) { SetCodeRef(TEXT("ifssim"), Ref); });
 				}, TAttribute<bool>::CreateLambda([this]() { return !IfssimRepo.IsEmpty(); }))
 			]
-			+ SHorizontalBox::Slot().AutoWidth()
+			+ SWrapBox::Slot()
 			[
 				SNew(SBox).Visibility_Lambda([this]() { return CodeRef(TEXT("ifssim")).IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 				[
@@ -1726,15 +1737,15 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeComponents()
 	if (CanPickPipeline()) PipeExtra->AddSlot().AutoHeight() [ MakePipelineChoice() ];
 	PipeExtra->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
 	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+		SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f))
+		+ SWrapBox::Slot()
 		[
 			BenchUi::Button(LOCTEXT("ChangeVersion", "Change version"), BenchUi::PlainBtn, [this]()
 			{
 				OpenPicker(BenchUi::SpecField(TEXT("code.pipeline")).Label, PipelineRepo, CodeRef(TEXT("pipeline")), [this](const FString& Ref) { SetCodeRef(TEXT("pipeline"), Ref); });
 			}, TAttribute<bool>::CreateLambda([this]() { return !PipelineRepo.IsEmpty(); }))
 		]
-		+ SHorizontalBox::Slot().AutoWidth()
+		+ SWrapBox::Slot()
 		[
 			SNew(SBox).Visibility_Lambda([this]() { return CodeRef(TEXT("pipeline")).IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 			[
@@ -1746,7 +1757,7 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeComponents()
 	{
 		const FString Ref = CodeRef(TEXT("pipeline"));
 		if (Ref.IsEmpty() && bRunner) return FString(TEXT("IFS09: your working copy's pipeline/, snapshotted when you queue"));
-		return Ref.IsEmpty() ? Here() : FString::Printf(TEXT("IFS09 %s, fetched when the run starts (not this checkout's pipeline/)"), *Ref);
+		return Ref.IsEmpty() ? Here() : FString::Printf(TEXT("IFS09 %s, fetched when the run starts (not this checkout's pipeline/)"), *ShortRef(Ref));
 	};
 	Boxes->AddSlot()
 	[
@@ -2521,8 +2532,6 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 	bWasActive = bActive;
 	if (!bActive)
 	{
-		// the top bar shows the benchweb sign-in
-		if (T >= NextBw) { FetchBenchweb(); NextBw = T + 30.0; }
 		return EActiveTimerReturnType::Continue;
 	}
 	// The worker checks the machine every minute; without one, the page does.
@@ -3061,6 +3070,14 @@ void SFSDSBenchPage::PickTarget(int32 Id)
 	RebuildSetup();
 	RebuildTarget();
 	Edited();
+}
+
+void SFSDSBenchPage::PollSignInShown()
+{
+	const double T = FPlatformTime::Seconds();
+	if (IsActive.Get(true) || T < NextBw) return;
+	FetchBenchweb();
+	NextBw = T + 30.0;
 }
 
 void SFSDSBenchPage::FetchBenchweb()

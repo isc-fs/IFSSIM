@@ -144,6 +144,12 @@ void SFSDSMenu::Construct(const FArguments& InArgs)
 	if (Screen == EScreen::Main)
 	{
 		SetEvent(Event, bPractice);   // fills the list, keeps the last track if it fits
+		// the top bar's benchweb sign-in, whichever page is open
+		RegisterActiveTimer(1.f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float)
+		{
+			if (BenchPage.IsValid()) BenchPage->PollSignInShown();
+			return EActiveTimerReturnType::Continue;
+		}));
 	}
 }
 

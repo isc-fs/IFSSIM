@@ -362,35 +362,36 @@ bool FFSDSStackStarter::Poll()
 {
 	if (!bRunning) return false;
 
-	auto Drain = [this]()
+	// The pipe's bytes, decoded as UTF-8 a whole line at a time: ReadPipe takes
+	// each byte for a character (logs' dashes and arrows came out as boxes).
+	auto Take = [this](int32 Count)
 	{
-		const FString Chunk = FPlatformProcess::ReadPipe(ReadPipe);
-		if (Chunk.IsEmpty()) return;
-		All += Chunk;
-		Pending += Chunk;
+		const FUTF8ToTCHAR Utf(reinterpret_cast<const ANSICHAR*>(Pending.GetData()), Count);
+		const FString Text = FString::ConstructFromPtrSize(Utf.Get(), Utf.Length());
+		Pending.RemoveAt(0, Count);
+		All += Text;
 		TArray<FString> Lines;
-		Pending.ParseIntoArrayLines(Lines, /*CullEmpty=*/true);
-		// Keep a trailing partial line for next time.
-		if (!Pending.EndsWith(TEXT("\n")) && Lines.Num() > 0)
-		{
-			Pending = Lines.Pop();
-		}
-		else
-		{
-			Pending.Reset();
-		}
+		Text.ParseIntoArrayLines(Lines, /*CullEmpty=*/true);
 		for (int32 i = Lines.Num() - 1; i >= 0; --i)
 		{
 			const FString Line = Lines[i].TrimStartAndEnd();
 			if (!Line.IsEmpty()) { Last = Line; break; }
 		}
 	};
+	auto Drain = [this, &Take]()
+	{
+		TArray<uint8> Chunk;
+		FPlatformProcess::ReadPipeToArray(ReadPipe, Chunk);
+		Pending.Append(Chunk);
+		int32 End = INDEX_NONE;
+		if (Pending.FindLast('\n', End)) Take(End + 1);
+	};
 
 	Drain();
 	if (FPlatformProcess::IsProcRunning(Proc)) return true;
 
 	Drain();
-	if (!Pending.TrimStartAndEnd().IsEmpty()) Last = Pending.TrimStartAndEnd();
+	if (Pending.Num() > 0) Take(Pending.Num());
 	FPlatformProcess::GetProcReturnCode(Proc, &ReturnCode);
 	bRunning = false;
 	bFinished = true;
