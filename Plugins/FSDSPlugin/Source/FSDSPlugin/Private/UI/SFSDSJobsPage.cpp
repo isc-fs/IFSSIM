@@ -468,7 +468,14 @@ TSharedRef<SWidget> SFSDSJobsPage::ListRow(const FJob& J, bool bLive, bool bEven
 		[
 			FSDSUi::Text(FText::FromString(Said), 10, FSlateColor(J.Answer.IsEmpty() ? FSDSTheme::Muted : JobsUi::Level(J.Level)), TEXT("Bold"))
 		];
-		if (!J.Error.IsEmpty() && J.Answer.IsEmpty()) Answer->AddSlot().AutoHeight() [ FSDSUi::Text(FText::FromString(J.Error), 9, FSlateColor(FSDSTheme::Bad)) ];
+		if (!J.Error.IsEmpty() && J.Answer.IsEmpty())
+		{
+			// a row says the first line; a crash's traceback is on the job's page
+			FString First = J.Error;
+			int32 Nl = INDEX_NONE;
+			if (First.FindChar(TEXT('\n'), Nl)) First.LeftInline(Nl);
+			Answer->AddSlot().AutoHeight() [ FSDSUi::Text(FText::FromString(First), 9, FSlateColor(FSDSTheme::Bad)) ];
+		}
 		if (!J.KeepError.IsEmpty())
 		{
 			Answer->AddSlot().AutoHeight()
