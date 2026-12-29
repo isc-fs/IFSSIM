@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publish this OS's build of the sim to GitHub Releases, where the sim's
-# updater (Settings, Updates) finds it. Anyone with write access and UE 5.8
+# updater (the Releases page) finds it. Anyone with write access and UE 5.8
 # runs it, and so does the package workflow on a runner: on each release,
 # whoever has time builds their OS and adds it.
 #
@@ -247,7 +247,7 @@ echo "Publishing $NAME ($SIZE MB, $CHANNEL) for $COMMIT"
 if [ "$CHANNEL" = "stable" ]; then
     if ! gh release view "$TAG" >/dev/null 2>&1; then
         gh release create "$TAG" --target "$HEAD_SHA" --title "IFSSIM $TAG" --latest \
-            --notes "Build of $COMMIT. Members on Stable get it from Settings, Updates. Linux is built by the bench PC; Windows and macOS are added by whoever builds them (tools/publish_build.sh)."
+            --notes "Build of $COMMIT. Members on Stable get it from the Releases page. Linux is built by the bench PC; Windows and macOS are added by whoever builds them (tools/publish_build.sh)."
     fi
     gh release upload "$TAG" "$ZIP" "$ZIP.sha256"
 else
@@ -262,7 +262,7 @@ else
         git tag -f latest-dev HEAD
         git push -f origin refs/tags/latest-dev
     fi
-    NOTES="The last build of dev, $COMMIT. Members on Latest get it from Settings, Updates."
+    NOTES="The last build of dev, $COMMIT. Members on Latest get it from the Releases page."
     if gh release view latest-dev >/dev/null 2>&1; then
         gh release edit latest-dev --prerelease --title "Latest dev build ($COMMIT)" --notes "$NOTES"
         gh release upload latest-dev "$ZIP" "$ZIP.sha256" --clobber

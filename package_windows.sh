@@ -222,13 +222,15 @@ IFSSIM_MAX_FPS="${IFSSIM_MAX_FPS:-0}"
 IFSSIM_WIN_W="${IFSSIM_WIN_W:-1280}"
 IFSSIM_WIN_H="${IFSSIM_WIN_H:-720}"
 CMDLINE="$STAGED_DIR/UECommandLine.txt"
-PROJECT_ABS_WIN="$(to_win "$SCRIPT_DIR/IFSSIM.uproject")"
+# Relative to the exe: this file ships in the zip, and an absolute path would
+# carry the build PC's folders, user name included.
+PROJECT_REL="../../../IFSSIM/IFSSIM.uproject"
 # Conditional t.MaxFPS — see the long comment in package_mac.sh for
 # why we don't always emit it (it would override the .ini's 60).
 if [ "$IFSSIM_MAX_FPS" = "0" ]; then
-    echo "-project=\"$PROJECT_ABS_WIN\" -windowed -ResX=$IFSSIM_WIN_W -ResY=$IFSSIM_WIN_H -ForceRes -log" > "$CMDLINE"
+    echo "-project=\"$PROJECT_REL\" -windowed -ResX=$IFSSIM_WIN_W -ResY=$IFSSIM_WIN_H -ForceRes -log" > "$CMDLINE"
 else
-    echo "-project=\"$PROJECT_ABS_WIN\" -windowed -ResX=$IFSSIM_WIN_W -ResY=$IFSSIM_WIN_H -ForceRes -ExecCmds=\"t.MaxFPS $IFSSIM_MAX_FPS\" -log" > "$CMDLINE"
+    echo "-project=\"$PROJECT_REL\" -windowed -ResX=$IFSSIM_WIN_W -ResY=$IFSSIM_WIN_H -ForceRes -ExecCmds=\"t.MaxFPS $IFSSIM_MAX_FPS\" -log" > "$CMDLINE"
 fi
 echo "    UECommandLine.txt: $(cat "$CMDLINE")"
 

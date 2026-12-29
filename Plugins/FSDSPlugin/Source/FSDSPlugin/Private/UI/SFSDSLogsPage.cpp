@@ -124,7 +124,8 @@ void SFSDSLogsPage::Construct(const FArguments& InArgs)
 		]
 	];
 
-	RegisterActiveTimer(0.25f, FWidgetActiveTimerDelegate::CreateSP(this, &SFSDSLogsPage::Poll));
+	// every frame: the pipe is read a buffer at a time, and a long log is many of them
+	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SFSDSLogsPage::Poll));
 }
 
 const TCHAR* SFSDSLogsPage::ServiceOf(ESource S)
@@ -146,6 +147,12 @@ void SFSDSLogsPage::Fetch()
 	FString Error;
 	const FString Cmd = FString::Printf(TEXT("docker compose logs --no-color --no-log-prefix --tail %d %s"),
 		LogsUi::TailLines, ServiceOf(Source));
+	Asked = Source;
+	if (Lines.Num() == 0)
+	{
+		Status = TEXT("Reading the log...");
+		bStatusError = false;
+	}
 	if (!Runner->Run(Dir, Cmd, Error))
 	{
 		Status = FString::Printf(TEXT("Couldn't ask docker: %s"), *Error);
@@ -169,6 +176,12 @@ EActiveTimerReturnType SFSDSLogsPage::Poll(double Now, float Dt)
 	{
 		if (!Runner->Poll())
 		{
+			// Source changed while docker answered: those are the other service's lines.
+			if (Asked != Source)
+			{
+				Fetch();
+				return EActiveTimerReturnType::Continue;
+			}
 			const FString Out = Runner->Output();
 			if (FFSDSStackStarter::SaysDockerIsDown(Out))
 			{

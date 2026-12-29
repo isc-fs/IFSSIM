@@ -3116,7 +3116,7 @@ void SFSDSBenchPage::FetchBenchweb()
 		Self->BwLogin.Reset();
 		O->TryGetStringField(TEXT("login"), Self->BwLogin);
 		FString Url;
-		if (O->TryGetStringField(TEXT("url"), Url) && !Url.IsEmpty() && Self->BwUrlText.IsEmpty()) Self->BwUrlText = Url;
+		if (O->TryGetStringField(TEXT("url"), Url) && !Url.IsEmpty() && (Self->BwUrlText.IsEmpty() || Self->BwUrlText == TeamBenchweb)) Self->BwUrlText = Url;
 		Self->BwUrl = Url;
 		if (Self->bBwSignedIn != bWas)
 		{

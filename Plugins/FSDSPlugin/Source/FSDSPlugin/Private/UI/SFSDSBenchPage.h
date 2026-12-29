@@ -309,7 +309,9 @@ private:
 
 	// the benchweb: sign-in, runners
 	bool bBwKnown = false, bBwSignedIn = false, bBwSigning = false, bBwOpen = false;
-	FString BwUrl, BwLogin, BwError, BwUserCode, BwUri, BwUrlText;
+	FString BwUrl, BwLogin, BwError, BwUserCode, BwUri;
+	static constexpr const TCHAR* TeamBenchweb = TEXT("https://benchweb.iscracingteam.com");
+	FString BwUrlText = TeamBenchweb;
 	TArray<FRunner> Runners;
 	bool bRunnersKnown = false;
 	FString RunnersError;

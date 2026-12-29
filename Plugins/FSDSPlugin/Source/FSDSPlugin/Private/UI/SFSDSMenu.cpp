@@ -1,5 +1,7 @@
 #include "UI/SFSDSMenu.h"
 
+#include "HAL/CriticalSection.h"
+
 #include "UI/FSDSRunnerLink.h"
 #include "UI/FSDSTheme.h"
 
@@ -201,6 +203,8 @@ TSharedRef<SWidget> SFSDSMenu::MakeHeading(const FText& Title)
 void SFSDSMenu::Go(EPage InPage)
 {
 	Page = InPage;
+	// The code may have been fetched since Settings was built.
+	if (InPage == EPage::Settings) RepoShown = FFSDSStackStarter::FindComposeDir();
 	// Tracks may have come or gone outside the menu (Mission Control,
 	// envgen, a file manager): read the folders again.
 	if (InPage == EPage::Drive || InPage == EPage::Editor) OnTracksChanged.ExecuteIfBound();
@@ -344,6 +348,13 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 		];
 }
 
+/** Whether another copy of the sim was running when this one first asked. */
+static bool AnotherSimIsRunning()
+{
+	static FSystemWideCriticalSection Only(TEXT("IFSSIM-sim"), FTimespan::Zero());
+	return !Only.IsValid();
+}
+
 TSharedRef<SWidget> SFSDSMenu::BuildBanner()
 {
 	// While a team job has the PC, or something needs saying about it.
@@ -351,8 +362,10 @@ TSharedRef<SWidget> SFSDSMenu::BuildBanner()
 	{
 		if (!Notice.IsEmpty() && FPlatformTime::Seconds() < NoticeUntil) return Notice;
 		const FFSDSRunnerLink::FJob* J = FFSDSRunnerLink::Get().Using();
-		return J ? FString::Printf(TEXT("A team job is using this PC: %s. Browse, read results, draw tracks and queue as usual; driving waits."),
-			*FFSDSRunnerLink::Describe(*J)) : FString();
+		if (J) return FString::Printf(TEXT("A team job is using this PC: %s. Browse, read results, draw tracks and queue as usual; driving waits."),
+			*FFSDSRunnerLink::Describe(*J));
+		return AnotherSimIsRunning() ? FString(TEXT("Another copy of the sim is running: they share the pipeline and its ports. Close one."))
+			: FString();
 	};
 	return SNew(SBorder).BorderImage(MenuUi::White()).BorderBackgroundColor(FSDSTheme::Card).Padding(FMargin(28.f, 6.f))
 		.Visibility_Lambda([Text]() { return Text().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
