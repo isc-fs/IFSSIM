@@ -253,7 +253,7 @@ void SFSDSParamsBox::RebuildChips()
 	const TMap<FString, TArray<FString>> Changed = ParamsUi::Changes(Spec());
 	if (Changed.Num() == 0)
 	{
-		Chips->AddSlot() [ FSDSUi::Muted(LOCTEXT("None", "Nothing changed: it runs the code as it is.")) ];
+		Chips->AddSlot() [ FSDSUi::Muted(LOCTEXT("None", "Nothing changed here.")) ];
 		return;
 	}
 	for (const TPair<FString, TArray<FString>>& C : Changed)
