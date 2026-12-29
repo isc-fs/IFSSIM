@@ -1965,6 +1965,15 @@ def bench_check(req: BenchCheck):
     return _bench.check(req.spec)
 
 
+@app.post("/api/bench/params")
+def bench_params(req: BenchCheck):
+    """The pipeline parameters a spec's tests can change, with their values at its code."""
+    try:
+        return _bench.parameters(req.spec)
+    except (AttributeError, TypeError, KeyError, ValueError) as e:
+        raise HTTPException(status_code=422, detail=f"not a run spec: {e}")
+
+
 @app.post("/api/bench/worker/stop", dependencies=[Depends(require_api_key)])
 def bench_worker_stop():
     """Ask the local worker to stop once no spec is running."""

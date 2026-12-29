@@ -536,7 +536,7 @@ def build_bundle(results: Path, jid: str, job: dict[str, Any], dest: Path) -> tu
                         ignore=shutil.ignore_patterns("*.mcap", "*.db3", "*.bag"))
     # the reports a runner makes at the end of a job: the same ones the run's local page has
     try:
-        bench_queue.results_page(jid)
+        bench_queue.write_tables(jid)
     except bench_queue.LaunchError as e:
         logging.getLogger("benchweb_link").warning("uploading %s without its reports: %s", jid, e)
     reports = results / ".bench" / "queue" / jid / "reports"
@@ -552,6 +552,25 @@ def build_bundle(results: Path, jid: str, job: dict[str, Any], dest: Path) -> tu
             "created_at": job.get("created")}
     out, bags = _bundle().build(jobdir, meta, job.get("state") or "done", code, {"kept_from": "mission_control"})
     return out, bags
+
+
+def offline_page(results: Path, jid: str, job: dict[str, Any], said: dict[str, str]) -> str:
+    """The run's plots as one HTML page, drawn by the benchweb from the run's bundle, which it doesn't
+    keep (``POST /api/web/offline``)."""
+    c = client()
+    try:
+        with tempfile.TemporaryDirectory(prefix="page-", dir=str(bench_dir())) as tmp:
+            bundle, _bags = build_bundle(results, jid, job, Path(tmp))
+            try:
+                return _call(c.request, "POST", "/api/web/offline",
+                             files={"bundle": (bundle.name, bundle.read_bytes(), "application/gzip")},
+                             data={"title": str(job.get("name") or jid)[:200], **said}, timeout=PAGE_TIMEOUT).text
+            except LinkError as e:
+                if e.status_code == 404:
+                    raise LinkError("this benchweb doesn't make them yet", 404) from e
+                raise
+    finally:
+        c.close()
 
 
 def keep(jid: str, job: dict[str, Any]) -> dict[str, Any]:
@@ -656,6 +675,7 @@ RETRY_S = 60.0
 RETRY_MAX_S = 3600.0
 MAX_TRIES = 8  # failures other than "no connection", about two hours of them
 UPLOAD_TIMEOUT = 300.0
+PAGE_TIMEOUT = 60.0
 _keep_lock = threading.Lock()
 _uploading: set[str] = set()
 _upload_errors: dict[str, str] = {}

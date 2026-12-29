@@ -503,6 +503,8 @@ services:
       # Benchmarks page's form and spec checks read it (bench_queue.py).
       - ./bench.yaml:/bench.yaml:ro
       - ./pipeline/control:/control_pkg:ro
+      # The pipeline's parameter values, which the sim's Launch page shows (bench_queue.parameters).
+      - ./pipeline/bringup/config:/pipeline/bringup/config:ro
       - ./tools/sim_benchmark/results:/benchmark_results
       # `pipeline_ctrl` shared-volume mount removed in #381 — flag-file
       # path retired; autonomy bring-up is via StartMission action chain.
