@@ -337,18 +337,56 @@ void SFSDSBagsPage::Rebuild()
 								return;
 							}
 							DeleteArmedUntil = 0.0;
-							const bool bOk = IFileManager::Get().DeleteDirectory(*Dir, false, true);
-							IFileManager::Get().DeleteDirectory(*(Dir + TEXT("_carparity")), false, true);
-							Rescan();
-							if (!bOk)
-							{
-								Status = FString::Printf(TEXT("Couldn't delete %s (is it open somewhere?)."), *Name);
-								bStatusError = true;
-							}
+							DeleteBag(Name, Dir);
 						})
 				]
 			]
 		];
+	}
+}
+
+void SFSDSBagsPage::DeleteBag(const FString& Name, const FString& Dir)
+{
+	auto ByHand = [Dir]()
+	{
+		IFileManager::Get().DeleteDirectory(*Dir, false, true);
+		IFileManager::Get().DeleteDirectory(*(Dir + TEXT("_carparity")), false, true);
+	};
+	if (!Client.IsValid())
+	{
+		ByHand();
+		Deleted(Name, Dir, TEXT("its files may belong to root, and there is no Mission Control backend to delete them"));
+		return;
+	}
+	Status = FString::Printf(TEXT("Deleting %s..."), *Name);
+	bStatusError = false;
+	TWeakPtr<SFSDSBagsPage> Weak = SharedThis(this);
+	Client->Delete(FString::Printf(TEXT("/api/bags/%s"), *FFSDSMissionControlClient::EncodeSegment(Name)),
+		[Weak, Name, Dir, ByHand](const FFSDSMcReply& R)
+		{
+			TSharedPtr<SFSDSBagsPage> P = Weak.Pin();
+			if (!P) return;
+			FString Why = R.Error;
+			// No backend, or one without this (404, 405), or whose bags folder
+			// is another: delete it here. A refusal (still being written) stands.
+			if (!R.Reached() || R.Code == 404 || R.Code == 405)
+			{
+				ByHand();
+				Why = !R.Reached()
+					? TEXT("its files may belong to root, and Mission Control's backend, which deletes them, isn't running: start the stack, then Delete again")
+					: TEXT("the backend can't delete it: Settings, Rebuild pipeline, to update it, then Delete again");
+			}
+			P->Deleted(Name, Dir, Why);
+		});
+}
+
+void SFSDSBagsPage::Deleted(const FString& Name, const FString& Dir, const FString& Why)
+{
+	Rescan();
+	if (IFileManager::Get().DirectoryExists(*Dir))
+	{
+		Status = FString::Printf(TEXT("Couldn't delete %s: %s."), *Name, Why.IsEmpty() ? TEXT("is it open somewhere?") : *Why);
+		bStatusError = true;
 	}
 }
 

@@ -139,7 +139,11 @@ bool FSDSWorld::IsValidName(const FString& Name)
 
 FString FSDSWorld::DirFor(const FString& TrackCsvPath, const FString& Name)
 {
-	return FPaths::Combine(FPaths::GetPath(TrackCsvPath), TEXT("worlds"), Name);
+	FString Dir = FPaths::GetPath(TrackCsvPath);
+	// A benchmark drives its own copy of the track, in <tracks>/.bench
+	// (mission_control/backend/track_jobs.py); the worlds stay in <tracks>.
+	if (FPaths::GetCleanFilename(Dir) == TEXT(".bench")) Dir = FPaths::GetPath(Dir);
+	return FPaths::Combine(Dir, TEXT("worlds"), Name);
 }
 
 double FFSDSWorld::HeightAt(double X, double Y) const

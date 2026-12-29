@@ -399,10 +399,23 @@ def sim_status():
         "fps": status.get("fps", 0),
         "paused": status.get("paused", False),
         "api_control": status.get("api_control", False),
+        "pipeline_driving": _pipeline_driving(),
     }
+
+
+def _pipeline_driving() -> bool:
+    try:
+        return RosBridge.get().is_driving()
+    except Exception:  # no ROS bridge (tests, no rclpy)
+        return False
 
 @app.post("/api/sim/pause", dependencies=[Depends(require_api_key)])
 def sim_pause():
+    # The pipeline's supervisor sees /dv/status stale in a paused sim and
+    # latches EBS: pausing would end the run.
+    if _session_starting or _pipeline_driving():
+        why = "No pause while the pipeline drives: it would end the run. Stop the session first."
+        return JSONResponse({"ok": False, "error": why, "detail": why}, status_code=409)
     try:
         sim.pause()
         return {"ok": True, "paused": True}
@@ -1170,6 +1183,26 @@ def bag_car_parity_state(name: str):
     """none | making | done | error: <why>."""
     with _car_parity_lock:
         return {"state": _car_parity_jobs.get(name, "none")}
+
+
+@app.delete("/api/bags/{name}", dependencies=[Depends(require_api_key)])
+def bag_delete(name: str):
+    """Delete a bag and its car copy (the sim's Bags page): the files are
+    this container's root's, which a Linux user can't remove."""
+    with _car_parity_lock:
+        busy = _car_parity_jobs.get(name) == "making"
+    with _state_lock:
+        rec = _active_recording or {}
+        busy = busy or (rec.get("name") == name and rec.get("state") in ("recording", "saving"))
+    if busy:
+        raise HTTPException(status_code=409, detail=f"{name} is still being written")
+    res = _bag.delete_bag(name)
+    if not res["ok"]:
+        raise HTTPException(status_code=res["code"], detail=res["error"])
+    with _car_parity_lock:
+        _car_parity_jobs.pop(name, None)
+    log_event("record_bag", f"deleted bag {name}")
+    return {"ok": True}
 
 
 def _pull_bag_in_background(name: str) -> None:

@@ -34,6 +34,8 @@ public:
 		SLATE_ARGUMENT(TOptional<FFSDSDriveRequest>, Last)
 		SLATE_ARGUMENT(TWeakObjectPtr<AFSDSReferee>, Referee)
 		SLATE_ARGUMENT(FText, LauncherKey)
+		/** The pipeline had the car when the box opened: the world isn't paused. */
+		SLATE_ARGUMENT(bool, PipelineDriving)
 		SLATE_ARGUMENT(TSharedPtr<FFSDSMissionControlClient>, Client)
 		SLATE_ARGUMENT(TSharedPtr<FSDSTrackSpec::FEditorState>, EditorState)
 		SLATE_ARGUMENT(bool, StartInEditor)
@@ -182,6 +184,7 @@ private:
 	/** The run box over an autonomous run: RES and the sim's pause. */
 	bool bResActive = false;
 	bool bSimPaused = false;
+	bool bPipelineDriving = false;
 	FString RunNote;
 	/** Drives and bags: the session log (/api/session/log), and its export. */
 	struct FLogLine { FString Time; FString Type; FString Text; };

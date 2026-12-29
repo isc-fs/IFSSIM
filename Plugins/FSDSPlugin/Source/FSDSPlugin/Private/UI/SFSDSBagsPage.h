@@ -68,6 +68,12 @@ private:
 	FString DeleteArmedFor;
 	double DeleteArmedUntil = 0.0;
 
+	/** Delete a bag and its car copy. Through the backend, which wrote the
+	 *  files (as root, so a Linux user can't remove them); by hand when no
+	 *  backend answers. */
+	void DeleteBag(const FString& Name, const FString& Dir);
+	/** The end of DeleteBag: rescan, and say why when the bag is still there. */
+	void Deleted(const FString& Name, const FString& Dir, const FString& Why);
 	/** Ask the backend for a bag's car copy; the page follows it until done. */
 	void MakeCarCopy(const FString& Name);
 	void PollCarCopies();

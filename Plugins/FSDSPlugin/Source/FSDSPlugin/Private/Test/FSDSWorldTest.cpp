@@ -164,6 +164,8 @@ bool FFSDSWorldTerrainTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("no empty"), FSDSWorld::IsValidName(TEXT("")));
 	TestEqual(TEXT("dir next to the track"), FSDSWorld::DirFor(TEXT("/x/tracks/a.csv"), TEXT("w")),
 		FString(TEXT("/x/tracks/worlds/w")));
+	TestEqual(TEXT("a benchmark's copy: the worlds of the tracks folder"),
+		FSDSWorld::DirFor(TEXT("/x/tracks/.bench/a-0123456789ab.csv"), TEXT("w")), FString(TEXT("/x/tracks/worlds/w")));
 	return true;
 }
 

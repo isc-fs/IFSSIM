@@ -247,6 +247,14 @@ bool FFSDSMenu::IsAutonomousRunLive() const
 	return bRunLive && Current.IsSet() && Current->bAutonomous;
 }
 
+bool FFSDSMenu::IsPipelineDriving() const
+{
+	// API control alone isn't driving: the pipeline's bridge takes it as soon
+	// as it connects, and holds the car under EBS until a session releases it.
+	const AFSDSVehiclePawn* P = Pawn.Get();
+	return P && P->IsApiControlEnabled() && !P->IsEbsLatched();
+}
+
 FString FFSDSMenu::MissionName(EFSDSEventType Event)
 {
 	// tools/sim_benchmark/missions.yaml's mc_name, and the panel's missions.
@@ -300,6 +308,7 @@ void FFSDSMenu::Show(EMode InMode)
 		.IsRebuilding([this]() { return IsRebuilding(); })
 		.RebuildFailed([this]() { return RebuildFailed(); })
 		.LauncherKey(FFSDSLauncher::ToggleKey().GetDisplayName())
+		.PipelineDriving(IsPipelineDriving())
 		.OnDrive(FOnFSDSDrive::CreateRaw(this, &FFSDSMenu::Drive))
 		.OnResume(FSimpleDelegate::CreateRaw(this, &FFSDSMenu::Resume))
 		.OnRestart(FSimpleDelegate::CreateRaw(this, &FFSDSMenu::Restart))
@@ -325,7 +334,8 @@ void FFSDSMenu::Show(EMode InMode)
 
 		// Pause a manual run only: an autonomous one keeps its pipeline's
 		// clock, and the front end needs the world ticking for its camera.
-		if (Mode == EMode::Pause && IsManualRunLive())
+		// A session started from the panel drives a "manual" run's car too.
+		if (Mode == EMode::Pause && IsManualRunLive() && !IsPipelineDriving())
 		{
 			bPausedGame = PC->SetPause(true);
 		}
@@ -577,12 +587,31 @@ void FFSDSMenu::StartAutonomous(const FFSDSDriveRequest& Request, bool bStackTri
 	}
 	bStartingSession = true;
 	const TWeakPtr<bool> Token = Alive;
-	SyncPipelineSource([this, Token, Request, bStackTried]()
+	StartPipelineContainer([this, Token, Request, bStackTried]()
 	{
 		if (!Token.IsValid()) return;
-		bStartingSession = false;
-		RunSessionSteps(Request, bStackTried);
+		SyncPipelineSource([this, Token, Request, bStackTried]()
+		{
+			if (!Token.IsValid()) return;
+			bStartingSession = false;
+			RunSessionSteps(Request, bStackTried);
+		});
 	});
+}
+
+void FFSDSMenu::StartPipelineContainer(TFunction<void()> Then)
+{
+	if (!StackStarter.IsValid()) StackStarter = MakeShared<FFSDSStackStarter>();
+	FString Error;
+	if (!FFSDSStackStarter::HasTool(TEXT("docker"))
+		|| !StackStarter->Run(ComposeDir, TEXT("docker compose up -d --no-recreate dv_pipeline_stack"), Error))
+	{
+		Then();
+		return;
+	}
+	AfterSync = MoveTemp(Then);
+	StackUp = EStackUp::Pipeline;
+	if (Widget) Widget->SetMessage(TEXT("Starting the pipeline's container if it is stopped (building it the first time takes 5 to 10 minutes)..."), false);
 }
 
 void FFSDSMenu::RunSessionSteps(const FFSDSDriveRequest& Request, bool bStackTried)
@@ -949,6 +978,31 @@ void FFSDSMenu::TickStackUp()
 
 	switch (StackUp)
 	{
+	case EStackUp::Pipeline:
+	{
+		if (StackStarter->Poll()) return;
+		StackUp = EStackUp::Idle;
+		TFunction<void()> Then = MoveTemp(AfterSync);
+		AfterSync = nullptr;
+		// Docker's engine down: go on, the backend won't answer and the
+		// stack start below opens Docker.
+		if (StackStarter->ExitCode() != 0 && !FFSDSStackStarter::SaysDockerIsDown(StackStarter->Output()))
+		{
+			// docker's own words: its error line, not the shell's "exit status 1" after it.
+			FString Why = StackStarter->LastLine();
+			TArray<FString> Lines;
+			StackStarter->Output().ParseIntoArrayLines(Lines);
+			for (const FString& L : Lines)
+			{
+				if (L.Contains(TEXT("error"))) Why = L.TrimStartAndEnd();
+			}
+			EndStackUp(FString::Printf(TEXT("The pipeline's container didn't start: %s"), *Why.Left(200)));
+			return;
+		}
+		if (Then) Then();
+		return;
+	}
+
 	case EStackUp::SyncConfig:
 	case EStackUp::Sync:
 	{
