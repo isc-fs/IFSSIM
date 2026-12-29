@@ -160,6 +160,11 @@ private:
 	 */
 	bool BringUpStack(const FFSDSDriveRequest& Request);
 	/** docker compose for the services Start needs (building them the first time). */
+	/** `compose up`'s arguments, with --build when the images may be old. */
+	FString StackArgs();
+	/** The code a build under way is building from; saved once it succeeds. */
+	FString BuildingKey;
+	FString RebuildKey;
 	void StartCompose();
 	/** The answer to Start's question when the team's code isn't on this PC
 	 *  (SFSDSMenu::SetRepoPrompt): 0 get it here, 1 somewhere else, 2 I have

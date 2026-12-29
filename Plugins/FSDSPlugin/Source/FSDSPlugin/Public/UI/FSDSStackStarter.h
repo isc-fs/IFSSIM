@@ -36,6 +36,13 @@ public:
 	static bool IsRepo(const FString& Dir);
 	/** The folder chosen or cloned from the menu (GameUserSettings.ini); empty when none. */
 	static FString SavedRepoDir();
+
+	/** The repo's and its pipeline's commits, as one string. Empty if git can't say. */
+	static FString CodeKey(const FString& Dir);
+	/** Whether the sim last built Dir's images from another commit, or never did:
+	 *  `compose up -d` alone reuses whatever images are there, however old. */
+	static bool ImagesMayBeStale(const FString& Dir);
+	static void SaveBuiltKey(const FString& Key);
 	static void SaveRepoDir(const FString& Dir);
 	/** Where to clone it when asked: Documents\IFSSIM-repo (Documents\IFSSIM
 	 *  holds the sim's session logs), asked of Windows (so a

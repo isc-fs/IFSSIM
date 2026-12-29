@@ -399,7 +399,10 @@ namespace BenchUi
 		}
 		const FString Name = FString(Prefix) + TEXT("windows.sh");
 		const FString Script = FPaths::Combine(Bench, Name);
-		const FString Body = TEXT("cd ../../../.. || exit 1\n") + Command + TEXT("\n");
+		// Git for Windows checks out CRLF; WSL's git, told nothing, calls every such file changed and
+		// records the run as uncommitted code. input rather than true: what WSL checks out stays LF.
+		const FString Body = TEXT("cd ../../../.. || exit 1\n")
+			TEXT("export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=input\n") + Command + TEXT("\n");
 		const FString Args = FString::Printf(TEXT("--cd \"%s\" -e bash -l %s"), *FPaths::ConvertRelativePathToFull(Bench), *Name);
 #else
 		// Through a script, as FFSDSStackStarter::Run does: CreateProc on Linux ignores the

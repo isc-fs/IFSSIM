@@ -114,6 +114,41 @@ void FFSDSStackStarter::SaveRepoDir(const FString& Dir)
 	UE_LOG(LogTemp, Log, TEXT("FSDS Launcher: the team's code is at %s"), *Dir);
 }
 
+FString FFSDSStackStarter::CodeKey(const FString& Dir)
+{
+	if (!HasTool(TEXT("git"))) return FString();
+#if PLATFORM_WINDOWS
+	const TCHAR* Git = TEXT("git.exe");
+#else
+	const TCHAR* Git = TEXT("/usr/bin/git");
+#endif
+	FString Key = Dir;
+	for (const FString& Repo : { Dir, FPaths::Combine(Dir, TEXT("pipeline")) })
+	{
+		int32 Code = -1;
+		FString Out, Err;
+		FPlatformProcess::ExecProcess(Git, *FString::Printf(TEXT("-C \"%s\" rev-parse HEAD"), *Repo), &Code, &Out, &Err);
+		if (Code != 0) return FString();
+		Key += TEXT("|") + Out.TrimStartAndEnd();
+	}
+	return Key;
+}
+
+bool FFSDSStackStarter::ImagesMayBeStale(const FString& Dir)
+{
+	const FString Key = CodeKey(Dir);
+	FString Built;
+	if (GConfig) GConfig->GetString(StackSection, TEXT("BuiltFrom"), Built, GGameUserSettingsIni);
+	return !Key.IsEmpty() && Key != Built;
+}
+
+void FFSDSStackStarter::SaveBuiltKey(const FString& Key)
+{
+	if (!GConfig || Key.IsEmpty()) return;
+	GConfig->SetString(StackSection, TEXT("BuiltFrom"), *Key, GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+}
+
 FString FFSDSStackStarter::SuggestedRepoDir()
 {
 	// UserDir is Documents as Windows has it (FOLDERID_Documents): wherever it
