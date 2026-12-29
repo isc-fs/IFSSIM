@@ -25,6 +25,7 @@ import argparse
 import contextlib
 import json
 import os
+import platform
 import shlex
 import signal
 import subprocess
@@ -410,6 +411,45 @@ SESSION_LOCK = "/var/tmp/ifssim-session.lock"
 BUSY = "this PC's sim is in use by another job (the runner, or a CI script)"
 
 
+# On a Windows PC the sim and the runner's agent lock a file on the Windows side, which a flock
+# in WSL never touches. A Windows process holds that lock for us for as long as its stdin is open.
+_HOLD_WINDOWS_LOCK = r"""
+$d = Join-Path $env:USERPROFILE '.local\share\ifs-runner'
+New-Item -ItemType Directory -Force -Path $d | Out-Null
+$f = [IO.File]::Open((Join-Path $d 'ifssim-session.lock'), 'OpenOrCreate', 'ReadWrite', 'ReadWrite')
+try { $f.Lock(0, 1) } catch { 'busy'; exit }
+'held'
+[void][Console]::In.ReadLine()
+"""
+
+
+@contextlib.contextmanager
+def windows_session_lock() -> Iterator[bool]:
+    """In WSL, hold the Windows session lock too. False: someone else holds it. True anywhere
+    else, when ``SESSION_LOCK`` names another lock, or if Windows can't be asked."""
+    if os.environ.get("SESSION_LOCK") or "microsoft" not in platform.uname().release.lower():
+        yield True
+        return
+    try:
+        p = subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-Command", _HOLD_WINDOWS_LOCK],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        )
+    except OSError as e:
+        print(f"no Windows session lock: {e}", file=sys.stderr)
+        yield True
+        return
+    try:
+        said = p.stdout.readline().strip()
+        if said not in ("held", "busy"):
+            print("no Windows session lock: PowerShell didn't answer", file=sys.stderr)
+        yield said != "busy"
+    finally:
+        p.stdin.close()
+        p.wait()
+        p.stdout.close()
+
+
 @contextlib.contextmanager
 def session_lock() -> Iterator[bool]:
     """Hold the session lock (``SESSION_LOCK`` in the environment moves it). False: someone else
@@ -432,7 +472,8 @@ def session_lock() -> Iterator[bool]:
         except BlockingIOError:
             yield False
         else:
-            yield True
+            with windows_session_lock() as free:
+                yield free
     finally:
         os.close(fd)
 
