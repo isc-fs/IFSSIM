@@ -155,6 +155,15 @@ void SFSDSLogsPage::Fetch()
 
 EActiveTimerReturnType SFSDSLogsPage::Poll(double Now, float Dt)
 {
+	// Hidden in the menu's switcher, this timer doesn't run at all, so it never saw
+	// the page go: after a gap it is being shown again, and reads everything anew.
+	const double Polled = FPlatformTime::Seconds();
+	if (Polled - LastPolled > 1.0)
+	{
+		bWasActive = false;
+		SavedNote.Reset();
+	}
+	LastPolled = Polled;
 	const bool bActive = IsActive.Get(true);
 	if (Runner->IsRunning())
 	{
@@ -188,7 +197,6 @@ EActiveTimerReturnType SFSDSLogsPage::Poll(double Now, float Dt)
 	{
 		Fetch();   // on opening the page, and every few seconds while live
 	}
-	if (!bActive) SavedNote.Reset();
 	bWasActive = bActive;
 	return EActiveTimerReturnType::Continue;
 }

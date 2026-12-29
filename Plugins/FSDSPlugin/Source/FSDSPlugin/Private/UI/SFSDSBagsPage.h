@@ -64,6 +64,7 @@ private:
 	FString Note;
 	bool bNoteError = false;
 	bool bWasActive = false;
+	double LastPolled = 0.0;    // hidden, its timer doesn't run: a gap means the page is back
 	FString DeleteArmedFor;
 	double DeleteArmedUntil = 0.0;
 

@@ -81,6 +81,11 @@ void SFSDSJobsPage::Construct(const FArguments& InArgs)
 
 EActiveTimerReturnType SFSDSJobsPage::Poll(double, float)
 {
+	// Hidden in the menu's switcher, this timer doesn't run at all, so it never saw
+	// the page go: after a gap it is being shown again, and reads everything anew.
+	const double Polled = FPlatformTime::Seconds();
+	if (Polled - LastPolled > 1.0) bWasActive = false;
+	LastPolled = Polled;
 	const bool bActive = IsActive.Get(true);
 	const double T = FPlatformTime::Seconds();
 	if (bActive && !bWasActive) Next = 0.0;
