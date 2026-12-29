@@ -386,3 +386,10 @@ def test_the_cards_come_from_the_file_the_benchweb_reads(results):
     merge, release = p["bundles"]
     assert "repeats" not in merge["items"][0]["spec"]["benchmarks"]["missions"]["settings"]
     assert release["items"][0]["spec"]["benchmarks"]["missions"]["settings"]["repeats"] == 3
+
+
+def test_check_counts_the_runs_of_every_compared_value():
+    got = bq.check({"benchmarks": {"missions": {"settings": {"missions": "skidpad", "repeats": 3}}},
+                             "sweep": {"pipeline.control_node.v_max": ["6", "7"]}})
+    assert got["ok"], got
+    assert (got["jobs"], got["runs"], got["lines"]) == (2, 6, ["skidpad: 1 track x 3 x 2"])

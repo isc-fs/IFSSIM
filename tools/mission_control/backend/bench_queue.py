@@ -135,6 +135,8 @@ def plan(spec: dict[str, Any], jobs: list[Any]) -> dict[str, Any]:
     for name, b in (spec.get("benchmarks") or {}).items():
         times = int((b or {}).get("repeats") or 1)
         if name == "missions":
+            # one job per repeat and per compared value
+            times = sum(1 for j in jobs if j.benchmark == name) or times
             settings = (b or {}).get("settings") or {}
             defaults = _mission_defaults()
             chosen = _csv(settings.get("missions"))
