@@ -24,8 +24,10 @@ namespace ParamsUi
 		if (V->Type == EJson::Number)
 		{
 			const double N = V->AsNumber();
-			return FMath::Abs(N - FMath::RoundToDouble(N)) < 1e-12 && FMath::Abs(N) < 1e15
-				? FString::Printf(TEXT("%lld"), (long long)N) : FString::SanitizeFloat(N);
+			if (N == FMath::RoundToDouble(N) && FMath::Abs(N) < 1e15) return FString::Printf(TEXT("%lld"), (long long)N);
+			// every digit it needs and no more: SanitizeFloat stops at 6 decimals
+			const FString Short = FString::Printf(TEXT("%.15g"), N);
+			return FCString::Atod(*Short) == N ? Short : FString::Printf(TEXT("%.17g"), N);
 		}
 		const auto Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&S);
 		const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
@@ -62,11 +64,14 @@ namespace ParamsUi
 		return Out;
 	}
 
-	/** Writes a parameter's change into the spec, as the benchweb does; none when every value is empty. */
+	/**
+	 * Writes a parameter's change into the spec, as the benchweb does; none when every value is empty. A comparison
+	 * keeps its empty values, so that it is refused until each is filled in.
+	 */
 	void Set(const TSharedPtr<FJsonObject>& Spec, const FString& Comp, const FString& Name, TArray<FString> Values)
 	{
 		if (!Spec.IsValid()) return;
-		Values.RemoveAll([](const FString& V) { return V.IsEmpty(); });
+		if (!Values.ContainsByPredicate([](const FString& V) { return !V.IsEmpty(); })) Values.Reset();
 		auto Child = [](const TSharedPtr<FJsonObject>& Of, const FString& Field)
 		{
 			const TSharedPtr<FJsonObject>* C = nullptr;
@@ -109,7 +114,11 @@ void SFSDSParamsBox::Construct(const FArguments& InArgs)
 	ChildSlot
 	[
 		SNew(SVerticalBox)
-		.Visibility_Lambda([this]() { return Comps.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+		// shown with changes even without the backend's answer: they are in the spec either way
+		.Visibility_Lambda([this]()
+		{
+			return Comps.Num() > 0 || (Spec && ParamsUi::Changes(Spec()).Num() > 0) ? EVisibility::Visible : EVisibility::Collapsed;
+		})
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
 		[
 			FSDSUi::Text(TAttribute<FText>::CreateLambda([this]()
@@ -201,7 +210,12 @@ EActiveTimerReturnType SFSDSParamsBox::Poll(double Now, float Dt)
 		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
 		if (!R.Ok() || !O.IsValid() || !O->TryGetArrayField(TEXT("components"), List))
 		{
-			return;   // no backend, or one older than this: asked again when the test changes
+			// no backend, or one older than this: asked again when the test changes
+			Self->Why = TEXT("Parameter values can't be read from Mission Control now.");
+			Self->Tabs->ClearChildren();
+			Self->RebuildChips();
+			Self->RebuildRows();
+			return;
 		}
 		O->TryGetStringField(TEXT("why"), Self->Why);
 		O->TryGetStringField(TEXT("source"), Self->Source);
@@ -262,7 +276,7 @@ void SFSDSParamsBox::RebuildChips()
 		C.Key.Split(TEXT("|"), &Comp, &Name);
 		const FComp* Runs = Comps.FindByPredicate([&Comp](const FComp& X) { return X.Id == Comp; });
 		const FParam* P = Runs ? Runs->Params.FindByPredicate([&Name](const FParam& X) { return X.Name == Name; }) : nullptr;
-		const FString Wrong = Comps.Num() > 0 && !Runs ? TEXT(" (not run by this test)")
+		const FString Wrong = Comps.Num() > 0 && !Runs ? TEXT(" (not run by this test: not sent)")
 			: Why.IsEmpty() && Runs && !P ? TEXT(" (not on this code)") : TEXT("");
 		const FString Text = FString::Printf(TEXT("%s  %s%s%s   remove"), *Name,
 			P ? *(P->Shown + TEXT(" -> ")) : TEXT("= "), *FString::Join(C.Value, TEXT(" / ")), *Wrong);

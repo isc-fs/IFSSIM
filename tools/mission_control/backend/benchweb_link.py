@@ -562,9 +562,13 @@ def offline_page(results: Path, jid: str, job: dict[str, Any], said: dict[str, s
         with tempfile.TemporaryDirectory(prefix="page-", dir=str(bench_dir())) as tmp:
             bundle, _bags = build_bundle(results, jid, job, Path(tmp))
             try:
-                return _call(c.request, "POST", "/api/web/offline",
-                             files={"bundle": (bundle.name, bundle.read_bytes(), "application/gzip")},
-                             data={"title": str(job.get("name") or jid)[:200], **said}, timeout=PAGE_TIMEOUT).text
+                got = _call(c.request, "POST", "/api/web/offline",
+                            files={"bundle": (bundle.name, bundle.read_bytes(), "application/gzip")},
+                            data={"title": str(job.get("name") or jid)[:200], **said}, timeout=PAGE_TIMEOUT)
+                # a redirect or a proxy's own answer is no page: the tables' one stays
+                if got.status_code != 200 or not got.text.lstrip()[:14].lower() == "<!doctype html":
+                    raise LinkError(f"the benchweb sent no page (HTTP {got.status_code})", 502)
+                return got.text
             except LinkError as e:
                 if e.status_code == 404:
                     raise LinkError("this benchweb doesn't make them yet", 404) from e

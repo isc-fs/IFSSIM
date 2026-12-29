@@ -388,8 +388,52 @@ def test_the_cards_come_from_the_file_the_benchweb_reads(results):
     assert release["items"][0]["spec"]["benchmarks"]["missions"]["settings"]["repeats"] == 3
 
 
-def test_check_counts_the_runs_of_every_compared_value():
+def test_check_counts_the_runs_of_every_compared_value(pipeline):
     got = bq.check({"benchmarks": {"missions": {"settings": {"missions": "skidpad", "repeats": 3}}},
                              "sweep": {"pipeline.control_node.v_max": ["6", "7"]}})
     assert got["ok"], got
     assert (got["jobs"], got["runs"], got["lines"]) == (2, 6, ["skidpad: 1 track x 3 x 2"])
+
+
+def missions(name, **settings):
+    return {"benchmarks": {"missions": {"settings": {"missions": name, **settings}}}}
+
+
+def test_a_comparison_with_an_empty_value_is_refused(results, pipeline):
+    spec = SPEC | {"sweep": {"pipeline.control_node.v_max": ["6", ""]}}
+    assert bq.check(spec)["errors"] == ["v_max: a value is empty."]
+    with pytest.raises(bq.LaunchError, match="a value is empty"):
+        bq.launch(spec)
+
+
+def test_changes_are_refused_when_the_values_cant_be_read(results, monkeypatch, tmp_path):
+    monkeypatch.setattr(bq, "pipeline_dir", lambda: tmp_path / "none")
+    spec = SPEC | {"pipeline": {"control_node": {"v_max": "6"}}}
+    assert "can't be read" in bq.check(spec)["errors"][0]
+    with pytest.raises(bq.LaunchError, match="can't be read"):
+        bq.launch(spec)
+    assert bq.check(SPEC)["ok"]  # nothing changed: nothing to read
+
+
+def test_a_change_of_a_component_no_test_runs_is_not_sent(results, pipeline):
+    spec = {"benchmarks": {"sim_bag": {"only": ["perception"]}}, "pipeline": {"control_node": {"v_max": "6"}},
+            "sweep": {"pipeline.slam_node.x": ["1", "2"]}}
+    got, wrong = bq.typed(spec)
+    assert wrong == [] and "pipeline" not in got and "sweep" not in got
+    assert spec["pipeline"]  # not changed in place
+
+
+def test_more_laps_than_the_cars_tell_slam_and_get_longer(results, pipeline):
+    (pipeline / bq.PARAMS).write_text(PARAMS_YAML + "slam_node:\n  ros__parameters:\n    laps_to_finish: 10\n")
+    spec = missions("trackdrive", laps=22, tracks="a.csv", repeats=8)
+    jid = bq.launch(spec)["id"]
+    got = bq.localq().job(results, jid)["spec"]
+    assert got["pipeline"]["slam_node"] == {"laps_to_finish": 22}
+    assert got["benchmarks"]["missions"]["settings"]["timeout_s"] == 2860
+    assert got["benchmarks"]["missions"]["timeout_s"] == 22880  # 8 runs of 2860 s are over the 4 h
+    # "Launch again" gets the spec without them, and the same again when queued
+    again = bq.job_detail(jid)["spec"]
+    assert "pipeline" not in again and "timeout_s" not in again["benchmarks"]["missions"]
+    assert "timeout_s" not in again["benchmarks"]["missions"]["settings"]
+    assert bq.typed(again)[0] == got
+    assert bq.typed(missions("trackdrive", laps=10))[0] == missions("trackdrive", laps=10)
