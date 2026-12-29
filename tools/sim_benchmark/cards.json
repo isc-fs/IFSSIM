@@ -1,0 +1,33 @@
+{
+  "about": "The test cards and bundles of the Launch page, for the sim's menu (bench_queue.py) and the benchweb (which reads this file from IFSSIM). Change them here; the benchweb keeps a copy for when it can't read it (its benchweb/cards.json).",
+  "format": 1,
+  "groups": [
+    {"id": "drive", "title": "Drive in the sim"},
+    {"id": "replay", "title": "Replay a recording"},
+    {"id": "boards", "title": "Boards"}
+  ],
+  "cards": [
+    {"id": "ax", "group": "drive", "title": "Autocross", "sub": "one track, 3 runs", "check": "planning-control", "planning_tracks": true,
+     "spec": {"benchmarks": {"missions": {"settings": {"missions": "autocross", "repeats": 3}}}}},
+    {"id": "td", "group": "drive", "title": "Trackdrive", "sub": "10 laps, 3 runs", "check": "planning-control", "planning_tracks": true,
+     "spec": {"benchmarks": {"missions": {"settings": {"missions": "trackdrive", "repeats": 3}}}}},
+    {"id": "ac", "group": "drive", "title": "Acceleration", "sub": "3 runs", "check": "planning-control",
+     "spec": {"benchmarks": {"missions": {"settings": {"missions": "acceleration", "repeats": 3}}}}},
+    {"id": "sk", "group": "drive", "title": "Skidpad", "sub": "3 runs", "check": "planning-control",
+     "spec": {"benchmarks": {"missions": {"settings": {"missions": "skidpad", "repeats": 3}}}}},
+    {"id": "per", "group": "replay", "title": "Perception", "sub": "cone detection", "check": "perception",
+     "spec": {"benchmarks": {"sim_bag": {"only": ["perception"], "settings": {"profile": true}}}}},
+    {"id": "slam", "group": "replay", "title": "SLAM and odometry", "sub": "mapping and odometry", "check": "slam",
+     "spec": {"benchmarks": {"sim_bag": {"only": ["slam"]}}}},
+    {"id": "timing", "group": "replay", "title": "Timing", "sub": "scan to steering, car recording", "check": "timing",
+     "spec": {"benchmarks": {"car_timing": {}}}},
+    {"id": "car", "title": "Perception on the real car", "spec": {"benchmarks": {"car_bag": {"settings": {"profile": true}}}}},
+    {"id": "vhil", "group": "boards", "title": "Virtual boards suite", "sub": "firmware, no sim", "type": "vhil_suite",
+     "spec": {"suite": "smoke", "args": ["ecu"]}}
+  ],
+  "bundles": [
+    {"id": "before-merge", "title": "Before a merge", "runs": 1, "items": ["ax", "td", "ac", "sk", "per", "slam", "timing"]},
+    {"id": "release", "title": "Before a release", "runs": 3,
+     "items": ["ax", "td", "ac", "sk", "per", "slam", "car", "timing", {"check": "release-boards", "title": "Release: virtual boards"}]}
+  ]
+}

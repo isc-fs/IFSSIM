@@ -1851,7 +1851,7 @@ class BenchEstimate(BaseModel):
 @app.post("/api/bench/benchweb/estimate", dependencies=[Depends(require_api_key)])
 def benchweb_estimate(req: BenchEstimate):
     """How long a job would take on a runner. Queues nothing."""
-    return _benchweb_call(_benchweb.estimate, req.spec, req.runner, req.check)
+    return _benchweb_call(_benchweb.estimate, _bench.typed(req.spec)[0], req.runner, req.check)
 
 
 @app.get("/api/bench/benchweb/snapshot")
@@ -1963,6 +1963,15 @@ def bench_name(req: BenchName):
 def bench_check(req: BenchCheck):
     """The worker's validation of a spec, before it is queued: its problems, or its jobs."""
     return _bench.check(req.spec)
+
+
+@app.post("/api/bench/params")
+def bench_params(req: BenchCheck):
+    """The pipeline parameters a spec's tests can change, with their values at its code."""
+    try:
+        return _bench.parameters(req.spec)
+    except (AttributeError, TypeError, KeyError, ValueError) as e:
+        raise HTTPException(status_code=422, detail=f"not a run spec: {e}")
 
 
 @app.post("/api/bench/worker/stop", dependencies=[Depends(require_api_key)])

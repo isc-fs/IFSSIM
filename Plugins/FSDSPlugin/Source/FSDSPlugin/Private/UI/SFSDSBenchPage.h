@@ -8,6 +8,7 @@ class SVerticalBox;
 class SWrapBox;
 class SHorizontalBox;
 class FFSDSMissionControlClient;
+class SFSDSParamsBox;
 struct FFSDSMcReply;
 
 /**
@@ -288,6 +289,7 @@ private:
 	FString Estimate;           // "about 12 min", on a runner with past runs
 	bool bTracksOpen = false, bOverridesOpen = false;
 	TSharedPtr<SVerticalBox> FormBox;
+	TSharedPtr<SFSDSParamsBox> Params;   // the open test's pipeline parameters
 	TSharedPtr<SVerticalBox> SetupBox;
 	int32 Tab = 0;   // 0 Run, 1 Setup
 

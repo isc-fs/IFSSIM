@@ -49,6 +49,8 @@ class FakeBenchweb:
         self.imports: list[dict] = []
         self.bags = {"bags": [{"name": "mission/a/seed1/bag", "kind": "dir", "bytes": 10}], "runner_online": True}
         self.bag_tar = b""
+        self.page = "<!doctype html>plots"
+        self.pages: list[bytes] = []
         self.lose_answer = False  # an import is stored but its answer never arrives
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
@@ -111,6 +113,11 @@ class FakeBenchweb:
                 self.tracks[name] = body
                 return httpx.Response(200, json={"name": name})
             return httpx.Response(200, json={"author": "ana", "drawing": None, "env": None, **self.tracks[name]})
+        if path == "/api/web/offline":
+            self.pages.append(req.content)
+            if not self.page:
+                return httpx.Response(404, json={"detail": "Not Found"})
+            return httpx.Response(200, text=self.page)
         if path == "/api/imports":
             self.imports.append({"headers": dict(req.headers), "size": len(req.content)})
             if self.lose_answer:
@@ -640,3 +647,27 @@ def test_the_library_never_writes_a_protected_or_unsafe_name(signed_in, tmp_path
     with pytest.raises(bw.LinkError):
         bw.library_open(name, str(tmp_path / "t"), BUILTINS, overwrite=True)
     assert not (tmp_path / "t").exists()
+
+
+def test_signed_in_a_runs_page_has_the_benchwebs_plots_and_the_tables_beside_it(signed_in, tmp_path):
+    jid = bq.launch(SPEC, "local")["id"]
+    finished_local_run(tmp_path, jid)
+    bq.localq().set_state(tmp_path, jid, state="done")
+    assert bq.results_page(jid) == {"file": "results.html", "note": ""}
+    qdir = tmp_path / ".bench" / "queue" / jid
+    assert (qdir / "results.html").read_text() == signed_in.page
+    assert "<table" in (qdir / "tables.html").read_text() or "const D = " in (qdir / "tables.html").read_text()
+    (sent,) = signed_in.pages
+    assert b'name="more"\r\n\r\ntables.html' in sent and b'name="bundle"' in sent
+    assert signed_in.imports == []  # nothing is kept
+
+
+def test_a_benchweb_that_cant_draw_the_page_leaves_the_tables_page(signed_in, tmp_path):
+    jid = bq.launch(SPEC, "local")["id"]
+    finished_local_run(tmp_path, jid)
+    bq.localq().set_state(tmp_path, jid, state="done")
+    signed_in.page = ""  # an older benchweb: 404
+    got = bq.results_page(jid)
+    assert "doesn't make them yet" in got["note"]
+    assert "const D = " in (tmp_path / ".bench" / "queue" / jid / "results.html").read_text()
+    assert not (tmp_path / ".bench" / "queue" / jid / "tables.html").exists()

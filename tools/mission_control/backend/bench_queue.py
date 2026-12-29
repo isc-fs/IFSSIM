@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 import importlib
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -326,6 +327,170 @@ def refs(repo: str) -> dict[str, Any]:
     return out
 
 
+# ------------------------------------------------------------------ pipeline parameters
+# As the benchweb's Launch page (benchweb/params.py): the pipeline's params.yaml at the code a test runs.
+PARAMS = "bringup/config/params.yaml"
+COMPONENTS = {"cone_detection": "Cone detection", "slam_node": "SLAM", "odometry_filter_node": "Odometry filter",
+              "control_node": "Control", "pipeline_watchdog_node": "Watchdog"}
+# params.yaml's node name, where the spec calls the component something else (run_mission_benchmark.py)
+ALIASES = {"cone_detection_node": "cone_detection"}
+TAKES = {"bool": "true or false", "int": "a whole number", "float": "a number", "list": 'a list, like ["a"]', "str": "text"}
+
+
+def pipeline_dir() -> Path:
+    """This checkout's pipeline/: what a run uses unless the spec pins code.pipeline."""
+    return _bcr._tools_dir().parent / "pipeline"
+
+
+def shown(v: Any) -> str:
+    return v if isinstance(v, str) else json.dumps(v)
+
+
+def _kind(v: Any) -> str:
+    return "bool" if isinstance(v, bool) else "int" if isinstance(v, int) else "float" if isinstance(v, float) \
+        else "list" if isinstance(v, list) else "str"
+
+
+def parse_params(text: str) -> dict[str, list[dict[str, Any]]]:
+    """params.yaml as ``{component: [{name, value, type, help}]}``; a nested one has a dotted name, its help
+    the ``# ...`` at the end of its line."""
+    import re
+
+    import yaml
+
+    notes: dict[tuple[str, ...], str] = {}
+    at: list[tuple[int, str]] = []
+    for line in text.splitlines():
+        m = re.match(r"^( *)([A-Za-z_][A-Za-z0-9_]*):(.*)$", line)
+        if not m:
+            continue
+        indent = len(m.group(1))
+        while at and at[-1][0] >= indent:
+            at.pop()
+        at.append((indent, m.group(2)))
+        if "#" in m.group(3):
+            notes[tuple(k for _, k in at)] = m.group(3).split("#", 1)[1].strip()
+    out: dict[str, list[dict[str, Any]]] = {}
+    for node, body in (yaml.safe_load(text) or {}).items():
+        rows: list[dict[str, Any]] = []
+
+        def walk(values: dict[str, Any], path: tuple[str, ...]) -> None:
+            for k, v in values.items():
+                if isinstance(v, dict):
+                    walk(v, (*path, str(k)))
+                else:
+                    full = (*path, str(k))
+                    rows.append({"name": ".".join(full), "value": v, "shown": shown(v), "type": _kind(v),
+                                 "help": notes.get((node, "ros__parameters", *full), "")})
+
+        walk((body or {}).get("ros__parameters") or {}, ())
+        out[ALIASES.get(node, node)] = rows
+    return out
+
+
+def _params_text(ref: str) -> str:
+    """params.yaml of this checkout, or (``ref``: a branch, #PR, commit or snapshot) from GitHub."""
+    import base64
+    import urllib.parse
+
+    if not ref:
+        path = pipeline_dir() / PARAMS
+        if not path.is_file():
+            raise RuntimeError(f"this checkout's pipeline/{PARAMS} can't be read here: check the pipeline "
+                               "submodule out, and START again")
+        return path.read_text(encoding="utf-8")
+    hit = _refs_cache.get(f"params {ref}")
+    if hit and time.time() - hit[0] < REFS_TTL_S:
+        return hit[1]["text"]
+    repo = _slug(load_manifest().repo_urls.get("pipeline") or "")
+    name, _, pin = ref.partition("@")
+    if not pin and name.startswith("#"):
+        pin = _github_get(f"repos/{repo}/pulls/{int(name[1:])}")["head"]["sha"]
+    got = _github_get(f"repos/{repo}/contents/{PARAMS}?ref={urllib.parse.quote(pin or name, safe='')}")
+    text = base64.b64decode(got["content"]).decode()
+    _refs_cache[f"params {ref}"] = (time.time(), {"text": text})
+    return text
+
+
+def _param_values(spec: dict[str, Any]) -> tuple[dict[str, list[dict[str, Any]]], str]:
+    """(values by component, why there are none)."""
+    ref = str(((spec.get("code") or {}).get("pipeline")) or "")
+    try:
+        return parse_params(_params_text(ref)), ""
+    except Exception as e:  # noqa: BLE001: no submodule, offline, a ref GitHub doesn't know
+        return {}, f"Parameter values of {ref or 'this checkout'} can't be read: {e}"
+
+
+def _components(spec: dict[str, Any]) -> list[str]:
+    """The pipeline components a spec's tests run, the only ones whose parameters it can take."""
+    try:
+        m = load_manifest()
+    except SetupError:
+        return []
+    used: set[str] = set()
+    for name, b in (spec.get("benchmarks") or {}).items():
+        bench = m.benchmarks.get(name)
+        if bench:
+            only = (b or {}).get("only")
+            used |= bench.components([only] if isinstance(only, str) else only)
+    return [c for c in COMPONENTS if c in used]
+
+
+def parameters(spec: Any) -> dict[str, Any]:
+    """What a test can change: ``{why, source, components: [{id, title, params}]}``."""
+    spec = spec if isinstance(spec, dict) else {}
+    used = _components(spec)
+    values, why = _param_values(spec) if used else ({}, "")
+    ref = str(((spec.get("code") or {}).get("pipeline")) or "")
+    return {"why": why, "source": ref or "this checkout",
+            "components": [{"id": c, "title": COMPONENTS[c], "params": values.get(c, [])} for c in used]}
+
+
+def _typed_value(v: Any, kind: str | None) -> Any:
+    """A typed-in value as the parameter's type, as cart.js's coerce; JSON has no ``2.0`` of its own."""
+    if isinstance(v, str) and kind != "str":
+        try:
+            v = json.loads(v)
+        except ValueError:
+            return v
+    if kind == "float" and type(v) is int:
+        return float(v)
+    if kind == "int" and type(v) is float and v.is_integer():
+        return int(v)
+    return v
+
+
+def typed(spec: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """(the spec with its parameter changes, fixed and swept, as each parameter's type; what is wrong with
+    them), so that a sim job and a benchweb job with the same edits are the same spec."""
+    changes = spec.get("pipeline") if isinstance(spec.get("pipeline"), dict) else {}
+    sweep = spec.get("sweep") if isinstance(spec.get("sweep"), dict) else {}
+    if not changes and not any(k.startswith("pipeline.") for k in sweep):
+        return spec, []
+    values, _why = _param_values(spec)
+    rows = {(c, r["name"]): r["type"] for c, rs in values.items() for r in rs}
+    errors: list[str] = []
+
+    def fix(comp: str, name: str, v: Any) -> Any:
+        kind = rows.get((comp, name))
+        got = _typed_value(v, kind)
+        if values and kind is None:
+            errors.append(f"{name} isn't a {COMPONENTS.get(comp, comp)} parameter on this code: remove it.")
+        elif kind and _kind(got) != kind:
+            errors.append(f"{name} takes {TAKES[kind]}.")
+        return got
+
+    spec = copy.deepcopy(spec)
+    for comp, ps in (spec.get("pipeline") or {}).items():
+        if isinstance(ps, dict):
+            spec["pipeline"][comp] = {k: fix(comp, k, v) for k, v in ps.items()}
+    for key, vs in (spec.get("sweep") or {}).items():
+        if key.startswith("pipeline.") and key.count(".") >= 2 and isinstance(vs, list):
+            comp, name = key.split(".", 2)[1:]
+            spec["sweep"][key] = [fix(comp, name, v) for v in vs]
+    return spec, list(dict.fromkeys(errors))
+
+
 # ------------------------------------------------------------------ presets and overrides
 def presets_dir() -> Path:
     # bench.yaml's `presets:`
@@ -395,50 +560,47 @@ def presets() -> dict[str, Any]:
     return {"presets": out, "checks": checks, "overrides": overrides, "cards": cards, "bundles": bundles}
 
 
-# The benchweb's Launch cards (benchweb/static/cart.js: KIND_TITLE, NEW, BUNDLES), for the sim's.
-_MISSIONS = [("ax", "autocross", "Autocross", "one track, 3 runs"), ("td", "trackdrive", "Trackdrive", "10 laps, 3 runs"),
-             ("ac", "acceleration", "Acceleration", "3 runs"), ("sk", "skidpad", "Skidpad", "3 runs")]
-_REPLAYS = [("per", "Perception", "cone detection", "sim_bag", {"only": ["perception"], "settings": {"profile": True}}),
-            ("slam", "SLAM and odometry", "mapping and odometry", "sim_bag", {"only": ["slam"]}),
-            ("timing", "Timing", "scan to steering, car recording", "car_timing", {})]
+def cards_file() -> Path:
+    """The test cards and bundles, which the benchweb's Launch page reads too (from GitHub)."""
+    return _bcr._tools_dir() / "sim_benchmark" / "cards.json"
 
 
 def _cards(checks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(the test cards, the bundles of several): each a title and the spec it adds to the cart."""
-    by_id = {c.get("id"): c.get("spec") for c in checks}
-    planning = (((by_id.get("planning-control") or {}).get("benchmarks") or {}).get("missions") or {}).get("settings")
+    """(the test cards, the bundles of several): each a title and the spec it adds to the cart. Built from
+    cards.json as the benchweb's cart.js builds them; the sim has no vHIL suite card."""
+    try:
+        doc = json.loads(cards_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], []
+    by_check = {c.get("id"): c.get("spec") for c in checks}
+    planning = (((by_check.get("planning-control") or {}).get("benchmarks") or {}).get("missions") or {}).get("settings")
     first_track = (planning or {}).get("tracks")
+    by_id = {c["id"]: c for c in doc["cards"]}
 
-    def mission(kind: str, name: str, runs: int, tracks: bool) -> dict[str, Any]:
-        settings: dict[str, Any] = {"missions": name}
-        if tracks and first_track and kind in ("ax", "td"):
-            settings["tracks"] = first_track
-        if runs > 1:
-            settings["repeats"] = runs
-        return {"benchmarks": {"missions": {"settings": settings}}}
+    def test(c: dict[str, Any], runs: int | None, tracks: bool) -> dict[str, Any]:
+        spec = copy.deepcopy(c["spec"])
+        settings = ((spec.get("benchmarks") or {}).get("missions") or {}).get("settings")
+        if settings:
+            n = runs or settings.get("repeats") or 1
+            settings.pop("repeats", None)
+            if n > 1:
+                settings["repeats"] = n
+            if tracks and c.get("planning_tracks") and first_track:
+                settings["tracks"] = first_track
+        return {"title": c["title"], "spec": spec} | ({"check": c["check"]} if c.get("check") else {})
 
-    def replay(bench: str, body: dict[str, Any]) -> dict[str, Any]:
-        return {"benchmarks": {bench: copy.deepcopy(body)}}
-
-    # check: what decides its result on the benchweb (cart.js kindCheck)
-    cards = [{"id": k, "group": "drive", "title": title, "sub": sub, "check": "planning-control",
-              "spec": mission(k, name, 3, True)} for k, name, title, sub in _MISSIONS]
-    cards += [{"id": k, "group": "replay", "title": title, "sub": sub,
-               "check": {"per": "perception"}.get(k, k), "spec": replay(bench, body)}
-              for k, title, sub, bench, body in _REPLAYS]
-
-    def bundle(title: str, runs: int, extra: list[tuple[str, dict]]) -> dict[str, Any]:
-        items = [{"title": t, "check": "planning-control", "spec": mission(k, name, runs, False)} for k, name, t, _ in _MISSIONS]
-        items += [{"title": t, "check": {"per": "perception"}.get(k, k), "spec": replay(bench, body)}
-                  for k, t, _, bench, body in _REPLAYS[:2]]
-        items += [{"title": t, "spec": spec} | ({"check": "timing"} if t == "Timing" else {}) for t, spec in extra]
-        return {"title": title, "items": items}
-
-    timing = ("Timing", replay("car_timing", {}))
-    release = [("Perception on the real car", replay("car_bag", {"settings": {"profile": True}})), timing]
-    if by_id.get("release-boards"):
-        release.append(("Release: virtual boards", copy.deepcopy(by_id["release-boards"])))
-    return cards, [bundle("Before a merge", 1, [timing]), bundle("Before a release", 3, release)]
+    cards = [{"id": c["id"], "group": c["group"], "sub": c.get("sub", "")} | test(c, None, True)
+             for c in doc["cards"] if c.get("group") and c.get("type") != "vhil_suite"]
+    bundles = []
+    for b in doc["bundles"]:
+        items = []
+        for i in b["items"]:
+            if isinstance(i, str):
+                items.append(test(by_id[i], b.get("runs"), False))
+            elif by_check.get(i["check"]):
+                items.append({"title": i["title"], "spec": copy.deepcopy(by_check[i["check"]])})
+        bundles.append({"title": b["title"], "items": items})
+    return cards, bundles
 
 
 def _checks(rig: ModuleType) -> list[dict[str, Any]]:
@@ -470,6 +632,7 @@ def job_name(spec: dict[str, Any], code: dict[str, Any] | None = None, check: st
 def launch_name(spec: dict[str, Any], code: dict[str, Any] | None = None, check: str | None = None,
                 base: dict[str, Any] | None = None) -> str:
     """:func:`job_name` as a launch asks for it (benchweb/launch.py's ``name``)."""
+    spec = typed(spec)[0]
     if check == "planning-control" and base is not None and not _as_the_check(spec, base):
         check, base = None, None  # another mission, or no tracks: named by what it drives
     return job_name(spec, code, check, base)
@@ -512,6 +675,9 @@ def check(spec: Any) -> dict[str, Any]:
     if not isinstance(spec, dict):
         return {"ok": False, "errors": ["spec: a mapping"], "jobs": 0, "labels": [], "needs": [], "runs": 0, "lines": []}
     needs = rig.needs(spec)
+    spec, wrong = typed(spec)
+    if wrong:
+        return {"ok": False, "errors": wrong, "jobs": 0, "labels": [], "needs": needs, "runs": 0, "lines": []}
     try:
         m = load_manifest()
     except SetupError as e:
@@ -548,6 +714,9 @@ def launch(
         raise LaunchError(f"target: one of {', '.join(TARGETS)}")
     if not isinstance(spec, dict) or not isinstance(spec.get("benchmarks"), dict) or not spec["benchmarks"]:
         raise LaunchError("spec: a run spec with at least one benchmark")
+    spec, wrong = typed(spec)
+    if wrong:
+        raise LaunchError(" ".join(wrong))
     if target == "runner":
         if not isinstance(runner, int) or isinstance(runner, bool):
             raise LaunchError("runner: the benchweb runner's id")
@@ -694,7 +863,7 @@ def stop_worker() -> dict[str, Any]:
     return {"stopping": True, "worker": lq.worker(results_root())}
 
 
-def results_page(job_id: str) -> dict[str, Any]:
+def write_tables(job_id: str) -> dict[str, Any]:
     """Write a finished local run's page (tools/sim_benchmark/run_page.py): ``{file}``, its name in
     the job's queue folder, which the sim opens from the host."""
     if "/" in job_id or "\\" in job_id or job_id.startswith("."):
@@ -731,3 +900,25 @@ def rig() -> dict[str, Any]:
         "stale": stale,
         "reason": f"the last check is {age / 60:.0f} min old" if stale else None,
     }
+
+
+def results_page(job_id: str) -> dict[str, Any]:
+    """A finished local run's page. Signed in to the benchweb, its plots and maps: the benchweb draws them
+    (its code isn't in this repository) from the run's results, which it doesn't keep, and the tables and
+    reports are beside it. Otherwise, or if that fails, the tables' page alone; ``note`` says why."""
+    out = write_tables(job_id)
+    if not _bw.status()["signed_in"]:
+        return out | {"note": "Sign in to the benchweb to get its plots and maps in this page."}
+    qdir = localq().queue_dir(results_root()) / job_id
+    page = qdir / out["file"]
+    try:
+        f = _facts(job_id) or {}
+        plots = _bw.offline_page(results_root(), job_id, localq().job(results_root(), job_id) or {},
+                                 {"verdict": f.get("verdict", ""), "level": f.get("level", ""),
+                                  "sub": f.get("sub", ""), "more": "tables.html"})
+    except Exception as e:  # noqa: BLE001: offline, an older benchweb, nothing to plot
+        return out | {"note": f"Without the benchweb's plots: {e}"}
+    page.replace(qdir / "tables.html")
+    page.write_text(plots, encoding="utf-8")
+    localq()._adopt(page)
+    return out | {"note": ""}

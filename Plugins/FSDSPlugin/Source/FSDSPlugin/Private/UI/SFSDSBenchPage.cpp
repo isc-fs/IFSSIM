@@ -4,6 +4,7 @@
 #include "UI/FSDSMissionControlClient.h"
 #include "UI/FSDSStackStarter.h"
 #include "UI/FSDSWidgets.h"
+#include "UI/SFSDSParamsBox.h"
 
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "HAL/FileManager.h"
@@ -488,6 +489,17 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 	KeptCart.Reset();
 	CartCode = BenchUi::Kept.CartCode;
 
+	SAssignNew(Params, SFSDSParamsBox).Client(Client);
+	Params->Spec = [this]() { return Cart.IsValidIndex(OpenItem) ? Draft : nullptr; };
+	Params->CodeRef = [this]() { return CodeRef(TEXT("pipeline")); };
+	Params->Others = [this]()
+	{
+		SFSDSParamsBox::FSpecs Out;
+		for (int32 i = 0; i < Cart.Num(); ++i) if (i != OpenItem && Cart[i].Draft.IsValid()) Out.Add(Cart[i].Draft);
+		return Out;
+	};
+	Params->OnChanged = [this]() { Edited(); };
+
 	ChildSlot
 	[
 		SNew(SWidgetSwitcher)
@@ -624,6 +636,7 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 					{
 						FetchPresets();
 						FetchManifest();
+						Params->Invalidate();
 						FetchRig();
 						CheckMachine();
 					})
@@ -1203,7 +1216,8 @@ TSharedRef<FJsonObject> SFSDSBenchPage::BuildSpec(const TSharedPtr<FJsonObject>&
 	if (Picked.Num() > 0)
 	{
 		const TSharedPtr<FJsonObject>* Have = nullptr;
-		const TSharedPtr<FJsonObject> Pipeline = S->TryGetObjectField(TEXT("pipeline"), Have) ? *Have : MakeShared<FJsonObject>();
+		const TSharedPtr<FJsonObject> Own = S->TryGetObjectField(TEXT("pipeline"), Have) ? *Have : MakeShared<FJsonObject>();
+		const TSharedPtr<FJsonObject> Pipeline = MakeShared<FJsonObject>();
 		// in the order they were picked: a later file wins, as run_spec.py merges files
 		for (const FString& File : Picked)
 		{
@@ -1218,6 +1232,28 @@ TSharedRef<FJsonObject> SFSDSBenchPage::BuildSpec(const TSharedPtr<FJsonObject>&
 				const TSharedPtr<FJsonObject> Into = Pipeline->TryGetObjectField(Key, Existing) ? *Existing : MakeShared<FJsonObject>();
 				for (const auto& P : (*Params)->Values) Into->SetField(FString(*P.Key), P.Value);
 				Pipeline->SetObjectField(Key, Into);
+			}
+		}
+		// the test's own changes, and what it sweeps, win over the files
+		const TSharedPtr<FJsonObject>* Sweep = nullptr;
+		for (const auto& Comp : Own->Values)
+		{
+			const TSharedPtr<FJsonObject>* Params2 = nullptr;
+			if (!Comp.Value.IsValid() || !Comp.Value->TryGetObject(Params2)) continue;
+			const FString Key(*Comp.Key);
+			const TSharedPtr<FJsonObject>* Existing = nullptr;
+			const TSharedPtr<FJsonObject> Into = Pipeline->TryGetObjectField(Key, Existing) ? *Existing : MakeShared<FJsonObject>();
+			for (const auto& P : (*Params2)->Values) Into->SetField(FString(*P.Key), P.Value);
+			Pipeline->SetObjectField(Key, Into);
+		}
+		if (S->TryGetObjectField(TEXT("sweep"), Sweep))
+		{
+			for (const auto& Swept : (*Sweep)->Values)
+			{
+				FString Path(*Swept.Key), Comp, Param;
+				const TSharedPtr<FJsonObject>* Into = nullptr;
+				if (Path.RemoveFromStart(TEXT("pipeline.")) && Path.Split(TEXT("."), &Comp, &Param)
+					&& Pipeline->TryGetObjectField(Comp, Into)) (*Into)->RemoveField(Param);
 			}
 		}
 		S->SetObjectField(TEXT("pipeline"), Pipeline);
@@ -1313,6 +1349,8 @@ void SFSDSBenchPage::RebuildForm()
 		Title(*B);
 		AddBenchRows(*B);
 	}
+	FormBox->AddSlot().AutoHeight().Padding(0, 14, 0, 0) [ Params.ToSharedRef() ];
+	FormBox->AddSlot().AutoHeight().Padding(0, 8, 0, 0) [ MakeOverridesRow() ];
 	FormBox->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
 	[
 		BenchUi::Row(BenchUi::SpecField(TEXT("name")).Label, BenchUi::SpecField(TEXT("name")).Help,
@@ -1342,7 +1380,6 @@ void SFSDSBenchPage::RebuildForm()
 		Title(*B);
 		AddMoreRows(*B);
 	}
-	FormBox->AddSlot().AutoHeight().Padding(0, 8, 0, 0) [ MakeOverridesRow() ];
 }
 
 void SFSDSBenchPage::AddBenchRows(const FBench& B)
@@ -2476,6 +2513,7 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 	{
 		FetchPresets();
 		FetchManifest();
+		Params->Invalidate();
 		NextQueue = NextRig = NextMachineCheck = NextBw = NextRunners = 0.0;
 		for (FCartItem& I : Cart) I.CheckedKey.Reset();
 	}
