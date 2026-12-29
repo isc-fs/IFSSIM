@@ -62,6 +62,8 @@ public:
 	const FString& BenchwebUrl() const { return BwUrl; }
 	void OpenSignIn();
 	void SignOut();
+	/** Keeps the sign-in current while another page shows: Slate runs no timer of a page that isn't drawn. */
+	void PollSignInShown();
 
 	/** What a component box shows. */
 	enum class EBox : uint8 { Ready, NotNow, Never, Unknown };

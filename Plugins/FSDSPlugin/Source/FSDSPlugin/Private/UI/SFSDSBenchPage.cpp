@@ -2521,8 +2521,6 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 	bWasActive = bActive;
 	if (!bActive)
 	{
-		// the top bar shows the benchweb sign-in
-		if (T >= NextBw) { FetchBenchweb(); NextBw = T + 30.0; }
 		return EActiveTimerReturnType::Continue;
 	}
 	// The worker checks the machine every minute; without one, the page does.
@@ -3061,6 +3059,14 @@ void SFSDSBenchPage::PickTarget(int32 Id)
 	RebuildSetup();
 	RebuildTarget();
 	Edited();
+}
+
+void SFSDSBenchPage::PollSignInShown()
+{
+	const double T = FPlatformTime::Seconds();
+	if (IsActive.Get(true) || T < NextBw) return;
+	FetchBenchweb();
+	NextBw = T + 30.0;
 }
 
 void SFSDSBenchPage::FetchBenchweb()
