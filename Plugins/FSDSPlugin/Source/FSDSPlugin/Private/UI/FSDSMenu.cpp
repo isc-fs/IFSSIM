@@ -673,7 +673,8 @@ namespace StackUpUi
 {
 	// Only what Start needs: a plain `up -d` would also build Lichtblick
 	// (minutes) and the web UI. Each is built when its image is missing (a
-	// fresh clone), and left as it is otherwise.
+	// fresh clone) or the code has moved since the sim last built it (cached
+	// layers make that quick when nothing in the image changed).
 	const TCHAR* Services = TEXT("dv_pipeline_stack mission_control_backend");
 	constexpr double DockerTimeoutS = 180.0;   // Docker Desktop's engine, from cold
 	constexpr double BackendTimeoutS = 120.0;  // the backend up and connected to the sim
@@ -705,6 +706,13 @@ bool FFSDSMenu::BringUpStack(const FFSDSDriveRequest& Request)
 	return true;
 }
 
+FString FFSDSMenu::StackArgs()
+{
+	const bool bBuild = FFSDSStackStarter::ImagesMayBeStale(ComposeDir);
+	BuildingKey = bBuild ? FFSDSStackStarter::CodeKey(ComposeDir) : FString();
+	return bBuild ? FString(TEXT("--build ")) + StackUpUi::Services : FString(StackUpUi::Services);
+}
+
 void FFSDSMenu::StartCompose()
 {
 	if (!FFSDSStackStarter::HasTool(TEXT("docker")))
@@ -715,7 +723,7 @@ void FFSDSMenu::StartCompose()
 		return;
 	}
 	FString Error;
-	if (!StackStarter->Start(ComposeDir, Error, StackUpUi::Services))
+	if (!StackStarter->Start(ComposeDir, Error, StackArgs()))
 	{
 		EndStackUp(FString::Printf(TEXT("Couldn't start the stack: %s"), *Error));
 		return;
@@ -786,6 +794,7 @@ void FFSDSMenu::RebuildPipeline()
 		bRebuildFailed = true;
 		return;
 	}
+	RebuildKey = FFSDSStackStarter::CodeKey(ComposeDir);
 	RebuildStatus = TEXT("Rebuilding the pipeline and the backend...");
 	UE_LOG(LogTemp, Log, TEXT("FSDS Menu: rebuilding the pipeline in %s"), *ComposeDir);
 }
@@ -801,6 +810,7 @@ void FFSDSMenu::TickRebuild()
 	}
 	if (Rebuilder->ExitCode() == 0)
 	{
+		FFSDSStackStarter::SaveBuiltKey(RebuildKey);
 		RebuildStatus = FString::Printf(TEXT("Rebuilt at %s: the next Start runs it."), *FDateTime::Now().ToString(TEXT("%H:%M")));
 		return;
 	}
@@ -1066,6 +1076,7 @@ void FFSDSMenu::TickStackUp()
 		}
 		if (StackStarter->ExitCode() == 0)
 		{
+			FFSDSStackStarter::SaveBuiltKey(BuildingKey);
 			// Up, but out of reach: the containers listen inside Docker's VM.
 			if (FFSDSStackStarter::HostNetworkingOff())
 			{
@@ -1113,7 +1124,7 @@ void FFSDSMenu::TickStackUp()
 		Say(FString::Printf(TEXT("Starting Docker (%.0f s)..."), Now - DockerOpenedAt));
 		if (Now < StackUpNextTry) return;
 		FString Error;
-		if (!StackStarter->Start(ComposeDir, Error, StackUpUi::Services)) { EndStackUp(Error); return; }
+		if (!StackStarter->Start(ComposeDir, Error, StackArgs())) { EndStackUp(Error); return; }
 		StackUp = EStackUp::Compose;
 		return;
 	}
