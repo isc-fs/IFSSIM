@@ -3243,6 +3243,8 @@ void SFSDSBenchPage::SignOut()
 		{
 			Self->bBwSignedIn = false;
 			Self->Runners.Reset();
+			Self->Own.Reset();   // that person's saved presets
+			Self->RebuildCards();
 			if (Self->bRunner) Self->PickTarget(0);
 			Self->NextQueue = 0.0;
 			Self->RebuildTarget();
