@@ -1851,7 +1851,7 @@ class BenchEstimate(BaseModel):
 @app.post("/api/bench/benchweb/estimate", dependencies=[Depends(require_api_key)])
 def benchweb_estimate(req: BenchEstimate):
     """How long a job would take on a runner. Queues nothing."""
-    return _benchweb_call(_benchweb.estimate, req.spec, req.runner, req.check)
+    return _benchweb_call(_benchweb.estimate, _bench.typed(req.spec)[0], req.runner, req.check)
 
 
 @app.get("/api/bench/benchweb/snapshot")

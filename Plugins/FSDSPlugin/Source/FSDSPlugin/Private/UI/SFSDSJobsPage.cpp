@@ -381,6 +381,8 @@ void SFSDSJobsPage::OpenResults(const FString& Id)
 					FPlatformProcess::LaunchFileInDefaultExternalApplication(*Path);
 					Self->bNoteError = false;
 					Self->Note = FString::Printf(TEXT("Opened %s"), *Path);
+					FString Why;
+					if (O->TryGetStringField(TEXT("note"), Why) && !Why.IsEmpty()) Self->Note += TEXT("\n") + Why;
 				}
 			}
 			Self->Rebuild();

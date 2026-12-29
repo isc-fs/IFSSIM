@@ -25,7 +25,7 @@ R"JSON(
     {"path": "benchmarks.*.only", "tab": "run", "label": "Measure", "help": "All lit: all of them."},
     {"path": "benchmarks.*.repeats", "tab": "run", "label": "Runs per bag", "help": "Each run is a job of its own."},
     {"path": "benchmarks.missions.repeats", "tab": "run", "label": "Repeat everything", "help": "The whole benchmark again, each time a job of its own."},
-    {"path": "pipeline", "tab": "run", "label": "Parameter changes", "help": "Files of pipeline parameter changes, over the preset's own; a file picked later wins."},
+    {"path": "pipeline", "tab": "run", "label": "Override files", "help": "Files of pipeline parameter changes; a file picked later wins, and what you change above wins over them."},
     {"path": "name", "tab": "run", "label": "Name", "help": "How it shows in the queue."},
 
     {"path": "benchmarks.*.settings.*", "tab": "run", "label": "", "help": ""},

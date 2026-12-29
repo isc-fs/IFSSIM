@@ -632,6 +632,7 @@ def job_name(spec: dict[str, Any], code: dict[str, Any] | None = None, check: st
 def launch_name(spec: dict[str, Any], code: dict[str, Any] | None = None, check: str | None = None,
                 base: dict[str, Any] | None = None) -> str:
     """:func:`job_name` as a launch asks for it (benchweb/launch.py's ``name``)."""
+    spec = typed(spec)[0]
     if check == "planning-control" and base is not None and not _as_the_check(spec, base):
         check, base = None, None  # another mission, or no tracks: named by what it drives
     return job_name(spec, code, check, base)
