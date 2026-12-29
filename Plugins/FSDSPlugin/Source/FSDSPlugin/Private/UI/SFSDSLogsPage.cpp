@@ -177,6 +177,8 @@ EActiveTimerReturnType SFSDSLogsPage::Poll(double Now, float Dt)
 				Status = FString::Printf(TEXT("%s: last %d lines, %s"), ServiceOf(Source), Lines.Num(),
 					*FDateTime::Now().ToString(TEXT("%H:%M:%S")));
 				if (Lines.Num() == 0) Status += TEXT(". Nothing yet: is the stack up?");
+				// the next fetch is seconds away: it must not take the file's path with it
+				if (!SavedNote.IsEmpty()) Status += TEXT(". ") + SavedNote;
 				bStatusError = false;
 				ApplyFilter();
 			}
@@ -186,6 +188,7 @@ EActiveTimerReturnType SFSDSLogsPage::Poll(double Now, float Dt)
 	{
 		Fetch();   // on opening the page, and every few seconds while live
 	}
+	if (!bActive) SavedNote.Reset();
 	bWasActive = bActive;
 	return EActiveTimerReturnType::Continue;
 }
@@ -232,6 +235,7 @@ void SFSDSLogsPage::Save()
 	const bool bOk = FFileHelper::SaveStringArrayToFile(Lines, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	FPaths::MakePlatformFilename(File);
 	Status = bOk ? FString::Printf(TEXT("Saved %d lines to %s"), Lines.Num(), *File) : FString::Printf(TEXT("Couldn't write %s"), *File);
+	SavedNote = bOk ? Status : FString();
 	bStatusError = !bOk;
 }
 
