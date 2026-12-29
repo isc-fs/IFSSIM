@@ -280,7 +280,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 {
 	auto Link = [](const TAttribute<FText>& Label, TFunction<void()> OnClick)
 	{
-		return FSDSUi::LinkButton(Label, MoveTemp(OnClick), 11);
+		return FSDSUi::LinkButton(Label, MoveTemp(OnClick), 11, false);
 	};
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
