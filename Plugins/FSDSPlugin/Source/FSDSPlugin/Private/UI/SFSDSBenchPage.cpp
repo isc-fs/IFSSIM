@@ -2541,6 +2541,7 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 		FetchPresets();
 		FetchManifest();
 		ParamsBox->Invalidate();
+		if (bBwSignedIn) FetchOwnPresets();   // saved on the benchweb since
 		NextQueue = NextRig = NextMachineCheck = NextBw = NextRunners = 0.0;
 		for (FCartItem& I : Cart) I.CheckedKey.Reset();
 	}
