@@ -2297,6 +2297,14 @@ void SFSDSBenchPage::FetchCommits()
 	}, 12.f);
 }
 
+/** The suggestions without Slate's white box on the matched letters, which hides the light text. */
+static const FTextBlockStyle& SuggestionStyle()
+{
+	static const FTextBlockStyle Style = FTextBlockStyle(FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SuggestionTextBox.Text"))
+		.SetHighlightShape(FSlateNoResource());
+	return Style;
+}
+
 TSharedRef<SWidget> SFSDSBenchPage::MakePicker()
 {
 	// "#88 Loop closure (feat/a)" -> "#88"; "abc1234  2026-11-12  message" -> "abc1234"
@@ -2329,6 +2337,7 @@ TSharedRef<SWidget> SFSDSBenchPage::MakePicker()
 	TSharedRef<SWidget> BranchField = SNew(SSuggestionTextBox)
 		.MinDesiredWidth(380.f)
 		.ForegroundColor(FLinearColor::White)   // its default style draws dark text
+		.SuggestionTextStyle(&SuggestionStyle())
 		.Font(BenchUi::Font(10))
 		.HintText_Lambda([this]() { return FText::FromString(PickerDefault.IsEmpty() ? FString(TEXT("a branch or #PR")) : PickerDefault); })
 		.Text_Lambda([this]() { return FText::FromString(PickerBranch); })
@@ -2362,6 +2371,7 @@ TSharedRef<SWidget> SFSDSBenchPage::MakePicker()
 	TSharedRef<SWidget> CommitField = SNew(SSuggestionTextBox)
 		.MinDesiredWidth(380.f)
 		.ForegroundColor(FLinearColor::White)   // its default style draws dark text
+		.SuggestionTextStyle(&SuggestionStyle())
 		.Font(BenchUi::Font(10))
 		.HintText(LOCTEXT("CommitHint", "its latest when the run starts"))
 		.Text_Lambda([this]() { return FText::FromString(PickerCommit); })
