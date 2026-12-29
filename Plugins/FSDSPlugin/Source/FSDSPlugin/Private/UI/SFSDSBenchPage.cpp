@@ -288,7 +288,8 @@ namespace BenchUi
 		const int32 Bags = E.Find(TEXT("choose bags from "));
 		if (Bags != INDEX_NONE) return E.Left(Bags) + TEXT("no recorded bags to choose from");
 		int32 Colon = INDEX_NONE;
-		if (E.FindChar(TEXT(':'), Colon) && Colon > 0)
+		// not a parameter's own name: "v_max: a value is empty." keeps it as the list shows it
+		if (E.FindChar(TEXT(':'), Colon) && Colon > 0 && !E.EndsWith(TEXT("a value is empty.")))
 		{
 			FString Label, Help;
 			const FString Key = E.Left(Colon);
