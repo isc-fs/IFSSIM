@@ -1,0 +1,272 @@
+#include "UI/SFSDSReleasesPage.h"
+
+#include "UI/FSDSUpdater.h"
+#include "UI/FSDSWidgets.h"
+
+#include "Dom/JsonObject.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Widgets/Layout/SScrollBox.h"
+
+#define LOCTEXT_NAMESPACE "FSDSReleasesPage"
+
+// Always qualified: the UI files share unity blobs.
+namespace ReleasesUi
+{
+	constexpr double KeepS = 600.0;   // ask GitHub again after this long
+	constexpr int32 MaxChanges = 40;
+	const TCHAR* const Web = TEXT("https://github.com/isc-fs/IFSSIM/releases");
+
+	TSharedRef<SWidget> Row(std::initializer_list<TPair<FString, FLinearColor>> Cells, const FLinearColor& Fill)
+	{
+		TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
+		for (const TPair<FString, FLinearColor>& C : Cells)
+		{
+			Box->AddSlot().FillWidth(1.f) [ FSDSUi::Text(FText::FromString(C.Key), 10, FSlateColor(C.Value)) ];
+		}
+		return SNew(SBorder).BorderImage(FSDSUi::White()).BorderBackgroundColor(Fill).Padding(FMargin(10.f, 5.f)) [ Box ];
+	}
+}
+
+void SFSDSReleasesPage::Construct(const FArguments& InArgs)
+{
+	IsActive = InArgs._IsActive;
+	ChildSlot
+	[
+		SNew(SScrollBox)
+		+ SScrollBox::Slot() [ SAssignNew(Body, SVerticalBox) ]
+	];
+	Rebuild();
+	RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateSP(this, &SFSDSReleasesPage::Poll));
+}
+
+EActiveTimerReturnType SFSDSReleasesPage::Poll(double, float)
+{
+	if (!IsActive.Get(true)) return EActiveTimerReturnType::Continue;
+	if (FetchedAt == 0.0 || FPlatformTime::Seconds() - FetchedAt > ReleasesUi::KeepS) FetchReleases();
+	if (ShownChannel != (int32)FFSDSUpdater::Get().GetChannel())
+	{
+		ShownChannel = (int32)FFSDSUpdater::Get().GetChannel();
+		ChangesFor.Reset();
+		FetchChanges();
+		Rebuild();
+	}
+	return EActiveTimerReturnType::Continue;
+}
+
+const SFSDSReleasesPage::FRelease* SFSDSReleasesPage::Newest() const
+{
+	const bool bLatest = FFSDSUpdater::Get().GetChannel() == FFSDSUpdater::EChannel::Latest;
+	const FRelease* Best = nullptr;
+	for (const FRelease& R : Releases)
+	{
+		if (bLatest ? R.Tag != TEXT("latest-dev") : R.bPre) continue;
+		if (!Best || R.Date > Best->Date) Best = &R;
+	}
+	return Best;
+}
+
+void SFSDSReleasesPage::FetchReleases()
+{
+	if (bAsking) return;
+	bAsking = true;
+	FetchedAt = FPlatformTime::Seconds();
+	TWeakPtr<SFSDSReleasesPage> Weak = SharedThis(this);
+	FFSDSUpdater::Get().GithubGet(TEXT("/releases?per_page=15"), [Weak](int32 Code, const FString& Text)
+	{
+		TSharedPtr<SFSDSReleasesPage> Self = Weak.Pin();
+		if (!Self.IsValid()) return;
+		Self->bAsking = false;
+		TArray<TSharedPtr<FJsonValue>> List;
+		if (Code != 200 || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), List))
+		{
+			Self->ReleasesNote = Code == 0 ? FString(TEXT("Couldn't reach GitHub.")) : FString::Printf(TEXT("GitHub answered %d."), Code);
+			Self->Rebuild();
+			return;
+		}
+		Self->ReleasesNote.Reset();
+		Self->Releases.Reset();
+		for (const TSharedPtr<FJsonValue>& V : List)
+		{
+			const TSharedPtr<FJsonObject> O = V.IsValid() ? V->AsObject() : nullptr;
+			bool bDraft = false;
+			if (!O.IsValid() || (O->TryGetBoolField(TEXT("draft"), bDraft) && bDraft)) continue;
+			FRelease R;
+			O->TryGetStringField(TEXT("tag_name"), R.Tag);
+			O->TryGetStringField(TEXT("html_url"), R.Url);
+			O->TryGetStringField(TEXT("published_at"), R.Date);
+			R.Date.LeftInline(10);
+			O->TryGetBoolField(TEXT("prerelease"), R.bPre);
+			const TArray<TSharedPtr<FJsonValue>>* Assets = nullptr;
+			if (O->TryGetArrayField(TEXT("assets"), Assets))
+			{
+				for (const TSharedPtr<FJsonValue>& A : *Assets)
+				{
+					FString Name;
+					const TSharedPtr<FJsonObject> AO = A.IsValid() ? A->AsObject() : nullptr;
+					if (!AO.IsValid() || !AO->TryGetStringField(TEXT("name"), Name) || !Name.EndsWith(TEXT(".zip"))) continue;
+					R.bLinux |= Name.Contains(TEXT("Linux"));
+					R.bWindows |= Name.Contains(TEXT("Windows"));
+					R.bMac |= Name.Contains(TEXT("macOS"));
+					if (Name.Contains(FFSDSUpdater::PlatformName()) || R.AssetCommit.IsEmpty()) R.AssetCommit = FFSDSUpdater::AssetCommit(Name);
+				}
+			}
+			Self->Releases.Add(MoveTemp(R));
+		}
+		Self->FetchChanges();
+		Self->Rebuild();
+	});
+}
+
+void SFSDSReleasesPage::FetchChanges()
+{
+	const FString Mine = FFSDSUpdater::Get().BuildCommit();
+	const FRelease* N = Newest();
+	if (Mine.IsEmpty() || !N || ChangesFor == N->Tag) return;
+	ChangesFor = N->Tag;
+	Changes.Reset();
+	ChangesNote = TEXT("Asking GitHub...");
+	TWeakPtr<SFSDSReleasesPage> Weak = SharedThis(this);
+	FFSDSUpdater::Get().GithubGet(FString::Printf(TEXT("/compare/%s...%s"), *Mine, *N->Tag), [Weak, Tag = N->Tag](int32 Code, const FString& Text)
+	{
+		TSharedPtr<SFSDSReleasesPage> Self = Weak.Pin();
+		if (!Self.IsValid() || Self->ChangesFor != Tag) return;
+		TSharedPtr<FJsonObject> O;
+		const TArray<TSharedPtr<FJsonValue>>* Commits = nullptr;
+		if (Code != 200 || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), O) || !O.IsValid()
+			|| !O->TryGetArrayField(TEXT("commits"), Commits))
+		{
+			Self->ChangesNote = Code == 404 ? FString(TEXT("GitHub doesn't know this build's commit: nothing to compare."))
+				: Code == 0 ? FString(TEXT("Couldn't reach GitHub.")) : FString::Printf(TEXT("GitHub answered %d."), Code);
+			Self->Rebuild();
+			return;
+		}
+		// oldest first: show the newest
+		for (int32 i = Commits->Num() - 1; i >= 0 && Self->Changes.Num() < ReleasesUi::MaxChanges; --i)
+		{
+			const TSharedPtr<FJsonObject> C = (*Commits)[i]->AsObject();
+			const TSharedPtr<FJsonObject>* Inner = nullptr;
+			FString Message;
+			if (!C.IsValid() || !C->TryGetObjectField(TEXT("commit"), Inner) || !(*Inner)->TryGetStringField(TEXT("message"), Message)) continue;
+			int32 Line = INDEX_NONE;
+			if (Message.FindChar(TEXT('\n'), Line)) Message.LeftInline(Line);
+			Self->Changes.Add(MoveTemp(Message));
+		}
+		double Total = 0.0;
+		O->TryGetNumberField(TEXT("total_commits"), Total);
+		Self->ChangesNote = Self->Changes.Num() == 0 ? FString(TEXT("Nothing newer than this build."))
+			: (int32)Total > Self->Changes.Num() ? FString::Printf(TEXT("And %d older."), (int32)Total - Self->Changes.Num()) : FString();
+		Self->Rebuild();
+	});
+}
+
+void SFSDSReleasesPage::Rebuild()
+{
+	if (!Body.IsValid()) return;
+	Body->ClearChildren();
+	FFSDSUpdater& U = FFSDSUpdater::Get();
+	const FRelease* N = Newest();
+	const bool bLatest = U.GetChannel() == FFSDSUpdater::EChannel::Latest;
+
+	auto Card = [](const FText& Label, TSharedRef<SWidget> Big, TSharedRef<SWidget> Small) -> TSharedRef<SWidget>
+	{
+		return FSDSUi::Box(SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight() [ FSDSUi::Label(Label) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4) [ Big ]
+			+ SVerticalBox::Slot().AutoHeight() [ Small ]);
+	};
+	const FString Mine = U.BuildCommit();
+	const FString ThisBig = Mine.IsEmpty() ? FString(TEXT("Built here")) : U.BuildVersion() + TEXT(" · ") + Mine.Left(8);
+	const FString ThisSmall = Mine.IsEmpty() ? FString(TEXT("No build.json: not a published build, so it doesn't update itself."))
+		: U.BuildTime().ToString(TEXT("%Y-%m-%d")) + TEXT(" · ") + FFSDSUpdater::PlatformName();
+	const FString NewBig = !N ? FString(TEXT("-")) : N->Tag + (bLatest && !N->AssetCommit.IsEmpty() ? TEXT(" · ") + N->AssetCommit : FString());
+
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 8) [ FSDSUi::Title(LOCTEXT("Title", "Releases")) ];
+	Body->AddSlot().AutoHeight()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 12, 0)
+		[
+			Card(LOCTEXT("ThisSim", "THIS SIM"), FSDSUi::Text(FText::FromString(ThisBig), 15, FSlateColor(FLinearColor::White), TEXT("Title")),
+				FSDSUi::Muted(FText::FromString(ThisSmall)))
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.f)
+		[
+			Card(bLatest ? LOCTEXT("NewestDev", "NEWEST DEV BUILD") : LOCTEXT("NewestStable", "NEWEST RELEASE"),
+				FSDSUi::Text(FText::FromString(NewBig), 15, FSlateColor(FLinearColor::White), TEXT("Title")),
+				FSDSUi::Text(TAttribute<FText>::CreateLambda([Date = N ? N->Date : FString()]()
+					{
+						const FString S = FFSDSUpdater::Get().StatusText();
+						return FText::FromString(S.IsEmpty() ? Date : S);
+					}), 10, TAttribute<FSlateColor>::CreateLambda([]()
+					{
+						const FFSDSUpdater& Up = FFSDSUpdater::Get();
+						return FSlateColor(Up.GetState() == FFSDSUpdater::EState::Failed ? FSDSTheme::Bad : Up.HasUpdate() ? FSDSTheme::Warn : FSDSTheme::Muted);
+					})))
+		]
+	];
+
+	TSharedRef<SHorizontalBox> Bar = SNew(SHorizontalBox);
+	auto Add = [&Bar](TSharedRef<SWidget> W, float Right = 6.f) { Bar->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, Right, 0) [ W ]; };
+	Add(FSDSUi::Muted(LOCTEXT("Builds", "Builds")), 10.f);
+	Add(FSDSUi::Choice(LOCTEXT("Stable", "Stable"), []() { return FFSDSUpdater::Get().GetChannel() == FFSDSUpdater::EChannel::Stable; },
+		[]() { FFSDSUpdater::Get().SetChannel(FFSDSUpdater::EChannel::Stable); }, LOCTEXT("StableTip", "The tagged releases.")));
+	Add(FSDSUi::Choice(LOCTEXT("Latest", "Latest"), []() { return FFSDSUpdater::Get().GetChannel() == FFSDSUpdater::EChannel::Latest; },
+		[]() { FFSDSUpdater::Get().SetChannel(FFSDSUpdater::EChannel::Latest); }, LOCTEXT("LatestTip", "The last build of dev: newer, less tested.")), 14.f);
+	Add(FSDSUi::Button(LOCTEXT("Check", "Check now"), FSDSUi::EKind::Plain, [this]()
+	{
+		FFSDSUpdater::Get().Check(/*bInteractive=*/true);
+		FetchedAt = 0.0;
+		ChangesFor.Reset();
+	}));
+	Add(FSDSUi::Button(LOCTEXT("Download", "Open download page"), FSDSUi::EKind::Go, [this]()
+	{
+		const FRelease* R = Newest();
+		FPlatformProcess::LaunchURL(R && !R->Url.IsEmpty() ? *R->Url : ReleasesUi::Web, nullptr, nullptr);
+	}));
+	// Windows only: the updater swaps the sim's folder.
+	Add(SNew(SBox).Visibility_Lambda([]() { return PLATFORM_WINDOWS && FFSDSUpdater::Get().HasUpdate() ? EVisibility::Visible : EVisibility::Collapsed; })
+		[ FSDSUi::Button(LOCTEXT("Update", "Update and restart"), FSDSUi::EKind::Go, []() { FFSDSUpdater::Get().Update(); }) ]);
+	Add(SNew(SBox).Visibility_Lambda([]() { return FFSDSUpdater::Get().CanRollBack() ? EVisibility::Visible : EVisibility::Collapsed; })
+		[ FSDSUi::Button(LOCTEXT("Back", "Back to the previous build"), FSDSUi::EKind::Plain, []() { FFSDSUpdater::Get().RollBack(); }) ]);
+	Body->AddSlot().AutoHeight().Padding(0, 10) [ Bar ];
+#if !PLATFORM_WINDOWS
+	Body->AddSlot().AutoHeight() [ FSDSUi::Muted(LOCTEXT("Manual", "This system doesn't update itself: download the zip and unzip it over a new folder.")) ];
+#endif
+
+	if (!Mine.IsEmpty())
+	{
+		Body->AddSlot().AutoHeight().Padding(0, 14, 0, 6) [ FSDSUi::Text(LOCTEXT("Changed", "What changed since yours"), 13, FSlateColor(FLinearColor::White), TEXT("Title")) ];
+		TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		for (const FString& C : Changes) List->AddSlot().AutoHeight().Padding(0, 1) [ FSDSUi::Text(FText::FromString(C)) ];
+		if (!ChangesNote.IsEmpty()) List->AddSlot().AutoHeight().Padding(0, 4, 0, 0) [ FSDSUi::Muted(FText::FromString(ChangesNote)) ];
+		Body->AddSlot().AutoHeight() [ FSDSUi::Box(List) ];
+	}
+
+	Body->AddSlot().AutoHeight().Padding(0, 14, 0, 6) [ FSDSUi::Text(LOCTEXT("All", "All releases"), 13, FSlateColor(FLinearColor::White), TEXT("Title")) ];
+	if (!ReleasesNote.IsEmpty()) Body->AddSlot().AutoHeight() [ FSDSUi::Text(FText::FromString(ReleasesNote), 10, FSlateColor(FSDSTheme::Bad)) ];
+	else if (Releases.Num() == 0) Body->AddSlot().AutoHeight() [ FSDSUi::Muted(LOCTEXT("Asking", "Asking GitHub...")) ];
+	else
+	{
+		const FLinearColor W = FLinearColor::White;
+		Body->AddSlot().AutoHeight()
+		[
+			ReleasesUi::Row({ { TEXT("RELEASE"), W }, { TEXT("DATE"), W }, { TEXT("LINUX"), W }, { TEXT("WINDOWS"), W }, { TEXT("MACOS"), W } }, FSDSTheme::Green)
+		];
+		int32 i = 0;
+		for (const FRelease& R : Releases)
+		{
+			auto Zip = [](bool b) { return TPair<FString, FLinearColor>(b ? TEXT("zip") : TEXT("missing"), b ? FSDSTheme::Good : FSDSTheme::Muted); };
+			Body->AddSlot().AutoHeight()
+			[
+				ReleasesUi::Row({ { R.Tag, FSDSTheme::Ink }, { R.Date, FSDSTheme::Ink }, Zip(R.bLinux), Zip(R.bWindows), Zip(R.bMac) },
+					i++ % 2 ? FSDSTheme::Soft : FSDSTheme::Card)
+			];
+		}
+		Body->AddSlot().AutoHeight().Padding(0, 6) [ FSDSUi::Muted(LOCTEXT("Build", "To build a missing one, use Releases on the benchweb.")) ];
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

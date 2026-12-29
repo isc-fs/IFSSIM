@@ -10,10 +10,10 @@
 #include "Styling/CoreStyle.h"
 
 /**
- * The team's style for the sim's pages, as the benchweb has it (IFS-DV-BENCHWEB's
- * app.css, its dark mode: the pages sit over the 3D scene). Jost SemiBold titles,
- * IBM Plex Sans text, IBM Plex Mono labels; green RAL 6005, gold RAL 1003 as an
- * accent only. Change a colour or a font here, not in a page.
+ * The sim menu's style, the benchweb's in near black (IFS-DV-BENCHWEB's app.css). Jost
+ * SemiBold titles, IBM Plex Sans text, IBM Plex Mono labels; green RAL 6005 in the top bar,
+ * a brighter green for the main button, gold RAL 1003 as an accent only. Change a colour or
+ * a font here, not in a page.
  */
 namespace FSDSTheme
 {
@@ -22,36 +22,32 @@ namespace FSDSTheme
 	inline const FLinearColor Green = Rgb(6, 66, 41);
 	inline const FLinearColor GreenDeep = Rgb(2, 40, 25);
 	inline const FLinearColor Gold = Rgb(255, 184, 29);
-	inline const FLinearColor Ground = Rgb(11, 23, 18);
-	inline const FLinearColor Card = Rgb(16, 33, 26);
-	inline const FLinearColor Soft = Rgb(21, 42, 33);
-	inline const FLinearColor Line = Rgb(43, 66, 54);
+	inline const FLinearColor Ground = Rgb(14, 17, 16);
+	inline const FLinearColor Card = Rgb(23, 27, 25);
+	inline const FLinearColor Soft = Rgb(30, 35, 33);
+	inline const FLinearColor Line = Rgb(46, 53, 50);
 	inline const FLinearColor Edge = Rgb(125, 138, 130);
 	inline const FLinearColor Ink = Rgb(239, 236, 229);
 	inline const FLinearColor Muted = Rgb(169, 166, 157);
+	inline const FLinearColor Link = Rgb(159, 211, 184);
 	inline const FLinearColor Good = Rgb(92, 203, 122);
 	inline const FLinearColor Warn = Rgb(240, 163, 94);
 	inline const FLinearColor Bad = Rgb(255, 138, 128);
-	// Slate's button darkens its tint a lot: these start brighter than the colour meant.
-	inline const FLinearColor GoBtn = Rgb(44, 168, 112);
-	inline const FLinearColor SecondBtn = Rgb(124, 144, 134);
-	inline const FLinearColor PlainBtn = Rgb(58, 88, 72);
-	// Flat fills (no button brush): a choice that is off, and under the mouse.
-	inline const FLinearColor ChoiceOffHover = Rgb(62, 92, 76);
+	// Button fills: used with FlatButton(), so they show as they are.
+	inline const FLinearColor GoBtn = Rgb(30, 107, 73);
+	inline const FLinearColor SecondBtn = Line;
+	inline const FLinearColor PlainBtn = Line;
+	inline const FLinearColor ChoiceOffHover = Soft;
 
-	/** The main action (START, QUEUE): a flat gold fill with dark text, dim when disabled.
-	 *  Its text takes FSlateColor::UseForeground(). */
-	inline const FButtonStyle& GoldButton()
+	/** A flat fill that takes the button's ButtonColorAndOpacity as it is (Slate's own button
+	 *  darkens it): lighter under the mouse, faded when disabled. */
+	inline const FButtonStyle& FlatButton()
 	{
 		static const FButtonStyle Style = FButtonStyle()
-			.SetNormal(FSlateColorBrush(Gold))
-			.SetHovered(FSlateColorBrush(Rgb(255, 204, 92)))
-			.SetPressed(FSlateColorBrush(Rgb(217, 156, 22)))
-			.SetDisabled(FSlateColorBrush(Soft))
-			.SetNormalForeground(GreenDeep)
-			.SetHoveredForeground(GreenDeep)
-			.SetPressedForeground(GreenDeep)
-			.SetDisabledForeground(Edge);
+			.SetNormal(FSlateColorBrush(FLinearColor::White))
+			.SetHovered(FSlateColorBrush(FLinearColor(1.5f, 1.5f, 1.5f, 1.f)))
+			.SetPressed(FSlateColorBrush(FLinearColor(0.8f, 0.8f, 0.8f, 1.f)))
+			.SetDisabled(FSlateColorBrush(FLinearColor(1.f, 1.f, 1.f, 0.4f)));
 		return Style;
 	}
 

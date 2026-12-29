@@ -279,8 +279,161 @@ def test_a_finished_local_run_gets_its_results_page(results):
         bq.results_page(jid)
     assert e.value.status_code == 409  # not finished
     bq.localq().set_state(results, jid, state="failed", error="boom")
-    assert bq.results_page(jid) == {"file": "results.html"}
+    got = bq.results_page(jid)
+    assert got["file"] == "results.html" and "Sign in" in got["note"]
     assert "Failed: boom" in (results / ".bench" / "queue" / jid / "results.html").read_text()
     for bad in ("none", "../x", ".hidden"):
         with pytest.raises(bq.LaunchError):
             bq.results_page(bad)
+
+
+def test_the_cards_are_the_benchwebs_tests_and_each_is_a_spec_that_launches(results):
+    p = bq.presets()
+    assert [c["title"] for c in p["cards"]] == [
+        "Autocross", "Trackdrive", "Acceleration", "Skidpad", "Perception", "SLAM and odometry", "Timing"]
+    assert p["cards"][0]["spec"]["benchmarks"]["missions"]["settings"]["repeats"] == 3
+    assert [b["title"] for b in p["bundles"]] == ["Before a merge", "Before a release"]
+    assert all(i["spec"]["benchmarks"] for b in p["bundles"] for i in b["items"])
+
+
+def test_a_finished_job_has_its_answer_and_runs(results):
+    jid = bq.launch(SPEC)["id"]
+    bq.localq().set_state(results, jid, state="done")
+    run = results / "mission" / "autocross_t" / "abc" / "seed1"
+    run.mkdir(parents=True)
+    (run / "spec.json").write_text(json.dumps({"batch_id": jid}))
+    (run / "results.json").write_text(json.dumps({"race/finished": 1, "race/lap_time_best_s": 24.31, "race/n_doo": 1}))
+    (run / "manifest.json").write_text(json.dumps({"code": {"ifssim": {"sha": "3e100af1234", "dirty": True}}}))
+    (j,) = bq.queue()["jobs"]
+    assert j["answer"] == "1 of 1 runs finished · best lap 24.31 s · cones down 1" and j["squares"] == [True]
+    d = bq.job_detail(jid)
+    assert d["code"] == "sim 3e100af (uncommitted changes)"
+    assert d["runs"] == [{"scenario": "autocross_t", "seed": "1", "finished": True, "outcome": "finished",
+                          "best_lap": 24.31, "cones": 1, "folder": "mission/autocross_t/abc/seed1"}]
+    for bad in ("nope", "../etc", ".x"):
+        with pytest.raises(bq.LaunchError):
+            bq.job_detail(bad)
+
+
+PARAMS_YAML = """control_node:
+  ros__parameters:
+    v_max: 5.0   # top speed, m/s
+    laps: 3
+    flag: true
+    names: [a, b]
+    pid:
+      kp: 1.0
+cone_detection_node:
+  ros__parameters:
+    method: dbscan
+"""
+
+
+@pytest.fixture
+def pipeline(tmp_path_factory, monkeypatch):
+    root = tmp_path_factory.mktemp("pipeline")
+    (root / "bringup" / "config").mkdir(parents=True)
+    (root / bq.PARAMS).write_text(PARAMS_YAML)
+    monkeypatch.setattr(bq, "pipeline_dir", lambda: root)
+    return root
+
+
+def test_parameters_are_the_checkouts_of_the_components_a_test_runs(results, pipeline):
+    got = bq.parameters(SPEC)
+    assert got["why"] == "" and got["source"] == "this checkout"
+    by = {c["id"]: c["params"] for c in got["components"]}
+    assert list(by)[:2] == ["cone_detection", "slam_node"] and by["cone_detection"][0]["shown"] == "dbscan"
+    v = {r["name"]: r for r in by["control_node"]}
+    assert (v["v_max"]["shown"], v["v_max"]["type"], v["v_max"]["help"]) == ("5.0", "float", "top speed, m/s")
+    assert v["pid.kp"]["value"] == 1.0 and v["names"]["shown"] == '["a", "b"]' and v["flag"]["shown"] == "true"
+    only = {"benchmarks": {"sim_bag": {"only": ["perception"]}}}
+    assert [c["id"] for c in bq.parameters(only)["components"]] == ["cone_detection"]
+
+
+def test_without_the_pipeline_it_says_why(results, monkeypatch, tmp_path):
+    monkeypatch.setattr(bq, "pipeline_dir", lambda: tmp_path / "none")
+    got = bq.parameters(SPEC)
+    assert "can't be read" in got["why"] and all(c["params"] == [] for c in got["components"])
+
+
+def test_typed_in_values_are_queued_as_the_parameters_type(results, pipeline):
+    spec = SPEC | {"pipeline": {"control_node": {"v_max": "6", "laps": "4", "flag": "false", "names": '["c"]'}},
+                   "sweep": {"pipeline.control_node.pid.kp": ["1", "2.5"]}}
+    jid = bq.launch(spec)["id"]
+    got = bq.localq().job(results, jid)["spec"]
+    assert got["pipeline"]["control_node"] == {"v_max": 6.0, "laps": 4, "flag": False, "names": ["c"]}
+    assert type(got["pipeline"]["control_node"]["v_max"]) is float
+    assert got["sweep"]["pipeline.control_node.pid.kp"] == [1.0, 2.5]
+
+
+@pytest.mark.parametrize("change, said", [({"laps": "x"}, "laps takes a whole number"), ({"v_mx": "1"}, "v_mx isn't a Control")])
+def test_a_value_that_doesnt_fit_is_refused(results, pipeline, change, said):
+    spec = SPEC | {"pipeline": {"control_node": change}}
+    assert said in " ".join(bq.check(spec)["errors"])
+    with pytest.raises(bq.LaunchError, match=said):
+        bq.launch(spec)
+
+
+def test_the_cards_come_from_the_file_the_benchweb_reads(results):
+    doc = json.loads(bq.cards_file().read_text())
+    p = bq.presets()
+    shown = [c for c in doc["cards"] if c.get("group") and c.get("type") != "vhil_suite"]
+    assert [(c["id"], c["title"], c["sub"]) for c in p["cards"]] == [(c["id"], c["title"], c["sub"]) for c in shown]
+    assert [b["title"] for b in p["bundles"]] == [b["title"] for b in doc["bundles"]]
+    for item in [c for c in p["cards"]] + [i for b in p["bundles"] for i in b["items"]]:
+        if "missions" in item["spec"]["benchmarks"]:  # a replay gets its recording in the form
+            assert bq.check(item["spec"])["ok"], (item["title"], bq.check(item["spec"])["errors"])
+    merge, release = p["bundles"]
+    assert "repeats" not in merge["items"][0]["spec"]["benchmarks"]["missions"]["settings"]
+    assert release["items"][0]["spec"]["benchmarks"]["missions"]["settings"]["repeats"] == 3
+
+
+def test_check_counts_the_runs_of_every_compared_value(pipeline):
+    got = bq.check({"benchmarks": {"missions": {"settings": {"missions": "skidpad", "repeats": 3}}},
+                             "sweep": {"pipeline.control_node.v_max": ["6", "7"]}})
+    assert got["ok"], got
+    assert (got["jobs"], got["runs"], got["lines"]) == (2, 6, ["skidpad: 1 track x 3 x 2"])
+
+
+def missions(name, **settings):
+    return {"benchmarks": {"missions": {"settings": {"missions": name, **settings}}}}
+
+
+def test_a_comparison_with_an_empty_value_is_refused(results, pipeline):
+    spec = SPEC | {"sweep": {"pipeline.control_node.v_max": ["6", ""]}}
+    assert bq.check(spec)["errors"] == ["v_max: a value is empty."]
+    with pytest.raises(bq.LaunchError, match="a value is empty"):
+        bq.launch(spec)
+
+
+def test_changes_are_refused_when_the_values_cant_be_read(results, monkeypatch, tmp_path):
+    monkeypatch.setattr(bq, "pipeline_dir", lambda: tmp_path / "none")
+    spec = SPEC | {"pipeline": {"control_node": {"v_max": "6"}}}
+    assert "can't be read" in bq.check(spec)["errors"][0]
+    with pytest.raises(bq.LaunchError, match="can't be read"):
+        bq.launch(spec)
+    assert bq.check(SPEC)["ok"]  # nothing changed: nothing to read
+
+
+def test_a_change_of_a_component_no_test_runs_is_not_sent(results, pipeline):
+    spec = {"benchmarks": {"sim_bag": {"only": ["perception"]}}, "pipeline": {"control_node": {"v_max": "6"}},
+            "sweep": {"pipeline.slam_node.x": ["1", "2"]}}
+    got, wrong = bq.typed(spec)
+    assert wrong == [] and "pipeline" not in got and "sweep" not in got
+    assert spec["pipeline"]  # not changed in place
+
+
+def test_more_laps_than_the_cars_tell_slam_and_get_longer(results, pipeline):
+    (pipeline / bq.PARAMS).write_text(PARAMS_YAML + "slam_node:\n  ros__parameters:\n    laps_to_finish: 10\n")
+    spec = missions("trackdrive", laps=22, tracks="a.csv", repeats=8)
+    jid = bq.launch(spec)["id"]
+    got = bq.localq().job(results, jid)["spec"]
+    assert got["pipeline"]["slam_node"] == {"laps_to_finish": 22}
+    assert got["benchmarks"]["missions"]["settings"]["timeout_s"] == 2860
+    assert got["benchmarks"]["missions"]["timeout_s"] == 22880  # 8 runs of 2860 s are over the 4 h
+    # "Launch again" gets the spec without them, and the same again when queued
+    again = bq.job_detail(jid)["spec"]
+    assert "pipeline" not in again and "timeout_s" not in again["benchmarks"]["missions"]
+    assert "timeout_s" not in again["benchmarks"]["missions"]["settings"]
+    assert bq.typed(again)[0] == got
+    assert bq.typed(missions("trackdrive", laps=10))[0] == missions("trackdrive", laps=10)

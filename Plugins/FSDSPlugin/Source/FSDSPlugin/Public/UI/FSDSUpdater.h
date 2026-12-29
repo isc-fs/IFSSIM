@@ -8,7 +8,7 @@ class FJsonObject;
 
 /**
  * The sim updates itself from the builds published on the repo's GitHub
- * Releases (tools/publish_build.sh): Settings, UPDATES.
+ * Releases (tools/publish_build.sh): the menu's Releases page.
  *
  * Two channels: Stable, the tagged releases (vX.Y.Z), and Latest, the
  * rolling `latest-dev` pre-release of the last build of dev. Each OS takes
@@ -79,6 +79,19 @@ public:
 	FString CurrentText() const;
 	/** What the updater is doing or found. */
 	FString StatusText() const { return Status; }
+
+	// --- for the Releases page --------------------------------------------
+	/** This build's commit and date; empty without a build.json. */
+	FString BuildCommit() const { return Build.bValid ? Build.Commit : FString(); }
+	FString BuildVersion() const { return Build.bValid ? Build.Version : FString(); }
+	FDateTime BuildTime() const { return Build.CommitTime; }
+	/** GET the repo's GitHub API (Path after /repos/isc-fs/IFSSIM), with the token if there is one.
+	 *  Done gets the HTTP code (0: not reached) and the body; not called after Shutdown. */
+	void GithubGet(const FString& Path, TFunction<void(int32, const FString&)> Done);
+	/** "Windows", "macOS" or "Linux", and the end of this OS's zip name. */
+	static const TCHAR* PlatformName();
+	/** The commit a zip's name carries (IFSSIM-v1.1.0-3f2a91c0-Linux-x64.zip); empty for a stable zip. */
+	static FString AssetCommit(const FString& AssetName);
 
 private:
 	struct FBuildInfo

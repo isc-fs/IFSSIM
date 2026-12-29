@@ -1581,6 +1581,20 @@ def point_label(point: dict[str, Any]) -> str:
     return label if len(label) <= 80 else f"{label[:71]}-{hashlib.sha1(label.encode()).hexdigest()[:8]}"
 
 
+def _code_folder(scenario: Path, sha: str, job: dict) -> str:
+    """The folder of this code under the scenario's: the commit, or ``<commit>-<batch>`` when
+    another queued job's runs are already there, so it doesn't overwrite their results."""
+    batch = str(job.get("batch_id") or "")
+    for spec in (scenario / sha).glob("seed*/spec.json"):
+        try:
+            other = json.loads(spec.read_text()).get("batch_id")
+        except (OSError, ValueError):
+            continue
+        if batch and other and other != batch:
+            return f"{sha}-{batch.rsplit('_', 1)[-1]}"
+    return sha
+
+
 def write_run(
     results: Path,
     res: RunResult,
@@ -1599,7 +1613,7 @@ def write_run(
         scenario += f"@{label}"
     repeat = int(job.get("repeat") or 1)
     folder = scenario + (f"@rep{repeat}" if repeat > 1 else "")
-    d = results / "mission" / folder / code["pipeline"]["sha"] / f"seed{r.seed}"
+    d = results / "mission" / folder / _code_folder(results / "mission" / folder, code["pipeline"]["sha"], job) / f"seed{r.seed}"
     d.mkdir(parents=True, exist_ok=True)
     ref = res.referee
     manifest = {

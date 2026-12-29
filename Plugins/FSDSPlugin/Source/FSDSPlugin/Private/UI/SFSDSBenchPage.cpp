@@ -3,6 +3,8 @@
 
 #include "UI/FSDSMissionControlClient.h"
 #include "UI/FSDSStackStarter.h"
+#include "UI/FSDSWidgets.h"
+#include "UI/SFSDSParamsBox.h"
 
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "HAL/FileManager.h"
@@ -46,16 +48,13 @@ namespace BenchUi
 	const FLinearColor Page = FSDSTheme::Ground;
 	const FLinearColor Field = FSDSTheme::Soft;
 	const FLinearColor Edge = FSDSTheme::Line;
-	const FLinearColor ChoiceOff = FSDSTheme::Line;
-	const FLinearColor ChoiceOffHover = FSDSTheme::ChoiceOffHover;
-	const FLinearColor ChoiceOnText = FSDSTheme::GreenDeep;
 
 	constexpr double QueueEveryS = 3.0;
 	constexpr double RigEveryS = 15.0;     // the worker checks the rig once a minute
 	constexpr double CheckAfterS = 0.5;    // after the last edit
 	constexpr double WorkerStartS = 20.0;  // for its first heartbeat
-	constexpr float LabelW = 170.f;
-	constexpr float SideW = 400.f;
+	constexpr float LabelW = 150.f;
+	constexpr float SideW = 330.f;
 
 	const TCHAR* const Missions = TEXT("missions");
 	const TCHAR* const PipelineOnSetting = TEXT("pipeline_on");
@@ -74,54 +73,13 @@ namespace BenchUi
 
 	TSharedRef<SWidget> Button(TAttribute<FText> Label, FLinearColor Color, TFunction<void()> OnClick, TAttribute<bool> Enabled = true)
 	{
-		return SNew(SButton)
-			.IsFocusable(false)
-			.ButtonColorAndOpacity(Color)
-			.ContentPadding(FMargin(10.f, 4.f))
-			.HAlign(HAlign_Center)
-			.IsEnabled(Enabled)
-			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
-			[
-				SNew(STextBlock).Text(Label).Font(Font(10, TEXT("Bold"))).ColorAndOpacity(FLinearColor::White)
-			];
+		return FSDSUi::Button(Label, Color == GoBtn ? FSDSUi::EKind::Go : FSDSUi::EKind::Plain, MoveTemp(OnClick), Enabled);
 	}
 
-	/** A choice button in flat colours: on is filled amber with dark text, off is grey
-	 *  with white text, a little lighter under the mouse. */
 	TSharedRef<SWidget> Choice(TAttribute<FText> Label, TFunction<bool()> IsOn, TFunction<void()> OnPick,
 		const FText& Tip = FText::GetEmpty(), TAttribute<bool> Enabled = true, int32 Size = 10)
 	{
-		// The fill needs the button's hover, and the button is made after its content.
-		const TSharedRef<TWeakPtr<SButton>> Self = MakeShared<TWeakPtr<SButton>>();
-		const TSharedRef<SButton> Btn = SNew(SButton)
-			.IsFocusable(false)
-			.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
-			.ContentPadding(FMargin(0.f))
-			.ToolTipText(Tip)
-			.IsEnabled(Enabled)
-			.OnClicked_Lambda([OnPick]() { OnPick(); return FReply::Handled(); })
-			[
-				SNew(SBorder)
-				.BorderImage(White())
-				.Padding(FMargin(10.f, 5.f))
-				.BorderBackgroundColor_Lambda([IsOn, Self, Enabled]()
-				{
-					const TSharedPtr<SButton> B = Self->Pin();
-					const bool bOn = Enabled.Get(true);
-					FLinearColor C = IsOn() ? Accent : (B.IsValid() && B->IsHovered() && bOn) ? ChoiceOffHover : ChoiceOff;
-					if (!bOn) C.A = 0.45f;
-					return FSlateColor(C);
-				})
-				[
-					SNew(STextBlock).Text(Label).Font(Font(Size, TEXT("Bold")))
-					.ColorAndOpacity_Lambda([IsOn, Enabled]()
-					{
-						return FSlateColor(IsOn() ? ChoiceOnText : Enabled.Get(true) ? FLinearColor::White : Muted);
-					})
-				]
-			];
-		*Self = Btn;
-		return Btn;
+		return FSDSUi::Choice(Label, MoveTemp(IsOn), MoveTemp(OnPick), Tip, Enabled, Size);
 	}
 
 	TSharedRef<SWidget> Heading(const FText& Title)
@@ -326,8 +284,12 @@ namespace BenchUi
 			if (Dot != INDEX_NONE) E = E.RightChop(11 + Dot + 1);
 			E.RemoveFromStart(TEXT("settings."));
 		}
+		// the worker's path to its bags folder says nothing here
+		const int32 Bags = E.Find(TEXT("choose bags from "));
+		if (Bags != INDEX_NONE) return E.Left(Bags) + TEXT("no recorded bags to choose from");
 		int32 Colon = INDEX_NONE;
-		if (E.FindChar(TEXT(':'), Colon) && Colon > 0)
+		// not a parameter's own name: "v_max: a value is empty." keeps it as the list shows it
+		if (E.FindChar(TEXT(':'), Colon) && Colon > 0 && !E.EndsWith(TEXT("a value is empty.")))
 		{
 			FString Label, Help;
 			const FString Key = E.Left(Colon);
@@ -390,7 +352,7 @@ namespace BenchUi
 	}
 
 	/** What was typed into a field: a number when it is one and the setting is, else the
-	 *  text, so the backend's check says what's wrong with it. Empty: unset (the default). */
+	 *  text, so the backend's check says what's wrong with it. Empty: unset. */
 	void SetTyped(const TSharedPtr<FJsonObject>& O, const FString& Key, const FString& Typed, const FString& Type)
 	{
 		const FString T = Typed.TrimStartAndEnd();
@@ -492,278 +454,619 @@ namespace BenchUi
 #endif
 }
 
+// ---------------------------------------------------------------------------
+// The page
+
+namespace BenchUi
+{
+	/** The menu is rebuilt every time it opens: what outlives the page (one menu per process). */
+	struct FKept
+	{
+		TMap<FString, FString> CartCode;
+		int32 OpenItem = INDEX_NONE;
+	};
+	FKept Kept;
+}
+
+TArray<SFSDSBenchPage::FCartItem> SFSDSBenchPage::KeptCart;
+
+SFSDSBenchPage::~SFSDSBenchPage()
+{
+	SaveOpen();
+	BenchUi::Kept.CartCode = CartCode;
+	BenchUi::Kept.OpenItem = OpenItem;
+	KeptCart = MoveTemp(Cart);
+}
+
 void SFSDSBenchPage::Construct(const FArguments& InArgs)
 {
 	IsActive = InArgs._IsActive;
 	Client = InArgs._Client;
+	OnDrivePage = InArgs._OnDrivePage;
+	OnLaunched = InArgs._OnLaunched;
+	OnQueued = InArgs._OnQueued;
 	Draft = MakeShared<FJsonObject>();
+	Cart = MoveTemp(KeptCart);
+	KeptCart.Reset();
+	CartCode = BenchUi::Kept.CartCode;
+
+	SAssignNew(ParamsBox, SFSDSParamsBox).Client(Client);
+	ParamsBox->Spec = [this]() { return Cart.IsValidIndex(OpenItem) ? Draft : nullptr; };
+	ParamsBox->CodeRef = [this]() { return CodeRef(TEXT("pipeline")); };
+	ParamsBox->Others = [this]()
+	{
+		SFSDSParamsBox::FSpecs Out;
+		for (int32 i = 0; i < Cart.Num(); ++i) if (i != OpenItem && Cart[i].Draft.IsValid()) Out.Add(Cart[i].Draft);
+		return Out;
+	};
+	ParamsBox->OnChanged = [this]() { Edited(); };
 
 	ChildSlot
 	[
-		SNew(SBorder)
-		.BorderImage(BenchUi::White())
-		.BorderBackgroundColor(BenchUi::Page)
-		.Padding(FMargin(16.f, 12.f))
+		SNew(SWidgetSwitcher)
+		.WidgetIndex_Lambda([this]() { return Tab; })
+		+ SWidgetSwitcher::Slot()
 		[
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8) [ FSDSUi::Title(LOCTEXT("Title", "Launch")) ]
+			+ SVerticalBox::Slot().FillHeight(1.f)
 			[
-				SNew(STextBlock).Text(LOCTEXT("Title", "Benchmarks"))
-				.Font(BenchUi::Font(20, TEXT("Title"))).ColorAndOpacity(BenchUi::Ink)
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(24, 0, 4, 0)
-			[
-				BenchUi::Choice(LOCTEXT("TabRun", "Run"), [this]() { return Tab == 0; }, [this]() { Tab = 0; },
-					LOCTEXT("TabRunTip", "What to test, and the queue."), true, 12)
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[
-				BenchUi::Choice(TAttribute<FText>::CreateLambda([this]()
-					{
-						// a part this run needs that isn't ready: say so on the tab
-						for (const FString& P : Needs()) if (BoxState(P) == EBox::NotNow || BoxState(P) == EBox::Never) return LOCTEXT("TabSetupWarn", "Setup  (!)");
-						return LOCTEXT("TabSetup", "Setup");
-					}),
-					[this]() { return Tab == 1; }, [this]() { Tab = 1; },
-					LOCTEXT("TabSetupTip", "The components a run uses: their versions, where the pipeline runs, and what this machine can run."), true, 12)
-			]
-			+ SHorizontalBox::Slot().FillWidth(1.f)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[
-				BenchUi::Button(LOCTEXT("Refresh", "Refresh"), BenchUi::PlainBtn, [this]()
-				{
-					FetchPresets();
-					FetchManifest();
-					FetchRig();
-					FetchQueue();
-					CheckMachine();
-				})
-			]
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-		[
-			BenchUi::Small(LOCTEXT("About", "Measured runs of a version of the code, kept to compare with others."))
-		]
-		+ SVerticalBox::Slot().FillHeight(1.f).Padding(0, 10, 0, 0)
-		[
-			SNew(SWidgetSwitcher)
-			.WidgetIndex_Lambda([this]() { return Tab; })
-			+ SWidgetSwitcher::Slot()
-			[
-			SNew(SHorizontalBox)
-			// ---- the run: what, how, then what will run next to Queue ----------
-			+ SHorizontalBox::Slot().FillWidth(1.f)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().FillHeight(1.f)
+				SNew(SHorizontalBox)
+				// ---- the tests, then the open one's settings ----------------------
+				+ SHorizontalBox::Slot().FillWidth(1.f)
 				[
 					SNew(SScrollBox)
-					+ SScrollBox::Slot()
+					+ SScrollBox::Slot() [ SAssignNew(CardBox, SVerticalBox) ]
+					+ SScrollBox::Slot().Padding(0, 6, 8, 0)
 					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+						SNew(SBox)
+						.Visibility_Lambda([this]() { return Cart.IsValidIndex(OpenItem) ? EVisibility::Visible : EVisibility::Collapsed; })
 						[
-							BenchUi::Heading(FText::FromString(BenchUi::SpecField(TEXT("benchmarks")).Label.ToUpper()))
+							FSDSUi::Box(SNew(SVerticalBox)
+								+ SVerticalBox::Slot().AutoHeight()
+								[
+									FSDSUi::Text(TAttribute<FText>::CreateLambda([this]()
+										{
+											return Cart.IsValidIndex(OpenItem) ? FText::FromString(Cart[OpenItem].Title) : FText::GetEmpty();
+										}), 13, FSlateColor(FLinearColor::White), TEXT("Title"))
+								]
+								+ SVerticalBox::Slot().AutoHeight() [ SAssignNew(FormBox, SVerticalBox) ])
 						]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							SAssignNew(PresetBox, SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f))
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-						[
-							SAssignNew(OwnBox, SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f))
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-						[
-							SNew(STextBlock)
-							.Text_Lambda([this]()
-							{
-								if (!PresetsNote.IsEmpty()) return FText::FromString(PresetsNote);
-								const FPreset* P = Chosen();
-								return FText::FromString(!P ? FString() : !P->Error.IsEmpty() ? P->Error : P->About);
-							})
-							.ColorAndOpacity_Lambda([this]()
-							{
-								const FPreset* P = Chosen();
-								return FSlateColor(!PresetsNote.IsEmpty() || (P && !P->Error.IsEmpty()) ? BenchUi::Bad : BenchUi::Muted);
-							})
-							.Font(BenchUi::Font(9)).AutoWrapText(true)
-						]
-						+ SVerticalBox::Slot().AutoHeight() [ SAssignNew(FormBox, SVerticalBox) ]
 					]
 				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
+				// ---- the cart, and what is true of all of it -----------------------
+				+ SHorizontalBox::Slot().AutoWidth().Padding(16, 0, 0, 0)
 				[
-					SNew(SBorder)
-					.BorderImage(BenchUi::White())
-					.BorderBackgroundColor(BenchUi::Card)
-					.Padding(FMargin(14.f, 10.f))
+					SNew(SBox).WidthOverride(BenchUi::SideW)
 					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+						FSDSUi::Box(SNew(SScrollBox)
+							+ SScrollBox::Slot() [ FSDSUi::Text(LOCTEXT("Cart", "Cart"), 14, FSlateColor(FLinearColor::White), TEXT("Title")) ]
+							+ SScrollBox::Slot() [ SAssignNew(CartBox, SVerticalBox) ]
+							+ SScrollBox::Slot().Padding(0, 14, 0, 4) [ FSDSUi::Text(LOCTEXT("WholeCart", "For the whole cart"), 11, FSlateColor(FLinearColor::White), TEXT("Title")) ]
+							+ SScrollBox::Slot() [ FSDSUi::Muted(LOCTEXT("PipelineRef", "Pipeline")) ]
+							+ SScrollBox::Slot()
 							[
-								SNew(STextBlock)
-								.Text_Lambda([this]()
-								{
-									if (!HasBenchmarks()) return LOCTEXT("PickWhat", "Pick what to test.");
-									if (!bManifestKnown || !ManifestError.IsEmpty()) return LOCTEXT("AsIs", "The preset, as it is.");
-									if (CheckDueAt > 0.0 || !bChecked) return LOCTEXT("Checking", "Checking...");
-									if (!bCheckOk) return LOCTEXT("NotReady", "Not ready to queue:");
-									const FRunner* Run = CurrentRunner();
-									const FText On = bRunner ? FText::FromString(Run ? Run->Name : FString(TEXT("the runner"))) : LOCTEXT("OnLocal", "this machine");
-									const FText What = !CanPickPipeline()
-										? FText::Format(LOCTEXT("Runs", "{0} {0}|plural(one=run,other=runs) on {1}"), FText::AsNumber(CheckRuns), On)
-										: FText::Format(LOCTEXT("RunsWhere", "{0} {0}|plural(one=run,other=runs) on {1}, pipeline on {2}"),
-											FText::AsNumber(CheckRuns), On,
-											PipelineOn() == BenchUi::OnPanda ? LOCTEXT("WherePanda", "the LattePanda") : LOCTEXT("WherePc", "this PC"));
-									return !bRunner || Estimate.IsEmpty() ? What
-										: FText::Format(LOCTEXT("Takes", "{0}, {1}"), What, FText::FromString(Estimate));
-								})
-								.ColorAndOpacity_Lambda([this]()
-								{
-									const bool bBad = HasBenchmarks() && bManifestKnown && ManifestError.IsEmpty() && CheckDueAt <= 0.0 && bChecked && !bCheckOk;
-									return FSlateColor(bBad ? BenchUi::Bad : BenchUi::Ink);
-								})
-								.Font(BenchUi::Font(14, TEXT("Bold")))
+								SNew(SEditableTextBox)
+								.Font(BenchUi::Font(10))
+								.HintText(LOCTEXT("ThisCheckout", "this checkout"))
+								.ToolTipText(LOCTEXT("PipelineRefTip", "A branch, #PR or commit of the pipeline. Empty: the code on this PC."))
+								.Text_Lambda([this]() { return FText::FromString(CodeRef(TEXT("pipeline"))); })
+								.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type) { SetCodeRef(TEXT("pipeline"), T.ToString().TrimStartAndEnd()); })
 							]
-							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 10, 0)
+							+ SScrollBox::Slot().Padding(0, 8, 0, 4) [ FSDSUi::Muted(LOCTEXT("Where", "Runner")) ]
+							+ SScrollBox::Slot() [ SAssignNew(TargetBox, SVerticalBox) ]
+							+ SScrollBox::Slot() [ SAssignNew(BwBox, SVerticalBox) ]
+							+ SScrollBox::Slot().Padding(0, 10, 0, 4)
 							[
-								SAssignNew(TargetBox, SHorizontalBox)
+								FSDSUi::Text(TAttribute<FText>::CreateLambda([this]() { return MachineText(); }), 10,
+									TAttribute<FSlateColor>::CreateLambda([this]()
+									{
+										return FSlateColor(NeverHere().IsEmpty() && !HasNotReady() ? FSDSTheme::Good : FSDSTheme::Warn);
+									}))
 							]
-							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+							+ SScrollBox::Slot().HAlign(HAlign_Left)
 							[
-								SNew(SButton)
-								.IsFocusable(false)
-								.ButtonStyle(&FSDSTheme::GoldButton())
-								.ContentPadding(FMargin(18.f, 9.f))
-								.IsEnabled_Lambda([this]() { return CanQueue(); })
-								.OnClicked_Lambda([this]() { Launch(); return FReply::Handled(); })
-								[
-									SNew(STextBlock)
-									.Text_Lambda([this]() { return bLaunching ? LOCTEXT("Queueing", "QUEUEING...") : LOCTEXT("QueueIt", "QUEUE"); })
-									.Font(BenchUi::Font(13, TEXT("Bold"))).ColorAndOpacity(FSlateColor::UseForeground())
-								]
+								FSDSUi::Button(LOCTEXT("Setup", "Setup"), FSDSUi::EKind::Plain, [this]() { Tab = 1; RebuildSetup(); })
 							]
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-						[
-							SNew(STextBlock)
-							.Text_Lambda([this]()
-							{
-								TArray<FString> Out;
-								const FString Never = NeverHere();
-								if (!Never.IsEmpty()) Out.Add(FString::Printf(TEXT("%s can't run it: %s."), bRunner && CurrentRunner() ? *CurrentRunner()->Name : TEXT("This machine"), *Never));
-								if (bChecked && CheckDueAt <= 0.0 && HasBenchmarks())
-								{
-									if (bCheckOk) Out.Add(FString::Join(CheckLines, TEXT("   ·   ")));
-									else for (const FString& E : CheckErrors) Out.Add(BenchUi::Pretty(E));
-								}
-								return FText::FromString(FString::Join(Out, TEXT("\n")));
-							})
-							.ColorAndOpacity_Lambda([this]() { return FSlateColor(bCheckOk && NeverHere().IsEmpty() ? BenchUi::Muted : BenchUi::Bad); })
-							.Font(BenchUi::Font(10)).AutoWrapText(true)
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-						[
-							SNew(STextBlock)
-							.Text_Lambda([this]()
-							{
-								TArray<FString> From = ChosenOverrides;
-								if (Draft->HasField(TEXT("pipeline")) || Draft->HasField(TEXT("sweep"))) From.Insert(TEXT("the preset's own"), 0);
-								return FText::FromString(TEXT("With parameter changes: ") + FString::Join(From, TEXT(", ")));
-							})
-							.Visibility_Lambda([this]()
-							{
-								return ChosenOverrides.Num() > 0 || Draft->HasField(TEXT("pipeline")) || Draft->HasField(TEXT("sweep"))
-									? EVisibility::Visible : EVisibility::Collapsed;
-							})
-							.ColorAndOpacity(BenchUi::Accent).Font(BenchUi::Font(10, TEXT("Bold"))).AutoWrapText(true)
-						]
-						+ SVerticalBox::Slot().AutoHeight() [ SAssignNew(BwBox, SVerticalBox) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-						[
-							SNew(STextBlock)
-							.Text_Lambda([this]() { return FText::FromString(Note); })
-							.Visibility_Lambda([this]() { return Note.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
-							.ColorAndOpacity_Lambda([this]() { return FSlateColor(bNoteError ? BenchUi::Bad : BenchUi::Accent); })
-							.Font(BenchUi::Font(10, TEXT("Bold"))).AutoWrapText(true)
-						]
+							+ SScrollBox::Slot().Padding(0, 10, 0, 0)
+							[
+								FSDSUi::Muted(LOCTEXT("NotComparedHere", "Runs on this PC aren't compared here. Uploaded ones can be, on the benchweb."), 9)
+							])
 					]
 				]
 			]
-			// ---- this machine and the queue -------------------------------------
-			+ SHorizontalBox::Slot().AutoWidth().Padding(18, 0, 0, 0)
+			// ---- what will happen, and Launch ----------------------------------
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
 			[
-				SNew(SBox).WidthOverride(BenchUi::SideW)
+				SNew(SBorder).BorderImage(BenchUi::White()).BorderBackgroundColor(FSDSTheme::Gold).Padding(FMargin(0, 3, 0, 0))
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6) [ BenchUi::Heading(LOCTEXT("Queue", "QUEUE")) ]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
+					SNew(SBorder).BorderImage(BenchUi::White()).BorderBackgroundColor(FSDSTheme::Card).Padding(FMargin(14.f, 8.f))
 					[
 						SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 						[
-							SNew(STextBlock)
-							.Text_Lambda([this]()
-							{
-								if (!bQueueKnown) return LOCTEXT("QueueUnknown", "Asking the backend...");
-								if (bWorkerAlive && bWorkerStopping) return LOCTEXT("WorkerStopping", "Stopping once no spec is running.");
-								if (bWorkerAlive) return LOCTEXT("Worker", "Worker running: queued specs run one at a time.");
-								if (FPlatformTime::Seconds() < WorkerStartingUntil) return LOCTEXT("WorkerStarting", "Starting the worker...");
-								return LOCTEXT("NoWorker", "No worker: queued specs wait until you start it.");
-							})
-							.ToolTipText_Lambda([this]()
-							{
-								return bWorkerAlive ? FText::Format(LOCTEXT("WorkerTip", "On {0}, pid {1}"), FText::FromString(WorkerHost),
-									FText::AsNumber(WorkerPid, &FNumberFormattingOptions::DefaultNoGrouping())) : FText::GetEmpty();
-							})
-							.ColorAndOpacity_Lambda([this]() { return FSlateColor(!bQueueKnown ? BenchUi::Muted : bWorkerAlive ? BenchUi::Good : BenchUi::Accent); })
-							.Font(BenchUi::Font(10, TEXT("Bold"))).AutoWrapText(true)
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								FSDSUi::Text(TAttribute<FText>::CreateLambda([this]() { return SumText(); }), 13, FSlateColor(FLinearColor::White), TEXT("Bold"))
+							]
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								FSDSUi::Text(TAttribute<FText>::CreateLambda([this]() { return DetailText(); }), 10,
+									TAttribute<FSlateColor>::CreateLambda([this]()
+									{
+										return FSlateColor(Cart.Num() == 0 || (bCheckOk && NeverHere().IsEmpty()
+											&& !Cart.ContainsByPredicate([](const FCartItem& I) { return I.bCheckDone && !I.bCheckOk; })) ? FSDSTheme::Muted : FSDSTheme::Bad);
+									}))
+							]
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								SNew(STextBlock)
+								.Text_Lambda([this]() { return FText::FromString(Note); })
+								.Visibility_Lambda([this]() { return Note.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+								.ColorAndOpacity_Lambda([this]() { return FSlateColor(bNoteError ? BenchUi::Bad : BenchUi::Accent); })
+								.Font(BenchUi::Font(10, TEXT("Bold"))).AutoWrapText(true)
+							]
 						]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
 						[
-							BenchUi::Button(TAttribute<FText>::CreateLambda([this]()
+							FSDSUi::Button(TAttribute<FText>::CreateLambda([this]()
 								{
-									return bWorkerAlive ? (bWorkerStopping ? LOCTEXT("Stopping", "Stopping...") : LOCTEXT("StopWorker", "Stop worker"))
-										: LOCTEXT("StartWorker", "Start worker");
+									if (bLaunching || bSnapshotting) return LOCTEXT("Launching", "Launching...");
+									return Cart.Num() == 0 ? LOCTEXT("LaunchBtn", "Launch")
+										: FText::Format(LOCTEXT("LaunchN", "Launch {0} {0}|plural(one=test,other=tests)"), FText::AsNumber(Cart.Num()));
 								}),
-								BenchUi::PlainBtn,
-								[this]() { if (bWorkerAlive) StopWorker(); else StartWorker(); },
-								TAttribute<bool>::CreateLambda([this]()
-								{
-									if (!bQueueKnown || !Client.IsValid()) return false;
-									if (bWorkerAlive) return !bWorkerStopping;
-									return FPlatformTime::Seconds() >= WorkerStartingUntil && !RepoDir().IsEmpty();
-								}))
+								FSDSUi::EKind::Go, [this]() { Launch(); }, TAttribute<bool>::CreateLambda([this]() { return CanQueue(); }), 13)
 						]
-					]
-					+ SVerticalBox::Slot().FillHeight(1.f)
-					[
-						SNew(SScrollBox)
-						+ SScrollBox::Slot() [ SAssignNew(QueueList, SVerticalBox) ]
 					]
 				]
 			]
+		]
+		// ---- the setup: components and this machine ------------------------------
+		+ SWidgetSwitcher::Slot()
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left) [ FSDSUi::LinkButton(LOCTEXT("BackToLaunch", "< Launch"), [this]() { Tab = 0; }, 10, false) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f) [ FSDSUi::Title(LOCTEXT("SetupTitle", "Setup")) ]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					FSDSUi::Button(LOCTEXT("Refresh", "Refresh"), FSDSUi::EKind::Plain, [this]()
+					{
+						FetchPresets();
+						FetchManifest();
+						ParamsBox->Invalidate();
+						FetchRig();
+						CheckMachine();
+					})
+				]
 			]
-			// ---- the setup: components and this machine ------------------------
-			+ SWidgetSwitcher::Slot()
+			+ SVerticalBox::Slot().FillHeight(1.f)
 			[
 				SNew(SScrollBox)
 				+ SScrollBox::Slot() [ SAssignNew(SetupBox, SVerticalBox) ]
 			]
 		]
-		]
 	];
 
+	RebuildCards();
+	RebuildCart();
+	if (Cart.IsValidIndex(BenchUi::Kept.OpenItem)) ShowItem(BenchUi::Kept.OpenItem);
 	RebuildForm();
 	RebuildTarget();
 	RegisterActiveTimer(0.25f, FWidgetActiveTimerDelegate::CreateSP(this, &SFSDSBenchPage::Poll));
+}
+
+bool SFSDSBenchPage::HasNotReady() const
+{
+	for (const FString& P : Needs()) if (BoxState(P) == EBox::NotNow || BoxState(P) == EBox::Never) return true;
+	return false;
+}
+
+FText SFSDSBenchPage::MachineText() const
+{
+	const FRunner* R = CurrentRunner();
+	const FString Where = bRunner && R ? R->Name : FString(TEXT("This PC"));
+	const FString Never = NeverHere();
+	if (!Never.IsEmpty()) return FText::FromString(FString::Printf(TEXT("%s can't run %s."), *Where, *Never));
+	for (const FString& P : Needs())
+	{
+		FString Why;
+		const EBox B = BoxState(P, &Why);
+		if (B == EBox::NotNow) return FText::FromString(FString::Printf(TEXT("%s can't now: %s."), *Where, *Why));
+	}
+	if (!bRunner && !bRigKnown) return LOCTEXT("MachineUnknown", "This PC hasn't been checked yet.");
+	return FText::FromString(FString::Printf(TEXT("%s is ready."), *Where));
+}
+
+FText SFSDSBenchPage::SumText() const
+{
+	if (Cart.Num() == 0) return LOCTEXT("EmptyCart", "The cart is empty: add a test.");
+	return FText::Format(LOCTEXT("InCart", "{0} {0}|plural(one=test,other=tests) in the cart"), FText::AsNumber(Cart.Num()));
+}
+
+FText SFSDSBenchPage::DetailText() const
+{
+	TArray<FString> Out;
+	if (Cart.IsValidIndex(OpenItem) && bChecked && CheckDueAt <= 0.0 && !bCheckOk)
+	{
+		for (const FString& E : CheckErrors) Out.Add(Cart[OpenItem].Title + TEXT(": ") + BenchUi::Pretty(E));
+	}
+	for (int32 i = 0; i < Cart.Num(); ++i)
+	{
+		if (i == OpenItem || !Cart[i].bCheckDone || Cart[i].bCheckOk) continue;
+		for (const FString& E : Cart[i].Errors) Out.Add(Cart[i].Title + TEXT(": ") + BenchUi::Pretty(E));
+	}
+	if (!NeverHere().IsEmpty()) Out.Add(MachineText().ToString());
+	if (Out.Num() == 0)
+	{
+		if (Cart.IsValidIndex(OpenItem) && bCheckOk && CheckLines.Num() > 0)
+		{
+			Out.Add(Cart[OpenItem].Title + TEXT(": ") + FString::Join(CheckLines, TEXT("  ·  ")) + (bRunner && !Estimate.IsEmpty() ? TEXT(", ") + Estimate : FString()));
+		}
+		Out.Add(TEXT("Run one by one. The menu closes while a job drives; Esc brings it back."));
+	}
+	return FText::FromString(FString::Join(Out, TEXT("\n")));
+}
+
+// ---------------------------------------------------------------------------
+// The cards
+
+void SFSDSBenchPage::RebuildCards()
+{
+	if (!CardBox.IsValid()) return;
+	CardBox->ClearChildren();
+	auto Card = [](const FString& Title, const FString& Sub, TFunction<void()> OnClick, bool bEnabled = true) -> TSharedRef<SWidget>
+	{
+		return SNew(SButton)
+			.IsFocusable(false)
+			.IsEnabled(bEnabled)
+			.ButtonStyle(&FSDSTheme::FlatButton())
+			.ButtonColorAndOpacity(FSDSTheme::Line)
+			.ContentPadding(FMargin(0.f))
+			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
+			[
+				SNew(SBox).MinDesiredWidth(150.f).Padding(1.f)
+				[
+					SNew(SBorder).BorderImage(BenchUi::White()).BorderBackgroundColor(FSDSTheme::Card).Padding(FMargin(12.f, 8.f))
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(STextBlock).Text(FText::FromString(TEXT("+ ") + Title)).Font(BenchUi::Font(11, TEXT("Bold"))).ColorAndOpacity(FLinearColor::White)
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(STextBlock).Text(FText::FromString(Sub)).Font(BenchUi::Font(9)).ColorAndOpacity(BenchUi::Muted)
+						]
+					]
+				]
+			];
+	};
+	auto Group = [this](const FText& Title) -> TSharedRef<SWrapBox>
+	{
+		CardBox->AddSlot().AutoHeight().Padding(0, 6, 0, 4) [ FSDSUi::Label(Title) ];
+		const TSharedRef<SWrapBox> W = BenchUi::Wrap();
+		CardBox->AddSlot().AutoHeight().Padding(0, 0, 8, 6) [ W ];
+		return W;
+	};
+	Group(LOCTEXT("GDriveSelf", "DRIVE IT YOURSELF"))->AddSlot()
+	[
+		Card(TEXT("Drive"), TEXT("keyboard, or watch the pipeline; not kept"), [this]() { OnDrivePage.ExecuteIfBound(); })
+	];
+	const TSharedRef<SWrapBox> InSim = Group(LOCTEXT("GDrive", "DRIVE IN THE SIM"));
+	const TSharedRef<SWrapBox> Replay = Group(LOCTEXT("GReplay", "REPLAY A RECORDING"));
+	for (const FCard& C : Cards)
+	{
+		const bool bLacks = LacksBags(C.Spec);
+		(C.Group == TEXT("replay") ? Replay : InSim)->AddSlot()
+		[
+			Card(C.Title, bLacks ? FString(TEXT("no recorded bags")) : C.Sub,
+				[this, C]() { AddToCart(C.Title, C.Check, C.Spec, false); }, !bLacks)
+		];
+	}
+	const TSharedRef<SWrapBox> Saved = Group(LOCTEXT("GBundles", "BUNDLES AND SAVED PRESETS"));
+	TArray<FBundle> All = Bundles;
+	All.Append(Own);
+	for (const FBundle& B : All)
+	{
+		Saved->AddSlot()
+		[
+			Card(B.Title, B.Sub, [this, B]()
+			{
+				TArray<FString> Out;
+				for (const FBundleItem& I : B.Items)
+				{
+					if (LacksBags(I.Spec)) Out.Add(I.Title);
+					else AddToCart(I.Title, I.Check, I.Spec, B.bOwn);
+				}
+				if (Out.Num()) SetNote(TEXT("Left out, no recorded bags: ") + FString::Join(Out, TEXT(", ")), false);
+			})
+		];
+	}
+	if (!PresetsNote.IsEmpty()) CardBox->AddSlot().AutoHeight() [ FSDSUi::Text(FText::FromString(PresetsNote), 10, FSlateColor(FSDSTheme::Bad)) ];
+}
+
+bool SFSDSBenchPage::LacksBags(const TSharedPtr<FJsonObject>& Spec) const
+{
+	const TSharedPtr<FJsonObject>* All = nullptr;
+	if (!bManifestKnown || !Spec.IsValid() || !Spec->TryGetObjectField(TEXT("benchmarks"), All)) return false;
+	for (const FBench& B : Benches)
+	{
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		if (B.Bags.IsEmpty() || !(*All)->TryGetObjectField(B.Name, O) || (*O)->HasField(TEXT("bags"))) continue;
+		const TArray<FString>* Have = BagsByKind.Find(B.Bags);
+		if (!Have || Have->Num() == 0) return true;
+	}
+	return false;
+}
+
+// ---------------------------------------------------------------------------
+// The cart
+
+void SFSDSBenchPage::SaveOpen()
+{
+	if (!Cart.IsValidIndex(OpenItem)) return;
+	FCartItem& I = Cart[OpenItem];
+	I.Draft = Draft;
+	I.DraftName = DraftName;
+	I.AutoName = AutoName;
+	I.bNameTouched = bNameTouched;
+	I.bEdited = bEdited;
+	I.Overrides = ChosenOverrides;
+}
+
+void SFSDSBenchPage::ShowItem(int32 Index)
+{
+	SaveOpen();
+	OpenItem = Cart.IsValidIndex(Index) ? Index : INDEX_NONE;
+	const FCartItem Empty;
+	const FCartItem& I = OpenItem == INDEX_NONE ? Empty : Cart[OpenItem];
+	Draft = I.Draft.IsValid() ? I.Draft : MakeShared<FJsonObject>();
+	DraftName = I.DraftName;
+	AutoName = I.AutoName;
+	bNameTouched = I.bNameTouched;
+	bEdited = I.bEdited;
+	ChosenOverrides = I.Overrides;
+	Current = FPreset();
+	Current.Name = I.Check;
+	Current.Title = I.Title;
+	Current.Spec = I.Base;
+	Current.bOwn = I.bOwn;
+	Estimate.Reset();
+	bTracksOpen = false;
+	bChecked = bCheckOk = false;
+	CheckErrors.Reset();
+	CheckLines.Reset();
+	++CheckSerial;   // a reply about the item before this one is no longer wanted
+	CheckDueAt = OpenItem == INDEX_NONE ? 0.0 : FPlatformTime::Seconds();
+	FillBags();
+	RebuildForm();
+	RebuildCart();
+}
+
+void SFSDSBenchPage::AddToCart(const FString& Title, const FString& Check, const TSharedPtr<FJsonObject>& Spec, bool bOwn)
+{
+	if (bLaunching || bSnapshotting || !Spec.IsValid()) return;
+	FCartItem I;
+	I.Title = Title;
+	I.Check = Check;
+	I.bOwn = bOwn;
+	I.Base = Spec;
+	I.Draft = BenchUi::Copy(Spec);
+	I.Draft->RemoveField(TEXT("name"));   // SpecName() names it
+	SetNote(FString(), false);
+	Cart.Add(MoveTemp(I));
+	ShowItem(Cart.Num() - 1);
+	FetchName();
+}
+
+void SFSDSBenchPage::AddSpec(const TSharedPtr<FJsonObject>& Spec, const FString& Title)
+{
+	if (!Spec.IsValid()) return;
+	const TSharedPtr<FJsonObject> S = BenchUi::Copy(Spec);
+	const TSharedPtr<FJsonObject>* B = nullptr;
+	const TSharedPtr<FJsonObject>* M = nullptr;
+	const TSharedPtr<FJsonObject>* Set = nullptr;
+	// the address the backend filled in when it was queued
+	if (S->TryGetObjectField(TEXT("benchmarks"), B) && (*B)->TryGetObjectField(TEXT("missions"), M)
+		&& (*M)->TryGetObjectField(TEXT("settings"), Set)) (*Set)->RemoveField(TEXT("mc_url"));
+	Tab = 0;
+	AddToCart(Title, FString(), S, false);
+}
+
+void SFSDSBenchPage::RemoveItem(int32 Index)
+{
+	if (!Cart.IsValidIndex(Index)) return;
+	SaveOpen();
+	const int32 Open = OpenItem == Index ? FMath::Min(Index, Cart.Num() - 2) : OpenItem > Index ? OpenItem - 1 : OpenItem;
+	Cart.RemoveAt(Index);
+	OpenItem = INDEX_NONE;   // nothing to save back
+	ShowItem(Open);
+}
+
+void SFSDSBenchPage::RebuildCart()
+{
+	if (!CartBox.IsValid()) return;
+	CartBox->ClearChildren();
+	if (Cart.Num() == 0)
+	{
+		CartBox->AddSlot().AutoHeight().Padding(0, 4) [ FSDSUi::Muted(LOCTEXT("CartHint", "Click a test to add it.")) ];
+		return;
+	}
+	for (int32 i = 0; i < Cart.Num(); ++i)
+	{
+		TSharedRef<SVerticalBox> Item = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f)
+				[
+					FSDSUi::LinkButton(FText::FromString((i == OpenItem ? TEXT("> ") : TEXT("")) + Cart[i].Title), [this, i]() { ShowItem(i); }, 11)
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					FSDSUi::LinkButton(LOCTEXT("Remove", "Remove"), [this, i]() { if (!bLaunching && !bSnapshotting) RemoveItem(i); }, 9)
+				]
+			];
+		if (!Cart[i].Error.IsEmpty()) Item->AddSlot().AutoHeight() [ FSDSUi::Text(FText::FromString(Cart[i].Error), 9, FSlateColor(FSDSTheme::Bad)) ];
+		CartBox->AddSlot().AutoHeight().Padding(0, 4, 0, 0) [ Item ];
+	}
+}
+
+FString SFSDSBenchPage::CodeRef(const FString& Repo) const
+{
+	return CartCode.FindRef(Repo);
+}
+
+/** A ref as a card shows it: a pinned commit's 40 characters don't break, so eight of them. */
+static FString ShortRef(const FString& Ref)
+{
+	int32 At = INDEX_NONE;
+	return Ref.FindChar(TEXT('@'), At) && Ref.Len() - At - 1 > 12 ? Ref.Left(At + 9) : Ref;
+}
+
+void SFSDSBenchPage::SetCodeRef(const FString& Repo, const FString& Ref)
+{
+	if (CartCode.FindRef(Repo) == Ref) return;
+	if (Ref.IsEmpty()) CartCode.Remove(Repo);
+	else CartCode.Add(Repo, Ref);
+	Edited();
+	RebuildSetup();
+}
+
+// ---------------------------------------------------------------------------
+// Launch
+
+void SFSDSBenchPage::Launch()
+{
+	if (!CanQueue()) return;
+	SetNote(FString(), false);
+	for (FCartItem& I : Cart) I.Error.Reset();
+	Launched = 0;
+	bLaunching = true;
+	ShowItem(0);
+	if (bRunner) LaunchOnRunner();
+	else PostNext(FString());
+}
+
+/** Queues the cart's first test, then the rest; a refused one stays, with what comes after it. */
+void SFSDSBenchPage::PostNext(const FString& SnapshotIdIn)
+{
+	if (Cart.Num() == 0)
+	{
+		bLaunching = false;
+		if (!bRunner && !bWorkerAlive)
+		{
+			FString Error;
+			if (!LaunchWorker(Error))
+			{
+				SetNote(FString::Printf(TEXT("Queued %d, but the worker didn't start: %s"), Launched, *Error), true);
+				return;
+			}
+		}
+		bKeepLocal = false;   // "this one": the next run uploads again
+		SetNote(FString::Printf(TEXT("Queued %d."), Launched), false);
+		OnLaunched.ExecuteIfBound();
+		return;
+	}
+	bLaunching = true;
+	ShowItem(0);
+	const FString Name = !bNameTouched && AutoName.IsEmpty() ? Cart[0].Title : SpecName();
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	const TSharedRef<FJsonObject> Spec = BuildSpec();
+	if (bRunner)
+	{
+		if (!bNameTouched) Spec->RemoveField(TEXT("name"));   // the benchweb names it, with its code
+		Body->SetStringField(TEXT("target"), TEXT("runner"));
+		Body->SetNumberField(TEXT("runner"), RunnerId);
+		if (!Current.Name.IsEmpty()) Body->SetStringField(TEXT("check"), Current.Name);
+		if (!SnapshotIdIn.IsEmpty()) Body->SetStringField(TEXT("snapshot"), SnapshotIdIn);
+		if (bNameTouched) Body->SetStringField(TEXT("name"), Name);
+	}
+	else
+	{
+		Spec->SetStringField(TEXT("name"), Name);
+		Body->SetStringField(TEXT("target"), TEXT("local"));
+		Body->SetBoolField(TEXT("keep"), bBwSignedIn && !bKeepLocal);
+		Body->SetStringField(TEXT("name"), Name);
+		Body->SetStringField(TEXT("requested_by"), FString::Printf(TEXT("%s@%s"), FPlatformProcess::UserName(), FPlatformProcess::ComputerName()));
+	}
+	Body->SetObjectField(TEXT("spec"), Spec);
+	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
+	Client->Post(TEXT("/api/bench/launch"), Body, [Weak, Name, SnapshotIdIn](const FFSDSMcReply& R)
+	{
+		TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
+		if (!Self.IsValid()) return;
+		if (!R.Ok() || !R.Object().IsValid())
+		{
+			Self->bLaunching = false;
+			const FString Why = Self->Unreachable(FString::Printf(TEXT("Couldn't queue %s"), *Name), R);
+			if (Self->Cart.IsValidIndex(0)) Self->Cart[0].Error = Why;
+			Self->RebuildCart();
+			// what did get queued still needs its worker
+			FString Error;
+			if (Self->Launched > 0 && !Self->bRunner && !Self->bWorkerAlive) LaunchWorker(Error);
+			Self->SetNote(FString::Printf(TEXT("%d queued. %s %s"), Self->Launched, *Why, *Error), true);
+			return;
+		}
+		++Self->Launched;
+		FString Id;
+		if (R.Object()->TryGetStringField(TEXT("id"), Id)) Self->OnQueued.ExecuteIfBound(Id);
+		Self->RemoveItem(0);
+		Self->PostNext(SnapshotIdIn);
+	});
+}
+
+// ---------------------------------------------------------------------------
+// The worker
+
+bool SFSDSBenchPage::LaunchWorker(FString& Error)
+{
+	const FString Repo = RepoDir();
+	if (Repo.IsEmpty())
+	{
+		Error = TEXT("The IFSSIM folder isn't set: Drive, Start with Autonomous, sets it up.");
+		return false;
+	}
+	// It runs on the host like the sim (a benchmark needs the host's Docker and paths; on
+	// Windows, WSL), and outlives the page. A second one exits at once: one per results folder.
+	if (!BenchUi::LaunchInRepo(Repo, TEXT("fsds-worker-"),
+		TEXT("exec python3 tools/sim_benchmark/run_spec.py --work >> tools/sim_benchmark/results/.bench/worker.out 2>&1"), Error))
+	{
+		return false;
+	}
+	UE_LOG(LogTemp, Log, TEXT("FSDS Launch: starting the worker in %s (log tools/sim_benchmark/results/.bench/worker.out)"), *Repo);
+	return true;
+}
+
+void SFSDSBenchPage::OpenSignIn()
+{
+	Tab = 0;
+	bBwOpen = true;
+	RebuildTarget();
+}
+
+/** Whether a worker is up: Launch starts one when it isn't. */
+void SFSDSBenchPage::FetchQueue()
+{
+	NextQueue = FPlatformTime::Seconds() + BenchUi::QueueEveryS;
+	if (!Client.IsValid()) return;
+	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
+	Client->Get(TEXT("/api/bench/queue?limit=1"), [Weak](const FFSDSMcReply& R)
+	{
+		TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
+		const TSharedPtr<FJsonObject> O = R.Object();
+		const TSharedPtr<FJsonObject>* W = nullptr;
+		if (!Self.IsValid() || !R.Ok() || !O.IsValid() || !O->TryGetObjectField(TEXT("worker"), W)) return;
+		const bool bWas = Self->bWorkerAlive;
+		Self->bQueueKnown = true;
+		Self->bWorkerAlive = false;
+		(*W)->TryGetBoolField(TEXT("alive"), Self->bWorkerAlive);
+		if (Self->bWorkerAlive && !bWas) Self->FetchRig();   // its first checks
+	}, 15.f);
 }
 
 // ---------------------------------------------------------------------------
@@ -848,8 +1151,11 @@ void SFSDSBenchPage::FetchName()
 	if (!Client.IsValid() || !P) return;
 	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetObjectField(TEXT("spec"), BuildSpec());
-	Body->SetStringField(TEXT("check"), P->bOwn ? P->Title : P->Name);
-	if (P->Spec.IsValid()) Body->SetObjectField(TEXT("base"), P->Spec);
+	// a saved preset names its job; a card, as the benchweb's check of its kind
+	if (P->bOwn) Body->SetStringField(TEXT("check"), P->Title);
+	else if (!P->Name.IsEmpty()) Body->SetStringField(TEXT("check"), P->Name);
+	if (P->bOwn && P->Spec.IsValid()) Body->SetObjectField(TEXT("base"), P->Spec);
+	else if (P->Name == TEXT("planning-control") && PlanningSpec.IsValid()) Body->SetObjectField(TEXT("base"), PlanningSpec);
 	const int32 Serial = CheckSerial;
 	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
 	Client->Post(TEXT("/api/bench/name"), Body, [Weak, Serial](const FFSDSMcReply& R)
@@ -868,7 +1174,7 @@ void SFSDSBenchPage::FetchEstimate()
 	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetObjectField(TEXT("spec"), BuildSpec());
 	Body->SetNumberField(TEXT("runner"), RunnerId);
-	Body->SetStringField(TEXT("check"), P->Name);
+	if (!P->Name.IsEmpty()) Body->SetStringField(TEXT("check"), P->Name);
 	const int32 Serial = CheckSerial;
 	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
 	Client->Post(TEXT("/api/bench/benchweb/estimate"), Body, [Weak, Serial](const FFSDSMcReply& R)
@@ -901,16 +1207,33 @@ void SFSDSBenchPage::FillBags()
 
 TSharedRef<FJsonObject> SFSDSBenchPage::BuildSpec() const
 {
-	const TSharedPtr<FJsonObject> S = BenchUi::Copy(Draft);
-	S->SetStringField(TEXT("name"), SpecName());
-	if (ChosenOverrides.Num() > 0)
+	return BuildSpec(Draft, ChosenOverrides, SpecName());
+}
+
+TSharedRef<FJsonObject> SFSDSBenchPage::BuildSpec(const TSharedPtr<FJsonObject>& From, const TArray<FString>& Picked, const FString& Name) const
+{
+	const TSharedPtr<FJsonObject> S = BenchUi::Copy(From);
+	S->SetStringField(TEXT("name"), Name);
+	if (CartCode.Num() > 0)
 	{
 		const TSharedPtr<FJsonObject>* Have = nullptr;
-		const TSharedPtr<FJsonObject> Pipeline = S->TryGetObjectField(TEXT("pipeline"), Have) ? *Have : MakeShared<FJsonObject>();
-		// in the order they were picked: a later file wins, as run_spec.py merges files
-		for (const FString& Name : ChosenOverrides)
+		const TSharedPtr<FJsonObject> Code2 = S->TryGetObjectField(TEXT("code"), Have) ? *Have : MakeShared<FJsonObject>();
+		for (const TPair<FString, FString>& KV : CartCode)
 		{
-			const FOverride* O = Overrides.FindByPredicate([&Name](const FOverride& X) { return X.Name == Name; });
+			// a local run uses this sim: a pinned IFSSIM is for a runner, and would only misname the run
+			if (bRunner || KV.Key != TEXT("ifssim")) Code2->SetStringField(KV.Key, KV.Value);
+		}
+		S->SetObjectField(TEXT("code"), Code2);
+	}
+	if (Picked.Num() > 0)
+	{
+		const TSharedPtr<FJsonObject>* Have = nullptr;
+		const TSharedPtr<FJsonObject> ByHand = S->TryGetObjectField(TEXT("pipeline"), Have) ? *Have : MakeShared<FJsonObject>();
+		const TSharedPtr<FJsonObject> Pipeline = MakeShared<FJsonObject>();
+		// in the order they were picked: a later file wins, as run_spec.py merges files
+		for (const FString& File : Picked)
+		{
+			const FOverride* O = Overrides.FindByPredicate([&File](const FOverride& X) { return X.Name == File; });
 			if (!O || !O->Pipeline.IsValid()) continue;
 			for (const auto& Comp : O->Pipeline->Values)
 			{
@@ -921,6 +1244,28 @@ TSharedRef<FJsonObject> SFSDSBenchPage::BuildSpec() const
 				const TSharedPtr<FJsonObject> Into = Pipeline->TryGetObjectField(Key, Existing) ? *Existing : MakeShared<FJsonObject>();
 				for (const auto& P : (*Params)->Values) Into->SetField(FString(*P.Key), P.Value);
 				Pipeline->SetObjectField(Key, Into);
+			}
+		}
+		// the test's own changes, and what it sweeps, win over the files
+		const TSharedPtr<FJsonObject>* Sweep = nullptr;
+		for (const auto& Comp : ByHand->Values)
+		{
+			const TSharedPtr<FJsonObject>* Mine = nullptr;
+			if (!Comp.Value.IsValid() || !Comp.Value->TryGetObject(Mine)) continue;
+			const FString Key(*Comp.Key);
+			const TSharedPtr<FJsonObject>* Existing = nullptr;
+			const TSharedPtr<FJsonObject> Into = Pipeline->TryGetObjectField(Key, Existing) ? *Existing : MakeShared<FJsonObject>();
+			for (const auto& P : (*Mine)->Values) Into->SetField(FString(*P.Key), P.Value);
+			Pipeline->SetObjectField(Key, Into);
+		}
+		if (S->TryGetObjectField(TEXT("sweep"), Sweep))
+		{
+			for (const auto& Swept : (*Sweep)->Values)
+			{
+				FString Path(*Swept.Key), Comp, Param;
+				const TSharedPtr<FJsonObject>* Into = nullptr;
+				if (Path.RemoveFromStart(TEXT("pipeline.")) && Path.Split(TEXT("."), &Comp, &Param)
+					&& Pipeline->TryGetObjectField(Comp, Into)) (*Into)->RemoveField(Param);
 			}
 		}
 		S->SetObjectField(TEXT("pipeline"), Pipeline);
@@ -957,29 +1302,10 @@ void SFSDSBenchPage::SetPipelineOn(const FString& Where)
 	{
 		if (!HasBench(B.Name) || !B.Settings.ContainsByPredicate([](const FSetting& S) { return S.Name == BenchUi::PipelineOnSetting; })) continue;
 		const TSharedPtr<FJsonObject> S = SettingsObj(B.Name, true);
-		if (Where == BenchUi::OnThisPc) S->RemoveField(BenchUi::PipelineOnSetting);   // the default
+		if (Where == BenchUi::OnThisPc) S->RemoveField(BenchUi::PipelineOnSetting);   // unset
 		else S->SetStringField(BenchUi::PipelineOnSetting, Where);
 	}
 	Edited();
-}
-
-void SFSDSBenchPage::PickPreset(const FString& Name)
-{
-	PresetName = Name;
-	const FPreset* P = Chosen();
-	Draft = BenchUi::Copy(P ? P->Spec : nullptr);
-	Draft->RemoveField(TEXT("name"));   // SpecName() names it
-	bEdited = false;
-	AutoName.Reset();
-	Estimate.Reset();
-	bNameTouched = false;
-	DraftName.Reset();
-	bTracksOpen = false;
-	ChosenOverrides.Reset();   // parameter changes belong to the test they were picked for
-	CheckDueAt = FPlatformTime::Seconds();   // check the preset as it is
-	bChecked = false;
-	FillBags();
-	RebuildForm();
 }
 
 // ---------------------------------------------------------------------------
@@ -992,7 +1318,7 @@ void SFSDSBenchPage::RebuildSetup()
 	SetupBox->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
 	[
 		BenchUi::Small(LOCTEXT("SetupHint", "What a run uses, apart from what it tests: the version of each component, where the "
-			"pipeline runs, and whether this machine can run it now. It applies to the run on the Run tab."))
+			"pipeline runs, and whether this machine can run it now. Versions apply to the whole cart; boards and where the pipeline runs, to the test open on Launch."))
 	];
 	SetupText.Reset();
 	SetupBox->AddSlot().AutoHeight() [ MakeComponents() ];
@@ -1035,6 +1361,8 @@ void SFSDSBenchPage::RebuildForm()
 		Title(*B);
 		AddBenchRows(*B);
 	}
+	FormBox->AddSlot().AutoHeight().Padding(0, 14, 0, 0) [ ParamsBox.ToSharedRef() ];
+	FormBox->AddSlot().AutoHeight().Padding(0, 8, 0, 0) [ MakeOverridesRow() ];
 	FormBox->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
 	[
 		BenchUi::Row(BenchUi::SpecField(TEXT("name")).Label, BenchUi::SpecField(TEXT("name")).Help,
@@ -1064,7 +1392,6 @@ void SFSDSBenchPage::RebuildForm()
 		Title(*B);
 		AddMoreRows(*B);
 	}
-	FormBox->AddSlot().AutoHeight().Padding(0, 8, 0, 0) [ MakeOverridesRow() ];
 }
 
 void SFSDSBenchPage::AddBenchRows(const FBench& B)
@@ -1172,9 +1499,9 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeTracksRow(const FBench& B)
 		TArray<FString> Lines;
 		for (const FString& M : Lit)
 		{
-			const TArray<FString>* Own = MissionTracks.Find(M);
+			const TArray<FString>* Its = MissionTracks.Find(M);
 			TArray<FString> Names;
-			for (const FString& T : Own ? *Own : TArray<FString>()) Names.Add(T.EndsWith(TEXT(".csv")) ? T.LeftChop(4) : T);
+			for (const FString& T : Its ? *Its : TArray<FString>()) Names.Add(T.EndsWith(TEXT(".csv")) ? T.LeftChop(4) : T);
 			Lines.Add(FString::Printf(TEXT("%s: %s"), *M, Names.Num() ? *FString::Join(Names, TEXT(", ")) : TEXT("?")));
 		}
 		return FText::FromString(FString::Join(Lines, TEXT("\n")));
@@ -1372,26 +1699,26 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeComponents()
 
 	// The sim: this one on Local; on a runner, a branch, PR, commit or snapshot it checks out.
 	const BenchUi::FSpecField& SimCode = BenchUi::SpecField(TEXT("code.ifssim"));
-	auto SimVersion = [this, Own = VersionOf(TEXT("ifssim"), TEXT("IFSSIM"))]()
+	auto SimVersion = [this, Here = VersionOf(TEXT("ifssim"), TEXT("IFSSIM"))]()
 	{
 		const FString Ref = CodeRef(TEXT("ifssim"));
 		if (Ref.IsEmpty() && bRunner) return FString(TEXT("IFSSIM: your working copy, snapshotted when you queue (uncommitted files too)"));
-		if (Ref.IsEmpty()) return Own();
-		return bRunner ? FString::Printf(TEXT("IFSSIM %s, checked out on the runner"), *Ref)
-			: FString::Printf(TEXT("%s (IFSSIM %s is for a runner: a local run uses this sim)"), *Own(), *Ref);
+		if (Ref.IsEmpty()) return Here();
+		return bRunner ? FString::Printf(TEXT("IFSSIM %s, checked out on the runner"), *ShortRef(Ref))
+			: FString::Printf(TEXT("%s (IFSSIM %s is for a runner: a local run uses this sim)"), *Here(), *ShortRef(Ref));
 	};
 	TSharedRef<SWidget> SimExtra = SNew(SBox)
 		.Visibility_Lambda([this]() { return bRunner ? EVisibility::Visible : EVisibility::Collapsed; })
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+			SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f))
+			+ SWrapBox::Slot()
 			[
 				BenchUi::Button(LOCTEXT("ChangeSimVersion", "Change version"), BenchUi::PlainBtn, [this, Title = SimCode.Label]()
 				{
 					OpenPicker(Title, IfssimRepo, CodeRef(TEXT("ifssim")), [this](const FString& Ref) { SetCodeRef(TEXT("ifssim"), Ref); });
 				}, TAttribute<bool>::CreateLambda([this]() { return !IfssimRepo.IsEmpty(); }))
 			]
-			+ SHorizontalBox::Slot().AutoWidth()
+			+ SWrapBox::Slot()
 			[
 				SNew(SBox).Visibility_Lambda([this]() { return CodeRef(TEXT("ifssim")).IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 				[
@@ -1410,15 +1737,15 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeComponents()
 	if (CanPickPipeline()) PipeExtra->AddSlot().AutoHeight() [ MakePipelineChoice() ];
 	PipeExtra->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
 	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+		SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f))
+		+ SWrapBox::Slot()
 		[
 			BenchUi::Button(LOCTEXT("ChangeVersion", "Change version"), BenchUi::PlainBtn, [this]()
 			{
 				OpenPicker(BenchUi::SpecField(TEXT("code.pipeline")).Label, PipelineRepo, CodeRef(TEXT("pipeline")), [this](const FString& Ref) { SetCodeRef(TEXT("pipeline"), Ref); });
 			}, TAttribute<bool>::CreateLambda([this]() { return !PipelineRepo.IsEmpty(); }))
 		]
-		+ SHorizontalBox::Slot().AutoWidth()
+		+ SWrapBox::Slot()
 		[
 			SNew(SBox).Visibility_Lambda([this]() { return CodeRef(TEXT("pipeline")).IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 			[
@@ -1426,11 +1753,11 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeComponents()
 			]
 		]
 	];
-	auto PipeVersion = [this, Own = VersionOf(TEXT("pipeline"), TEXT("IFS09"))]()
+	auto PipeVersion = [this, Here = VersionOf(TEXT("pipeline"), TEXT("IFS09"))]()
 	{
 		const FString Ref = CodeRef(TEXT("pipeline"));
 		if (Ref.IsEmpty() && bRunner) return FString(TEXT("IFS09: your working copy's pipeline/, snapshotted when you queue"));
-		return Ref.IsEmpty() ? Own() : FString::Printf(TEXT("IFS09 %s, fetched when the run starts (not this checkout's pipeline/)"), *Ref);
+		return Ref.IsEmpty() ? Here() : FString::Printf(TEXT("IFS09 %s, fetched when the run starts (not this checkout's pipeline/)"), *ShortRef(Ref));
 	};
 	Boxes->AddSlot()
 	[
@@ -1607,10 +1934,10 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeOverridesRow()
 		];
 	}
 	W->AddSlot() [ Open ];
-	const BenchUi::FSpecField& F = BenchUi::SpecField(TEXT("pipeline"));
-	return BenchUi::Row(F.Label,
-		Overrides.Num() == 0 ? TEXT("Files of pipeline parameter changes (YAML, a pipeline: section) go in the overrides folder; Refresh shows them.")
-			: F.Help,
+	// words of this row's own: the schema's are the form's, which has no parameter list above it
+	return BenchUi::Row(TEXT("Override files"),
+		Overrides.Num() == 0 ? TEXT("Files of pipeline parameter changes (YAML, a pipeline: section) go in the overrides folder; Refresh on Setup shows them.")
+			: TEXT("Files of pipeline parameter changes; a file picked later wins, and what you change above wins over them."),
 		W);
 }
 
@@ -1690,24 +2017,6 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeSettingRow(const FBench& B, const FSetti
 			})
 			.Font(BenchUi::Font(10))
 		]);
-}
-
-FString SFSDSBenchPage::CodeRef(const FString& Repo) const
-{
-	const TSharedPtr<FJsonObject>* CodeObj = nullptr;
-	FString Ref;
-	if (Draft->TryGetObjectField(TEXT("code"), CodeObj)) (*CodeObj)->TryGetStringField(Repo, Ref);
-	return Ref;
-}
-
-void SFSDSBenchPage::SetCodeRef(const FString& Repo, const FString& Ref)
-{
-	const TSharedPtr<FJsonObject>* Have = nullptr;
-	const TSharedPtr<FJsonObject> CodeObj = Draft->TryGetObjectField(TEXT("code"), Have) ? *Have : MakeShared<FJsonObject>();
-	if (Ref.TrimStartAndEnd().IsEmpty()) CodeObj->RemoveField(Repo); else CodeObj->SetStringField(Repo, Ref.TrimStartAndEnd());
-	if (CodeObj->Values.Num() == 0) Draft->RemoveField(TEXT("code")); else Draft->SetObjectField(TEXT("code"), CodeObj);
-	Edited();
-	RebuildSetup();
 }
 
 TSharedPtr<FJsonObject> SFSDSBenchPage::BoardsObj(bool bCreate) const
@@ -1888,7 +2197,7 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeBoardsChoices()
 	return V;
 }
 
-void SFSDSBenchPage::OpenPicker(const FString& Title, const FString& Repo, const FString& Current, TFunction<void(const FString&)> OnPick)
+void SFSDSBenchPage::OpenPicker(const FString& Title, const FString& Repo, const FString& Now, TFunction<void(const FString&)> OnPick)
 {
 	PickerTitle = Title;
 	PickerRepo = Repo;
@@ -1901,10 +2210,10 @@ void SFSDSBenchPage::OpenPicker(const FString& Title, const FString& Repo, const
 	CommitsFor.Reset();
 	CommitsError.Reset();
 	// "branch@commit": the two fields; a bare commit goes in the commit field
-	PickerBranch = Current;
+	PickerBranch = Now;
 	PickerCommit.Reset();
 	FString Base, Pinned;
-	if (Current.Split(TEXT("@"), &Base, &Pinned, ESearchCase::CaseSensitive, ESearchDir::FromEnd)) { PickerBranch = Base; PickerCommit = Pinned; }
+	if (Now.Split(TEXT("@"), &Base, &Pinned, ESearchCase::CaseSensitive, ESearchDir::FromEnd)) { PickerBranch = Base; PickerCommit = Pinned; }
 	FetchRefs(Repo);
 	FetchCommits();
 	RebuildSetup();
@@ -1988,6 +2297,14 @@ void SFSDSBenchPage::FetchCommits()
 	}, 12.f);
 }
 
+/** The suggestions without Slate's white box on the matched letters, which hides the light text. */
+static const FTextBlockStyle& SuggestionStyle()
+{
+	static const FTextBlockStyle Style = FTextBlockStyle(FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SuggestionTextBox.Text"))
+		.SetHighlightShape(FSlateNoResource());
+	return Style;
+}
+
 TSharedRef<SWidget> SFSDSBenchPage::MakePicker()
 {
 	// "#88 Loop closure (feat/a)" -> "#88"; "abc1234  2026-11-12  message" -> "abc1234"
@@ -2020,6 +2337,7 @@ TSharedRef<SWidget> SFSDSBenchPage::MakePicker()
 	TSharedRef<SWidget> BranchField = SNew(SSuggestionTextBox)
 		.MinDesiredWidth(380.f)
 		.ForegroundColor(FLinearColor::White)   // its default style draws dark text
+		.SuggestionTextStyle(&SuggestionStyle())
 		.Font(BenchUi::Font(10))
 		.HintText_Lambda([this]() { return FText::FromString(PickerDefault.IsEmpty() ? FString(TEXT("a branch or #PR")) : PickerDefault); })
 		.Text_Lambda([this]() { return FText::FromString(PickerBranch); })
@@ -2053,6 +2371,7 @@ TSharedRef<SWidget> SFSDSBenchPage::MakePicker()
 	TSharedRef<SWidget> CommitField = SNew(SSuggestionTextBox)
 		.MinDesiredWidth(380.f)
 		.ForegroundColor(FLinearColor::White)   // its default style draws dark text
+		.SuggestionTextStyle(&SuggestionStyle())
 		.Font(BenchUi::Font(10))
 		.HintText(LOCTEXT("CommitHint", "its latest when the run starts"))
 		.Text_Lambda([this]() { return FText::FromString(PickerCommit); })
@@ -2168,31 +2487,41 @@ const TArray<FString>& SFSDSBenchPage::Needs() const
 
 FString SFSDSBenchPage::NeverHere() const
 {
+	// every item in the cart, named: "Release: virtual boards (IFS-vHIL not found)"
 	TArray<FString> Out;
-	for (const FString& Part : Needs())
+	for (int32 i = 0; i < Cart.Num(); ++i)
 	{
-		FString Why;
-		if (BoxState(Part, &Why) == EBox::Never) Out.Add(Why.IsEmpty() ? Part : Why);
+		TArray<FString> Whys;
+		for (const FString& Part : i == OpenItem ? Needs() : Cart[i].Needs)
+		{
+			FString Why;
+			if (BoxState(Part, &Why) == EBox::Never) Whys.Add(Why.IsEmpty() ? Part : Why);
+		}
+		if (Whys.Num() > 0) Out.Add(Cart[i].Title + TEXT(" (") + FString::Join(Whys, TEXT("; ")) + TEXT(")"));
 	}
-	return FString::Join(Out, TEXT("; "));
+	return FString::Join(Out, TEXT(", "));
 }
 
 bool SFSDSBenchPage::CanQueue() const
 {
-	if (!Client.IsValid() || bLaunching || bSnapshotting || !Chosen() || !HasBenchmarks() || !NeverHere().IsEmpty()) return false;
+	if (!Client.IsValid() || bLaunching || bSnapshotting || Cart.Num() == 0 || !NeverHere().IsEmpty()) return false;
 	if (bRunner)
 	{
 		const FRunner* R = CurrentRunner();
 		if (!bBwSignedIn || !R || !R->bMayLaunch) return false;
 	}
-	// Without the manifest the preset goes as it is, and the worker checks it.
-	if (!bManifestKnown || !ManifestError.IsEmpty()) return true;
+	// Without the manifest the specs go as they are, and the worker checks them.
+	if (!bManifestKnown || !ManifestError.IsEmpty() || !Cart.IsValidIndex(OpenItem)) return true;
+	for (int32 i = 0; i < Cart.Num(); ++i)
+	{
+		if (i != OpenItem && !(Cart[i].bCheckDone && Cart[i].bCheckOk)) return false;
+	}
 	return CheckDueAt <= 0.0 && bChecked && bCheckOk;
 }
 
 const SFSDSBenchPage::FPreset* SFSDSBenchPage::Chosen() const
 {
-	return Presets.FindByPredicate([this](const FPreset& P) { return P.Name == PresetName; });
+	return Cart.IsValidIndex(OpenItem) ? &Current : nullptr;
 }
 
 // ---------------------------------------------------------------------------
@@ -2200,16 +2529,27 @@ const SFSDSBenchPage::FPreset* SFSDSBenchPage::Chosen() const
 
 EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 {
+	// Hidden in the menu's switcher, this timer doesn't run at all, so it never saw
+	// the page go: after a gap it is being shown again, and reads everything anew.
+	const double Polled = FPlatformTime::Seconds();
+	if (Polled - LastPolled > 1.0) bWasActive = false;
+	LastPolled = Polled;
 	const bool bActive = IsActive.Get(true);
 	const double T = FPlatformTime::Seconds();
 	if (bActive && !bWasActive)
 	{
 		FetchPresets();
 		FetchManifest();
+		ParamsBox->Invalidate();
+		if (bBwSignedIn) FetchOwnPresets();   // saved on the benchweb since
 		NextQueue = NextRig = NextMachineCheck = NextBw = NextRunners = 0.0;
+		for (FCartItem& I : Cart) I.CheckedKey.Reset();
 	}
 	bWasActive = bActive;
-	if (!bActive) return EActiveTimerReturnType::Continue;
+	if (!bActive)
+	{
+		return EActiveTimerReturnType::Continue;
+	}
 	// The worker checks the machine every minute; without one, the page does.
 	if (bQueueKnown && !bWorkerAlive && !bRunner && T >= NextMachineCheck) CheckMachine();
 	if (T >= NextQueue) FetchQueue();
@@ -2218,13 +2558,14 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 	if (bBwSigning && T >= NextSignInPoll) PollSignIn();
 	if (T >= NextRig && !bRunner) FetchRig();
 	if (CheckDueAt > 0.0 && T >= CheckDueAt) Check();
+	CheckOthers();
 	return EActiveTimerReturnType::Continue;
 }
 
 FString SFSDSBenchPage::Unreachable(const FString& What, const FFSDSMcReply& R) const
 {
 	return R.Reached() ? FString::Printf(TEXT("%s: %s"), *What, *R.Error)
-		: TEXT("Mission Control's backend isn't running (START brings it up).");
+		: TEXT("Mission Control's backend isn't running: Settings, Rebuild pipeline, starts it.");
 }
 
 void SFSDSBenchPage::FetchPresets()
@@ -2238,31 +2579,62 @@ void SFSDSBenchPage::FetchPresets()
 		SFSDSBenchPage* Page = Self.Get();
 		const TSharedPtr<FJsonObject> O = R.Object();
 		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
-		if (!R.Ok() || !O.IsValid() || !O->TryGetArrayField(TEXT("checks"), List))
+		if (!R.Ok() || !O.IsValid() || !O->TryGetArrayField(TEXT("cards"), List))
 		{
-			Page->PresetsNote = R.Ok() ? FString(TEXT("This backend is older than the page: START again to update it."))
+			Page->PresetsNote = R.Ok() ? FString(TEXT("This backend is older than the sim: Settings, Rebuild pipeline, to update it."))
 				: Page->Unreachable(TEXT("Couldn't read the tests"), R);
 			return;
 		}
 		Page->PresetsNote.Reset();
-		Page->Presets.RemoveAll([](const FPreset& P) { return !P.bOwn; });
-		int32 At = 0;
+		auto ReadCard = [](const TSharedPtr<FJsonValue>& V, FCard& Out)
+		{
+			const TSharedPtr<FJsonObject>* CO = nullptr;
+			const TSharedPtr<FJsonObject>* Spec = nullptr;
+			if (!V.IsValid() || !V->TryGetObject(CO) || !(*CO)->TryGetObjectField(TEXT("spec"), Spec)) return false;
+			(*CO)->TryGetStringField(TEXT("title"), Out.Title);
+			(*CO)->TryGetStringField(TEXT("sub"), Out.Sub);
+			(*CO)->TryGetStringField(TEXT("group"), Out.Group);
+			(*CO)->TryGetStringField(TEXT("check"), Out.Check);
+			Out.Spec = *Spec;
+			return true;
+		};
+		Page->Cards.Reset();
 		for (const TSharedPtr<FJsonValue>& V : *List)
 		{
-			const TSharedPtr<FJsonObject>* PO = nullptr;
-			if (!V.IsValid() || !V->TryGetObject(PO)) continue;
-			FPreset P;
-			(*PO)->TryGetStringField(TEXT("id"), P.Name);
-			// A release is several jobs (the web queues them); Season is the weekly one.
-			if ((*PO)->HasField(TEXT("part_of")) || P.Name == TEXT("season")) continue;
-			(*PO)->TryGetStringField(TEXT("title"), P.Title);
-			(*PO)->TryGetStringField(TEXT("about"), P.About);
-			(*PO)->TryGetStringField(TEXT("error"), P.Error);
-			const TSharedPtr<FJsonObject>* Spec = nullptr;
-			if ((*PO)->TryGetObjectField(TEXT("spec"), Spec)) P.Spec = *Spec;
-			(*PO)->TryGetStringArrayField(TEXT("needs"), P.Needs);
-			if (P.Title.IsEmpty()) P.Title = P.Name;
-			Page->Presets.Insert(MoveTemp(P), At++);   // before the saved ones
+			FCard Card;
+			if (ReadCard(V, Card)) Page->Cards.Add(MoveTemp(Card));
+		}
+		Page->Bundles.Reset();
+		const TArray<TSharedPtr<FJsonValue>>* BList = nullptr;
+		if (O->TryGetArrayField(TEXT("bundles"), BList))
+		{
+			for (const TSharedPtr<FJsonValue>& V : *BList)
+			{
+				const TSharedPtr<FJsonObject>* BO = nullptr;
+				const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+				if (!V.IsValid() || !V->TryGetObject(BO) || !(*BO)->TryGetArrayField(TEXT("items"), Items)) continue;
+				FBundle B;
+				(*BO)->TryGetStringField(TEXT("title"), B.Title);
+				for (const TSharedPtr<FJsonValue>& IV : *Items)
+				{
+					FCard Card;
+					if (ReadCard(IV, Card)) B.Items.Add({ Card.Title, Card.Check, Card.Spec });
+				}
+				B.Sub = FString::Printf(TEXT("%d tests"), B.Items.Num());
+				Page->Bundles.Add(MoveTemp(B));
+			}
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Checks = nullptr;
+		if (O->TryGetArrayField(TEXT("checks"), Checks))
+		{
+			for (const TSharedPtr<FJsonValue>& V : *Checks)
+			{
+				const TSharedPtr<FJsonObject>* CO = nullptr;
+				const TSharedPtr<FJsonObject>* Spec = nullptr;
+				FString Id;
+				if (V.IsValid() && V->TryGetObject(CO) && (*CO)->TryGetStringField(TEXT("id"), Id) && Id == TEXT("planning-control")
+					&& (*CO)->TryGetObjectField(TEXT("spec"), Spec)) Page->PlanningSpec = *Spec;
+			}
 		}
 		Page->Overrides.Reset();
 		const TArray<TSharedPtr<FJsonValue>>* OList = nullptr;
@@ -2285,18 +2657,8 @@ void SFSDSBenchPage::FetchPresets()
 		{
 			return !Page->Overrides.ContainsByPredicate([&Name](const FOverride& X) { return X.Name == Name && X.Error.IsEmpty(); });
 		});
-		if (Page->Presets.Num() == 0) Page->PresetsNote = TEXT("No tests in bench.yaml's checks.");
-		Page->RebuildPresets();
-		// Keep what is being edited; start from FirstPick otherwise.
-		if (!Page->Chosen() || !Page->bEdited)
-		{
-			const FString Pick = Page->Chosen() ? Page->PresetName : Page->FirstPick();
-			if (!Pick.IsEmpty()) Page->PickPreset(Pick);
-		}
-		else
-		{
-			Page->RebuildForm();
-		}
+		Page->RebuildCards();
+		Page->RebuildForm();
 	});
 }
 
@@ -2438,6 +2800,7 @@ void SFSDSBenchPage::FetchManifest()
 				Self->MissionTracks.Add(FString(*KV.Key), MoveTemp(L));
 			}
 		}
+		Self->RebuildCards();
 		if (!Self->bEdited) { Self->FillBags(); Self->CheckDueAt = FPlatformTime::Seconds(); }
 		Self->RebuildForm();
 	});
@@ -2471,6 +2834,7 @@ void SFSDSBenchPage::Check()
 		Self->CheckErrors.Reset();
 		Self->CheckLabels.Reset();
 		Self->CheckLines.Reset();
+		Self->CheckNeeds.Reset();   // TryGetStringArrayField appends
 		// An invalid draft answers {"ok": false, "errors": [...]}, which the client calls a failure.
 		if (!O.IsValid() || !O->HasField(TEXT("errors")))
 		{
@@ -2487,32 +2851,44 @@ void SFSDSBenchPage::Check()
 	});
 }
 
-void SFSDSBenchPage::RebuildPresets()
+void SFSDSBenchPage::CheckOthers()
 {
-	if (!PresetBox.IsValid() || !OwnBox.IsValid()) return;
-	PresetBox->ClearChildren();
-	OwnBox->ClearChildren();
-	bool bHeaded = false;
-	for (const FPreset& P : Presets)
+	if (!Client.IsValid() || !bManifestKnown || bLaunching) return;
+	for (int32 i = 0; i < Cart.Num(); ++i)
 	{
-		if (P.bOwn && !bHeaded)
+		FCartItem& I = Cart[i];
+		if (i == OpenItem || !I.Draft.IsValid()) continue;
+		const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+		Body->SetObjectField(TEXT("spec"), BuildSpec(I.Draft, I.Overrides, I.Title));
+		FString Key;
+		FJsonSerializer::Serialize(Body, TJsonWriterFactory<>::Create(&Key));
+		if (Key == I.CheckedKey) continue;
+		I.CheckedKey = Key;
+		I.bCheckDone = false;
+		TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
+		Client->Post(TEXT("/api/bench/check"), Body, [Weak, Key](const FFSDSMcReply& R)
 		{
-			bHeaded = true;
-			OwnBox->AddSlot().VAlign(VAlign_Center).Padding(0, 0, 4, 0) [ BenchUi::Small(LOCTEXT("Saved", "Saved presets")) ];
-		}
-		const TSharedRef<SWidget> Card = BenchUi::Choice(FText::FromString(P.Title), [this, Name = P.Name]() { return PresetName == Name; },
-			[this, Name = P.Name]() { PickPreset(Name); }, FText::FromString(P.About), true, P.bOwn ? 10 : 12);
-		(P.bOwn ? OwnBox : PresetBox)->AddSlot() [ Card ];
+			TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
+			if (!Self.IsValid()) return;
+			const TSharedPtr<FJsonObject> O = R.Object();
+			for (FCartItem& Item : Self->Cart)
+			{
+				if (Item.CheckedKey != Key) continue;
+				Item.bCheckDone = true;
+				Item.bCheckOk = false;
+				Item.Needs.Reset();
+				Item.Errors.Reset();
+				if (!O.IsValid() || !O->HasField(TEXT("errors")))
+				{
+					Item.Errors.Add(Self->Unreachable(TEXT("Couldn't check it"), R));
+					continue;
+				}
+				O->TryGetBoolField(TEXT("ok"), Item.bCheckOk);
+				O->TryGetStringArrayField(TEXT("errors"), Item.Errors);
+				O->TryGetStringArrayField(TEXT("needs"), Item.Needs);
+			}
+		});
 	}
-	// The picked preset went (signed out, deleted on the benchweb): back to the starting test.
-	if (!PresetName.IsEmpty() && !Chosen() && Presets.Num() > 0) PickPreset(FirstPick());
-}
-
-FString SFSDSBenchPage::FirstPick() const
-{
-	// Planning and control needs no recorded bag, so it can be queued at once.
-	if (Presets.ContainsByPredicate([](const FPreset& P) { return P.Name == TEXT("planning-control"); })) return TEXT("planning-control");
-	return Presets.Num() > 0 ? Presets[0].Name : FString();
 }
 
 void SFSDSBenchPage::FetchOwnPresets()
@@ -2525,22 +2901,38 @@ void SFSDSBenchPage::FetchOwnPresets()
 		const TSharedPtr<FJsonObject> O = R.Object();
 		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
 		if (!Self.IsValid() || !R.Ok() || !O.IsValid() || !O->TryGetArrayField(TEXT("checks"), List)) return;
-		Self->Presets.RemoveAll([](const FPreset& P) { return P.bOwn; });
+		Self->Own.Reset();
 		for (const TSharedPtr<FJsonValue>& V : *List)
 		{
 			const TSharedPtr<FJsonObject>* PO = nullptr;
+			if (!V.IsValid() || !V->TryGetObject(PO)) continue;
+			FBundle B;
+			FString Id;
+			bool bMine = false;
+			(*PO)->TryGetStringField(TEXT("id"), Id);
+			(*PO)->TryGetStringField(TEXT("title"), B.Title);
+			(*PO)->TryGetBoolField(TEXT("mine"), bMine);
+			B.Sub = bMine ? TEXT("your preset") : TEXT("team preset");
+			B.bOwn = true;
 			const TSharedPtr<FJsonObject>* Spec = nullptr;
-			if (!V.IsValid() || !V->TryGetObject(PO) || !(*PO)->TryGetObjectField(TEXT("spec"), Spec)) continue;
-			FPreset P;
-			(*PO)->TryGetStringField(TEXT("id"), P.Name);
-			(*PO)->TryGetStringField(TEXT("title"), P.Title);
-			(*PO)->TryGetBoolField(TEXT("mine"), P.bMine);
-			P.bOwn = true;
-			P.About = P.bMine ? TEXT("Your preset, saved on the benchweb.") : TEXT("A team preset, saved on the benchweb.");
-			P.Spec = *Spec;
-			Self->Presets.Add(MoveTemp(P));
+			const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+			if ((*PO)->TryGetObjectField(TEXT("spec"), Spec)) B.Items.Add({ B.Title, Id, *Spec });
+			else if ((*PO)->TryGetArrayField(TEXT("items"), Items))
+			{
+				for (const TSharedPtr<FJsonValue>& IV : *Items)
+				{
+					const TSharedPtr<FJsonObject>* IO = nullptr;
+					const TSharedPtr<FJsonObject>* IS = nullptr;
+					FString Check;
+					if (!IV.IsValid() || !IV->TryGetObject(IO) || !(*IO)->TryGetObjectField(TEXT("spec"), IS)) continue;
+					(*IO)->TryGetStringField(TEXT("check"), Check);
+					B.Items.Add({ FString::Printf(TEXT("%s %d"), *B.Title, B.Items.Num() + 1), Check, *IS });
+				}
+				B.Sub += FString::Printf(TEXT(", %d tests"), B.Items.Num());
+			}
+			if (B.Items.Num() > 0) Self->Own.Add(MoveTemp(B));
 		}
-		Self->RebuildPresets();
+		Self->RebuildCards();
 	});
 }
 
@@ -2602,129 +2994,6 @@ void SFSDSBenchPage::FetchRig()
 	});
 }
 
-void SFSDSBenchPage::FetchQueue()
-{
-	NextQueue = FPlatformTime::Seconds() + BenchUi::QueueEveryS;
-	if (!Client.IsValid()) return;
-	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
-	Client->Get(TEXT("/api/bench/queue"), [Weak](const FFSDSMcReply& R)
-	{
-		TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
-		if (!Self.IsValid()) return;
-		const TSharedPtr<FJsonObject> O = R.Object();
-		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
-		if (!R.Ok() || !O.IsValid() || !O->TryGetArrayField(TEXT("jobs"), List)) return;   // keep what's shown; try again next poll
-
-		Self->bQueueKnown = true;
-		const TSharedPtr<FJsonObject>* W = nullptr;
-		const bool bWasAlive = Self->bWorkerAlive;
-		Self->bWorkerAlive = Self->bWorkerStopping = false;
-		if (O->TryGetObjectField(TEXT("worker"), W))
-		{
-			(*W)->TryGetBoolField(TEXT("alive"), Self->bWorkerAlive);
-			(*W)->TryGetBoolField(TEXT("stopping"), Self->bWorkerStopping);
-			(*W)->TryGetStringField(TEXT("host"), Self->WorkerHost);
-			(*W)->TryGetNumberField(TEXT("pid"), Self->WorkerPid);
-		}
-		if (Self->bWorkerAlive)
-		{
-			Self->WorkerStartingUntil = 0.0;
-			if (!bWasAlive) Self->FetchRig();   // its first checks
-		}
-		TArray<FJob> Jobs;
-		for (const TSharedPtr<FJsonValue>& V : *List)
-		{
-			const TSharedPtr<FJsonObject>* JO = nullptr;
-			if (!V.IsValid() || !V->TryGetObject(JO)) continue;
-			FJob J;
-			(*JO)->TryGetStringField(TEXT("id"), J.Id);
-			(*JO)->TryGetStringField(TEXT("name"), J.Name);
-			(*JO)->TryGetStringField(TEXT("state"), J.State);
-			(*JO)->TryGetStringField(TEXT("created"), J.Created);
-			(*JO)->TryGetStringField(TEXT("requested_by"), J.RequestedBy);
-			(*JO)->TryGetBoolField(TEXT("cancel_requested"), J.bCancelRequested);
-			(*JO)->TryGetStringField(TEXT("target"), J.Target);
-			(*JO)->TryGetStringField(TEXT("runner"), J.Runner);
-			(*JO)->TryGetStringField(TEXT("url"), J.Url);
-			(*JO)->TryGetBoolField(TEXT("keep_in_benchweb"), J.bAsksKeep);
-			const TSharedPtr<FJsonObject>* Kp = nullptr;
-			if ((*JO)->TryGetObjectField(TEXT("keep"), Kp))
-			{
-				(*Kp)->TryGetBoolField(TEXT("uploading"), J.bKeepUploading);
-				(*Kp)->TryGetStringField(TEXT("error"), J.KeepError);
-				(*Kp)->TryGetBoolField(TEXT("retry"), J.bKeepRetries);
-			}
-			const TSharedPtr<FJsonObject>* Fx = nullptr;
-			if ((*JO)->TryGetObjectField(TEXT("foxglove"), Fx))
-			{
-				(*Fx)->TryGetStringField(TEXT("state"), J.FoxState);
-				(*Fx)->TryGetStringField(TEXT("url"), J.FoxUrl);
-				(*Fx)->TryGetStringField(TEXT("error"), J.FoxError);
-				(*Fx)->TryGetStringField(TEXT("last"), J.FoxLast);
-			}
-			const TSharedPtr<FJsonObject>* St = nullptr;
-			if ((*JO)->TryGetObjectField(TEXT("status"), St))
-			{
-				// null fields (current, waiting) read as empty
-				(*St)->TryGetStringField(TEXT("current"), J.Current);
-				(*St)->TryGetStringField(TEXT("waiting"), J.Waiting);
-				(*St)->TryGetStringField(TEXT("error"), J.Error);
-				(*St)->TryGetNumberField(TEXT("done"), J.Done);
-				(*St)->TryGetNumberField(TEXT("total"), J.Total);
-			}
-			Jobs.Add(MoveTemp(J));
-		}
-		// Rebuild only on a change: a rebuild under the cursor eats a click.
-		FString Shown;
-		for (const FJob& J : Jobs)
-		{
-			Shown += FString::Printf(TEXT("%s|%s|%d/%d|%s|%s|%s|%d|%s|%d|%s|%s|%s|%s|%s\n"), *J.Id, *J.State, J.Done, J.Total, *J.Current,
-				*J.Waiting, *J.Error, J.bCancelRequested ? 1 : 0, *J.Url, J.bKeepUploading ? 1 : 0, *J.KeepError,
-				*J.FoxState, *J.FoxUrl, *J.FoxError, *J.FoxLast);
-		}
-		Self->Jobs = MoveTemp(Jobs);
-		if (Shown != Self->JobsShown || Self->QueueList->NumSlots() == 0)
-		{
-			Self->JobsShown = Shown;
-			Self->RebuildQueue();
-		}
-	}, 15.f);
-}
-
-void SFSDSBenchPage::Launch()
-{
-	if (!CanQueue()) return;
-	if (bRunner) { LaunchOnRunner(); return; }
-	bLaunching = true;
-	SetNote(FString(), false);
-	const FString Name = SpecName();
-	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
-	Body->SetObjectField(TEXT("spec"), BuildSpec());
-	Body->SetStringField(TEXT("target"), TEXT("local"));
-	Body->SetBoolField(TEXT("keep"), bBwSignedIn && !bKeepLocal);
-	Body->SetStringField(TEXT("name"), Name);
-	Body->SetStringField(TEXT("requested_by"), FString::Printf(TEXT("%s@%s"), FPlatformProcess::UserName(), FPlatformProcess::ComputerName()));
-	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
-	Client->Post(TEXT("/api/bench/launch"), Body, [Weak, Name](const FFSDSMcReply& R)
-	{
-		TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
-		if (!Self.IsValid()) return;
-		Self->bLaunching = false;
-		const TSharedPtr<FJsonObject> O = R.Object();
-		if (!R.Ok() || !O.IsValid())
-		{
-			Self->SetNote(Self->Unreachable(FString::Printf(TEXT("Couldn't queue %s"), *Name), R), true);
-			return;
-		}
-		bool bWorker = false;
-		O->TryGetBoolField(TEXT("worker_running"), bWorker);
-		Self->bKeepLocal = false;   // "this one": the next run uploads again
-		Self->SetNote(bWorker ? FString::Printf(TEXT("Queued %s."), *Name)
-			: FString::Printf(TEXT("Queued %s. It waits for the worker: Start worker, on the right."), *Name), false);
-		Self->FetchQueue();
-	});
-}
-
 bool SFSDSBenchPage::UsesWorkingCopy() const
 {
 	return CodeRef(TEXT("ifssim")).IsEmpty() || CodeRef(TEXT("pipeline")).IsEmpty();
@@ -2733,13 +3002,14 @@ bool SFSDSBenchPage::UsesWorkingCopy() const
 void SFSDSBenchPage::LaunchOnRunner()
 {
 	SetNote(FString(), false);
-	if (!UsesWorkingCopy()) { PostLaunch(FString()); return; }
+	if (!UsesWorkingCopy()) { PostNext(FString()); return; }
 	// The host takes the snapshot: it has the checkout and the git credentials (the backend's container has neither).
 	const FString Repo = RepoDir();
 	bool bLoginOk = !BwLogin.IsEmpty();
 	for (const TCHAR C : BwLogin) bLoginOk = bLoginOk && (FChar::IsAlnum(C) || C == TEXT('-'));   // it goes into a shell line
 	if (Repo.IsEmpty() || !bLoginOk)
 	{
+		bLaunching = false;
 		SetNote(Repo.IsEmpty() ? TEXT("The IFSSIM folder isn't set: START once to set it up.") : TEXT("Sign in to the benchweb again: its login isn't usable."), true);
 		return;
 	}
@@ -2759,6 +3029,7 @@ void SFSDSBenchPage::LaunchOnRunner()
 			*BwLogin, *SnapshotId), Error))
 #endif
 	{
+		bLaunching = false;
 		SetNote(FString::Printf(TEXT("Couldn't snapshot your working copy: %s"), *Error), true);
 		return;
 	}
@@ -2775,6 +3046,7 @@ void SFSDSBenchPage::LaunchOnRunner()
 		if (FPlatformTime::Seconds() > Deadline)
 		{
 			Self->bSnapshotting = false;
+			Self->bLaunching = false;
 			Self->SetNote(FString::Printf(TEXT("The snapshot didn't finish: see %s."), *FPaths::Combine(Self->RepoDir(), TEXT("tools/sim_benchmark/results/.bench/snapshot.out"))), true);
 			return EActiveTimerReturnType::Stop;
 		}
@@ -2788,44 +3060,14 @@ void SFSDSBenchPage::LaunchOnRunner()
 			O->TryGetStringField(TEXT("state"), State);
 			if (Got != Id || State == TEXT("running") || State.IsEmpty()) return;
 			S->bSnapshotting = false;
-			if (State == TEXT("done")) { S->PostLaunch(Id); return; }
+			if (State == TEXT("done")) { S->PostNext(Id); return; }
 			O->TryGetStringField(TEXT("error"), Err);
+			S->bLaunching = false;
 			S->SetNote(FString::Printf(TEXT("Couldn't snapshot your working copy: %s"), *Err), true);
 		});
 		return EActiveTimerReturnType::Continue;
 	};
 	RegisterActiveTimer(1.5f, FWidgetActiveTimerDelegate::CreateLambda([Tick](double T, float D) { return (*Tick)(T, D); }));
-}
-
-void SFSDSBenchPage::PostLaunch(const FString& SnapshotIdIn)
-{
-	bLaunching = true;
-	const FString Name = SpecName();
-	const FRunner* R = CurrentRunner();
-	const FString RunnerName = R ? R->Name : FString(TEXT("the runner"));
-	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
-	const TSharedRef<FJsonObject> Spec = BuildSpec();
-	if (!bNameTouched) Spec->RemoveField(TEXT("name"));
-	Body->SetObjectField(TEXT("spec"), Spec);
-	Body->SetStringField(TEXT("target"), TEXT("runner"));
-	if (const FPreset* P = Chosen()) Body->SetStringField(TEXT("check"), P->Name);
-	Body->SetNumberField(TEXT("runner"), RunnerId);
-	if (!SnapshotIdIn.IsEmpty()) Body->SetStringField(TEXT("snapshot"), SnapshotIdIn);
-	if (bNameTouched) Body->SetStringField(TEXT("name"), Name);
-	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
-	Client->Post(TEXT("/api/bench/launch"), Body, [Weak, Name, RunnerName](const FFSDSMcReply& R2)
-	{
-		TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
-		if (!Self.IsValid()) return;
-		Self->bLaunching = false;
-		if (!R2.Ok() || !R2.Object().IsValid())
-		{
-			Self->SetNote(Self->Unreachable(FString::Printf(TEXT("Couldn't queue %s"), *Name), R2), true);
-			return;
-		}
-		Self->SetNote(FString::Printf(TEXT("Queued %s on %s: it is in the queue on the right."), *Name, *RunnerName), false);
-		Self->FetchQueue();
-	});
 }
 
 // ---------------------------------------------------------------------------
@@ -2844,6 +3086,14 @@ void SFSDSBenchPage::PickTarget(int32 Id)
 	RebuildSetup();
 	RebuildTarget();
 	Edited();
+}
+
+void SFSDSBenchPage::PollSignInShown()
+{
+	const double T = FPlatformTime::Seconds();
+	if (IsActive.Get(true) || T < NextBw) return;
+	FetchBenchweb();
+	NextBw = T + 30.0;
 }
 
 void SFSDSBenchPage::FetchBenchweb()
@@ -2870,8 +3120,8 @@ void SFSDSBenchPage::FetchBenchweb()
 			if (Self->bBwSignedIn) Self->FetchOwnPresets();
 			else
 			{
-				Self->Presets.RemoveAll([](const FPreset& P) { return P.bOwn; });
-				Self->RebuildPresets();
+				Self->Own.Reset();
+				Self->RebuildCards();
 			}
 			if (!Self->bBwSignedIn && Self->bRunner) Self->PickTarget(0);
 			Self->NextRunners = 0.0;
@@ -2993,50 +3243,13 @@ void SFSDSBenchPage::SignOut()
 		{
 			Self->bBwSignedIn = false;
 			Self->Runners.Reset();
+			Self->Own.Reset();   // that person's saved presets
+			Self->RebuildCards();
 			if (Self->bRunner) Self->PickTarget(0);
 			Self->NextQueue = 0.0;
 			Self->RebuildTarget();
 		}
 	});
-}
-
-void SFSDSBenchPage::KeepInBenchweb(const FString& Id)
-{
-	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
-	SetNote(FString::Printf(TEXT("Uploading %s's results to the benchweb..."), *Id), false);
-	Client->Post(FString::Printf(TEXT("/api/bench/benchweb/keep/%s"), *FFSDSMissionControlClient::EncodeSegment(Id)),
-		MakeShared<FJsonObject>(), [Weak, Id](const FFSDSMcReply& R)
-		{
-			TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
-			if (!Self.IsValid()) return;
-			if (!R.Ok()) Self->SetNote(Self->Unreachable(FString::Printf(TEXT("Couldn't upload %s"), *Id), R), true);
-			else Self->SetNote(FString::Printf(TEXT("%s is in the benchweb."), *Id), false);
-			Self->FetchQueue();
-		}, 900.f);   // the reports, the bundle and the upload, after any upload already going
-}
-
-void SFSDSBenchPage::StartFoxglove(const FString& Id)
-{
-	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
-	SetNote(FString::Printf(TEXT("Opening Foxglove on %s through the benchweb..."), *Id), false);
-	Client->Post(FString::Printf(TEXT("/api/bench/benchweb/foxglove/%s"), *FFSDSMissionControlClient::EncodeSegment(Id)),
-		MakeShared<FJsonObject>(), [Weak, Id](const FFSDSMcReply& R)
-		{
-			TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
-			if (!Self.IsValid()) return;
-			if (!R.Ok()) Self->SetNote(Self->Unreachable(FString::Printf(TEXT("Couldn't open Foxglove on %s"), *Id), R), true);
-			else Self->SetNote(TEXT("Foxglove: open a Foxglove WebSocket connection to ws://localhost:8767."), false);
-			Self->FetchQueue();
-		});
-}
-
-void SFSDSBenchPage::StopFoxglove()
-{
-	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
-	Client->Post(TEXT("/api/bench/benchweb/foxglove-stop"), MakeShared<FJsonObject>(), [Weak](const FFSDSMcReply& R)
-		{
-			if (TSharedPtr<SFSDSBenchPage> Self = Weak.Pin()) Self->FetchQueue();
-		});
 }
 
 /** The Target choice (this machine, each runner) and the sign-in card under the QUEUE bar. */
@@ -3045,15 +3258,15 @@ void SFSDSBenchPage::RebuildTarget()
 	if (TargetBox.IsValid())
 	{
 		TargetBox->ClearChildren();
-		TargetBox->AddSlot().AutoWidth().Padding(0, 0, 4, 0)
+		TargetBox->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 4)
 		[
-			BenchUi::Choice(LOCTEXT("Local", "This machine"), [this]() { return !bRunner; }, [this]() { if (bRunner) PickTarget(0); })
+			BenchUi::Choice(LOCTEXT("Local", "This PC"), [this]() { return !bRunner; }, [this]() { if (bRunner) PickTarget(0); })
 		];
 		for (const FRunner& R : Runners)
 		{
 			const int32 Id = R.Id;
 			const FText Label = R.bOnline ? FText::FromString(R.Name) : FText::Format(LOCTEXT("RunnerOffline", "{0} (offline)"), FText::FromString(R.Name));
-			TargetBox->AddSlot().AutoWidth().Padding(0, 0, 4, 0)
+			TargetBox->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 4)
 			[
 				BenchUi::Choice(Label, [this, Id]() { return bRunner && RunnerId == Id; }, [this, Id]() { PickTarget(Id); },
 					FText::FromString(R.bMayLaunch ? FString::Printf(TEXT("Runs on %s through the benchweb."), *R.Name) : FString::Printf(TEXT("%s only takes its owner's jobs."), *R.Name)),
@@ -3062,16 +3275,16 @@ void SFSDSBenchPage::RebuildTarget()
 		}
 		if (bBwSignedIn)
 		{
-			TargetBox->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 4, 0)
+			TargetBox->AddSlot().AutoHeight().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(0, 4, 0, 4)
 			[
 				SNew(STextBlock).Text(FText::Format(LOCTEXT("BwAs", "benchweb: {0}"), FText::FromString(BwLogin)))
 					.Font(BenchUi::Font(9)).ColorAndOpacity(BenchUi::Muted)
 			];
-			TargetBox->AddSlot().AutoWidth().Padding(0, 0, 8, 0)
+			TargetBox->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 4)
 			[
 				BenchUi::Button(LOCTEXT("BwSignOut", "Sign out"), BenchUi::PlainBtn, [this]() { SignOut(); })
 			];
-			TargetBox->AddSlot().AutoWidth()
+			TargetBox->AddSlot().AutoHeight().HAlign(HAlign_Left)
 			[
 				SNew(SBox).Visibility_Lambda([this]() { return bRunner ? EVisibility::Collapsed : EVisibility::Visible; })
 				[
@@ -3083,7 +3296,7 @@ void SFSDSBenchPage::RebuildTarget()
 		}
 		else
 		{
-			TargetBox->AddSlot().AutoWidth().Padding(6, 0, 0, 0)
+			TargetBox->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 4, 0, 0)
 			[
 				BenchUi::Button(LOCTEXT("BwSignIn", "Sign in to the benchweb"), BenchUi::PlainBtn, [this]() { bBwOpen = !bBwOpen; RebuildTarget(); })
 			];
@@ -3111,12 +3324,12 @@ void SFSDSBenchPage::RebuildTarget()
 	{
 		Card->AddSlot().AutoHeight()
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
 			[
 				SNew(STextBlock).Text(LOCTEXT("BwAddress", "Benchweb address")).Font(BenchUi::Font(10, TEXT("Bold"))).ColorAndOpacity(BenchUi::Ink)
 			]
-			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 8, 0)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
 			[
 				SNew(SEditableTextBox)
 				.Text_Lambda([this]() { return FText::FromString(BwUrlText); })
@@ -3125,7 +3338,7 @@ void SFSDSBenchPage::RebuildTarget()
 				.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type C) { BwUrlText = T.ToString(); if (C == ETextCommit::OnEnter) StartSignIn(); })
 				.Font(BenchUi::Font(10))
 			]
-			+ SHorizontalBox::Slot().AutoWidth()
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)
 			[
 				BenchUi::Button(LOCTEXT("BwGo", "Sign in with GitHub"), BenchUi::GoBtn, [this]() { StartSignIn(); },
 					TAttribute<bool>::CreateLambda([this]() { return !BwUrlText.TrimStartAndEnd().IsEmpty(); }))
@@ -3143,20 +3356,6 @@ void SFSDSBenchPage::RebuildTarget()
 	[
 		SNew(SBorder).BorderImage(BenchUi::White()).BorderBackgroundColor(BenchUi::Card).Padding(FMargin(12.f, 8.f)) [ Card ]
 	];
-}
-
-void SFSDSBenchPage::Cancel(const FString& Id)
-{
-	if (!Client.IsValid()) return;
-	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
-	Client->Post(FString::Printf(TEXT("/api/bench/cancel/%s"), *FFSDSMissionControlClient::EncodeSegment(Id)),
-		MakeShared<FJsonObject>(), [Weak, Id](const FFSDSMcReply& R)
-		{
-			TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
-			if (!Self.IsValid()) return;
-			if (!R.Ok()) Self->SetNote(Self->Unreachable(FString::Printf(TEXT("Couldn't cancel %s"), *Id), R), true);
-			Self->FetchQueue();
-		});
 }
 
 // ---------------------------------------------------------------------------
@@ -3191,226 +3390,6 @@ void SFSDSBenchPage::CheckMachine()
 			if (TSharedPtr<SFSDSBenchPage> Self = Weak.Pin()) Self->FetchRig();
 			return EActiveTimerReturnType::Stop;
 		}));
-	}
-}
-
-void SFSDSBenchPage::StartWorker()
-{
-	const FString Repo = RepoDir();
-	if (Repo.IsEmpty())
-	{
-		SetNote(TEXT("The IFSSIM folder isn't set: START once to set it up."), true);
-		return;
-	}
-	// It runs on the host like the sim (a benchmark needs the host's Docker and paths; on
-	// Windows, WSL), and outlives the page: the queue keeps running when you leave it.
-	const FString Log = FPaths::Combine(Repo, TEXT("tools/sim_benchmark/results/.bench/worker.out"));
-	FString Error;
-	if (!BenchUi::LaunchInRepo(Repo, TEXT("fsds-worker-"),
-		TEXT("exec python3 tools/sim_benchmark/run_spec.py --work >> tools/sim_benchmark/results/.bench/worker.out 2>&1"), Error))
-	{
-		SetNote(FString::Printf(TEXT("Couldn't start the worker: %s"), *Error), true);
-		return;
-	}
-	WorkerStartingUntil = FPlatformTime::Seconds() + BenchUi::WorkerStartS;
-	SetNote(FString::Printf(TEXT("Starting the worker; its output goes to %s."), *Log), false);
-	NextQueue = 0.0;
-	UE_LOG(LogTemp, Log, TEXT("FSDS Benchmarks: starting the worker in %s (log %s)"), *Repo, *Log);
-
-	// No heartbeat in time: say where to look.
-	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
-	RegisterActiveTimer(BenchUi::WorkerStartS + 1.f, FWidgetActiveTimerDelegate::CreateLambda([Weak, Log](double, float)
-	{
-		TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
-		if (Self.IsValid() && !Self->bWorkerAlive)
-		{
-			Self->SetNote(FString::Printf(TEXT("The worker didn't start: see %s."), *Log), true);
-		}
-		return EActiveTimerReturnType::Stop;
-	}));
-}
-
-void SFSDSBenchPage::StopWorker()
-{
-	if (!Client.IsValid()) return;
-	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
-	Client->Post(TEXT("/api/bench/worker/stop"), MakeShared<FJsonObject>(), [Weak](const FFSDSMcReply& R)
-	{
-		TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
-		if (!Self.IsValid()) return;
-		if (!R.Ok()) Self->SetNote(Self->Unreachable(TEXT("Couldn't stop the worker"), R), true);
-		else Self->bWorkerStopping = true;
-		Self->FetchQueue();
-	});
-}
-
-// ---------------------------------------------------------------------------
-// The queue
-
-FString SFSDSBenchPage::JobDir(const FString& Id)
-{
-	const FString Repo = RepoDir();
-	if (Repo.IsEmpty()) return FString();
-	const FString Dir = FPaths::Combine(Repo, TEXT("tools/sim_benchmark/results/.bench/queue"), Id);
-	return FPaths::DirectoryExists(Dir) ? Dir : FString();
-}
-
-void SFSDSBenchPage::RebuildQueue()
-{
-	if (!QueueList.IsValid()) return;
-	QueueList->ClearChildren();
-	if (Jobs.Num() == 0)
-	{
-		QueueList->AddSlot().AutoHeight()
-		[
-			SNew(STextBlock).Text(LOCTEXT("Empty", "Nothing queued yet.")).Font(BenchUi::Font(10)).ColorAndOpacity(BenchUi::Muted)
-		];
-		return;
-	}
-	for (const FJob& J : Jobs)
-	{
-		TArray<FString> Meta;
-		if (!J.Created.IsEmpty()) Meta.Add(BenchUi::When(J.Created));
-		if (!J.RequestedBy.IsEmpty()) Meta.Add(J.RequestedBy);
-		if (J.Target == TEXT("runner") && !J.Runner.IsEmpty()) Meta.Add(FString::Printf(TEXT("on %s"), *J.Runner));
-		TArray<FString> Detail;
-		if (J.Total > 0) Detail.Add(FString::Printf(TEXT("%d of %d jobs"), J.Done, J.Total));
-		if (!J.Current.IsEmpty() && J.State == TEXT("running")) Detail.Add(J.Current);
-		if (!J.Waiting.IsEmpty() && J.State == TEXT("queued")) Detail.Add(FString::Printf(TEXT("waiting: %s"), *J.Waiting));
-		const bool bCancellable = J.State == TEXT("queued") || J.State == TEXT("running");
-		const FString Dir = JobDir(J.Id);
-
-		QueueList->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
-		[
-			SNew(SBorder)
-			.BorderImage(BenchUi::White())
-			.BorderBackgroundColor(BenchUi::Card)
-			.Padding(FMargin(10.f, 7.f))
-			.ToolTipText(FText::FromString(J.Id))
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
-					[
-						SNew(STextBlock)
-						.Text(FText::FromString(J.bCancelRequested && J.State == TEXT("running") ? TEXT("cancelling") : J.State))
-						.Font(BenchUi::Font(10, TEXT("Bold"))).ColorAndOpacity(BenchUi::StateColor(J.State))
-					]
-					+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
-					[
-						SNew(STextBlock).Text(FText::FromString(J.Name.IsEmpty() ? J.Id : J.Name))
-						.Font(BenchUi::Font(11, TEXT("Bold"))).ColorAndOpacity(BenchUi::Ink)
-					]
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
-				[
-					SNew(STextBlock).Text(FText::FromString(FString::Join(Meta, TEXT("  ·  "))))
-					.Font(BenchUi::Font(9)).ColorAndOpacity(BenchUi::Muted)
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
-				[
-					SNew(STextBlock).Text(FText::FromString(FString::Join(Detail, TEXT("  ·  "))))
-					.Visibility(Detail.Num() ? EVisibility::Visible : EVisibility::Collapsed)
-					.Font(BenchUi::Font(9)).ColorAndOpacity(BenchUi::Ink).AutoWrapText(true)
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
-				[
-					SNew(STextBlock).Text(FText::FromString(J.KeepError.IsEmpty() ? FString() : J.bKeepRetries
-						? FString::Printf(TEXT("Not uploaded yet: %s. It is tried again when the benchweb can be reached."), *J.KeepError)
-						: FString::Printf(TEXT("The upload failed: %s"), *J.KeepError)))
-					.Visibility(J.KeepError.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
-					.Font(BenchUi::Font(9)).ColorAndOpacity(BenchUi::Bad).AutoWrapText(true)
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
-				[
-					// Foxglove's relay for this job: where to connect, the last thing it said, or why it failed
-					SNew(STextBlock).Text(FText::FromString(
-						J.FoxState == TEXT("error") ? FString::Printf(TEXT("Foxglove: %s"), *J.FoxError)
-						: J.FoxState == TEXT("ready") ? FString::Printf(TEXT("Foxglove: connect to %s (Foxglove WebSocket)%s"), *J.FoxUrl,
-							J.FoxLast.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("  ·  %s"), *J.FoxLast))
-						: J.FoxState == TEXT("starting") ? FString(TEXT("Foxglove: starting...")) : FString()))
-					.Visibility(J.FoxState.IsEmpty() || J.FoxState == TEXT("ended") ? EVisibility::Collapsed : EVisibility::Visible)
-					.Font(BenchUi::Font(9)).ColorAndOpacity(J.FoxState == TEXT("error") ? BenchUi::Bad : BenchUi::Ink).AutoWrapText(true)
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
-				[
-					SNew(STextBlock).Text(FText::FromString(J.Error))
-					.Visibility(J.Error.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
-					.Font(BenchUi::Font(9)).ColorAndOpacity(BenchUi::Bad).AutoWrapText(true)
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 5, 0, 0)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
-					[
-						SNew(SBox).Visibility(Dir.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
-						[
-							// worker.log and each job's folder
-							BenchUi::Button(LOCTEXT("Folder", "Folder"), BenchUi::PlainBtn, [Dir]() { FPlatformProcess::ExploreFolder(*Dir); })
-						]
-					]
-					+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
-					[
-						SNew(SBox).Visibility(J.Url.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
-						[
-							BenchUi::Button(LOCTEXT("OpenBenchweb", "Open in benchweb"), BenchUi::PlainBtn, [Url = J.Url]() { FPlatformProcess::LaunchURL(*Url, nullptr, nullptr); })
-						]
-					]
-					+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
-					[
-						SNew(SBox).Visibility(J.Target == TEXT("local") && J.Url.IsEmpty() && bBwSignedIn && (J.State == TEXT("done") || J.State == TEXT("failed")) ? EVisibility::Visible : EVisibility::Collapsed)
-						[
-							BenchUi::Button(J.bKeepUploading ? LOCTEXT("Keeping", "Uploading...") : LOCTEXT("KeepIt", "Upload to benchweb"), BenchUi::PlainBtn,
-								[this, Id = J.Id]() { KeepInBenchweb(Id); }, !J.bKeepUploading)
-						]
-					]
-					+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
-					[
-						// Foxglove on the running job: the backend serves ws://localhost:8767 through the benchweb's relay
-						// (the sim's own bridge keeps 8765). One job at a time; the relay ends with the job.
-						SNew(SBox).Visibility(J.State == TEXT("running") && J.Target == TEXT("runner") ? EVisibility::Visible : EVisibility::Collapsed)
-						.ToolTipText(LOCTEXT("FoxgloveTip", "Watch this job live in Foxglove: then open a Foxglove WebSocket connection to ws://localhost:8767."))
-						[
-							J.FoxState == TEXT("ready") || J.FoxState == TEXT("starting")
-								? BenchUi::Button(LOCTEXT("FoxgloveStop", "Stop Foxglove"), BenchUi::PlainBtn, [this]() { StopFoxglove(); })
-								: BenchUi::Button(LOCTEXT("Foxglove", "Foxglove"), BenchUi::PlainBtn, [this, Id = J.Id]() { StartFoxglove(Id); })
-						]
-					]
-					+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
-					[
-						SNew(SBox).Visibility(J.State == TEXT("running") && J.FoxState == TEXT("ready") ? EVisibility::Visible : EVisibility::Collapsed)
-						[
-							BenchUi::Button(LOCTEXT("FoxgloveCopy", "Copy address"), BenchUi::PlainBtn, [Url = J.FoxUrl]() { FPlatformApplicationMisc::ClipboardCopy(*Url); })
-						]
-					]
-					+ SHorizontalBox::Slot().AutoWidth()
-					[
-						SNew(SBox).Visibility(bCancellable && !J.bCancelRequested ? EVisibility::Visible : EVisibility::Collapsed)
-						[
-							// A running spec stops mid-benchmark: a second click within 4 s.
-							BenchUi::Button(TAttribute<FText>::CreateLambda([this, Id = J.Id]()
-								{
-									return FPlatformTime::Seconds() < CancelArmedUntil && CancelArmedFor == Id
-										? LOCTEXT("CancelSure", "Click again to cancel") : LOCTEXT("Cancel", "Cancel");
-								}),
-								BenchUi::PlainBtn, [this, Id = J.Id]()
-								{
-									if (FPlatformTime::Seconds() >= CancelArmedUntil || CancelArmedFor != Id)
-									{
-										CancelArmedFor = Id;
-										CancelArmedUntil = FPlatformTime::Seconds() + 4.0;
-										return;
-									}
-									CancelArmedUntil = 0.0;
-									Cancel(Id);
-								})
-						]
-					]
-				]
-			]
-		];
 	}
 }
 

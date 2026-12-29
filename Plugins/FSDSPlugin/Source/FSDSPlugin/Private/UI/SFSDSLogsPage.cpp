@@ -15,6 +15,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include "UI/FSDSWidgets.h"
+
 #define LOCTEXT_NAMESPACE "FSDSLogsPage"
 
 // Always qualified: the UI files share unity blobs.
@@ -39,16 +41,7 @@ namespace LogsUi
 
 	TSharedRef<SWidget> Choice(TAttribute<FText> Label, TFunction<bool()> IsOn, TFunction<void()> OnPick)
 	{
-		return SNew(SButton)
-			.IsFocusable(false)
-			.ContentPadding(FMargin(10.f, 5.f))
-			.HAlign(HAlign_Center)
-			.ButtonColorAndOpacity_Lambda([IsOn]() { return FSlateColor(IsOn() ? PlainBtn : FLinearColor(1, 1, 1, 0.06f)); })
-			.OnClicked_Lambda([OnPick]() { OnPick(); return FReply::Handled(); })
-			[
-				SNew(STextBlock).Text(Label).Font(Font(11, TEXT("Bold")))
-				.ColorAndOpacity_Lambda([IsOn]() { return FSlateColor(IsOn() ? Accent : Muted); })
-			];
+		return FSDSUi::Choice(Label, MoveTemp(IsOn), MoveTemp(OnPick));
 	}
 }
 
@@ -64,13 +57,13 @@ void SFSDSLogsPage::Construct(const FArguments& InArgs)
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
-			SNew(STextBlock).Text(LOCTEXT("Title", "Logs"))
+			SNew(STextBlock).Text(LOCTEXT("Title", "Stack logs"))
 			.Font(LogsUi::Font(20, TEXT("Title"))).ColorAndOpacity(LogsUi::Ink)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 10)
 		[
 			SNew(STextBlock)
-			.Text(LOCTEXT("Hint", "What the stack prints: the pipeline's nodes, or Mission Control's backend. "
+			.Text(LOCTEXT("Hint", "What the pipeline and Mission Control's backend print now. A job's own log is on its page. "
 				"The last lines, newest at the bottom; select text to copy it."))
 			.Font(LogsUi::Font(10)).ColorAndOpacity(LogsUi::Muted).AutoWrapText(true)
 		]
@@ -146,7 +139,7 @@ void SFSDSLogsPage::Fetch()
 	const FString Dir = FFSDSStackStarter::FindComposeDir();
 	if (Dir.IsEmpty())
 	{
-		Status = TEXT("The IFSSIM repo isn't set: Settings, Pipeline code, or START once to set it up.");
+		Status = TEXT("The IFSSIM repo isn't set: Settings, Pipeline code, or Start once to set it up.");
 		bStatusError = true;
 		return;
 	}
@@ -162,6 +155,15 @@ void SFSDSLogsPage::Fetch()
 
 EActiveTimerReturnType SFSDSLogsPage::Poll(double Now, float Dt)
 {
+	// Hidden in the menu's switcher, this timer doesn't run at all, so it never saw
+	// the page go: after a gap it is being shown again, and reads everything anew.
+	const double Polled = FPlatformTime::Seconds();
+	if (Polled - LastPolled > 1.0)
+	{
+		bWasActive = false;
+		SavedNote.Reset();
+	}
+	LastPolled = Polled;
 	const bool bActive = IsActive.Get(true);
 	if (Runner->IsRunning())
 	{
@@ -170,7 +172,7 @@ EActiveTimerReturnType SFSDSLogsPage::Poll(double Now, float Dt)
 			const FString Out = Runner->Output();
 			if (FFSDSStackStarter::SaysDockerIsDown(Out))
 			{
-				Status = TEXT("Docker isn't running: START brings it and the stack up.");
+				Status = TEXT("Docker isn't running: Start brings it and the stack up.");
 				bStatusError = true;
 			}
 			else if (Runner->ExitCode() != 0)
@@ -184,6 +186,8 @@ EActiveTimerReturnType SFSDSLogsPage::Poll(double Now, float Dt)
 				Status = FString::Printf(TEXT("%s: last %d lines, %s"), ServiceOf(Source), Lines.Num(),
 					*FDateTime::Now().ToString(TEXT("%H:%M:%S")));
 				if (Lines.Num() == 0) Status += TEXT(". Nothing yet: is the stack up?");
+				// the next fetch is seconds away: it must not take the file's path with it
+				if (!SavedNote.IsEmpty()) Status += TEXT(". ") + SavedNote;
 				bStatusError = false;
 				ApplyFilter();
 			}
@@ -239,6 +243,7 @@ void SFSDSLogsPage::Save()
 	const bool bOk = FFileHelper::SaveStringArrayToFile(Lines, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	FPaths::MakePlatformFilename(File);
 	Status = bOk ? FString::Printf(TEXT("Saved %d lines to %s"), Lines.Num(), *File) : FString::Printf(TEXT("Couldn't write %s"), *File);
+	SavedNote = bOk ? Status : FString();
 	bStatusError = !bOk;
 }
 

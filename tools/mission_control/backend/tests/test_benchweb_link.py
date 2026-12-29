@@ -49,6 +49,8 @@ class FakeBenchweb:
         self.imports: list[dict] = []
         self.bags = {"bags": [{"name": "mission/a/seed1/bag", "kind": "dir", "bytes": 10}], "runner_online": True}
         self.bag_tar = b""
+        self.page = "<!doctype html>plots"
+        self.pages: list[bytes] = []
         self.lose_answer = False  # an import is stored but its answer never arrives
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
@@ -86,7 +88,8 @@ class FakeBenchweb:
         if path == "/api/checks":
             return httpx.Response(200, json=[
                 {"check": "own-1", "name": "my laps", "mine": True, "spec": SPEC},
-                {"check": "own-2", "name": "a cart", "mine": False, "spec": {"items": []}}])
+                {"check": "own-2", "name": "a cart", "mine": False, "spec": {"items": [{"type": "benchmark", "spec": SPEC, "check": "perception"},
+                                                                          {"type": "vhil_suite", "spec": {"suite": "smoke"}}]}}])
         if path == "/api/jobs/preview":
             self.previews = [body]
             return httpx.Response(200, json={"expected_s": 90.0, "at_least_s": None, "name": "x"})
@@ -110,6 +113,11 @@ class FakeBenchweb:
                 self.tracks[name] = body
                 return httpx.Response(200, json={"name": name})
             return httpx.Response(200, json={"author": "ana", "drawing": None, "env": None, **self.tracks[name]})
+        if path == "/api/web/offline":
+            self.pages.append(req.content)
+            if not self.page:
+                return httpx.Response(404, json={"detail": "Not Found"})
+            return httpx.Response(200, text=self.page)
         if path == "/api/imports":
             self.imports.append({"headers": dict(req.headers), "size": len(req.content)})
             if self.lose_answer:
@@ -289,7 +297,9 @@ def test_bad_runner_launches_are_refused(signed_in):
 
 
 def test_saved_presets_of_one_test_an_estimate_and_the_check(signed_in):
-    assert [c["id"] for c in bw.own_checks()["checks"]] == ["own-1"]  # the cart of several isn't offered
+    got = bw.own_checks()["checks"]
+    assert [c["id"] for c in got][0] == "own-1" and "spec" in got[0]
+    assert got[1]["items"] == [{"spec": SPEC, "check": "perception"}]  # a saved cart: its tests, no vHIL suite
     assert bw.estimate(SPEC, 1, "perception") == {"expected_s": 90.0, "at_least_s": None}
     assert signed_in.previews[0]["check"] == "perception" and signed_in.jobs == []  # nothing queued
     bq.launch(SPEC, "runner", runner=1, check="perception")
@@ -307,6 +317,13 @@ def test_the_queue_has_the_local_and_the_benchweb_jobs_together(signed_in, tmp_p
     assert remote["url"] == f"{URL}/jobs/40"
     assert q["benchweb"] == {"signed_in": True, "login": "Alberto-cd", "url": URL, "error": None}
     assert next(j for j in q["jobs"] if j["id"] == local)["target"] == "local"
+
+
+def test_an_uploaded_local_run_is_listed_once(signed_in, tmp_path):
+    local = bq.launch(SPEC, "local", requested_by="me")["id"]
+    bq.launch(SPEC, "runner", runner=1)  # bw-40, taken here as the local run's upload
+    bw.kept_file(tmp_path, local).write_text(json.dumps({"job": 40, "url": f"{URL}/jobs/40"}))
+    assert [j["id"] for j in bq.queue()["jobs"]] == [local]
 
 
 def test_the_queue_without_a_sign_in_is_the_local_one(web):
@@ -637,3 +654,47 @@ def test_the_library_never_writes_a_protected_or_unsafe_name(signed_in, tmp_path
     with pytest.raises(bw.LinkError):
         bw.library_open(name, str(tmp_path / "t"), BUILTINS, overwrite=True)
     assert not (tmp_path / "t").exists()
+
+
+def test_signed_in_a_runs_page_has_the_benchwebs_plots_and_the_tables_beside_it(signed_in, tmp_path):
+    jid = bq.launch(SPEC, "local")["id"]
+    finished_local_run(tmp_path, jid)
+    bq.localq().set_state(tmp_path, jid, state="done")
+    assert bq.results_page(jid) == {"file": "results.html", "note": ""}
+    qdir = tmp_path / ".bench" / "queue" / jid
+    assert (qdir / "results.html").read_text() == signed_in.page
+    assert "<table" in (qdir / "tables.html").read_text() or "const D = " in (qdir / "tables.html").read_text()
+    (sent,) = signed_in.pages
+    assert b'name="more"\r\n\r\ntables.html' in sent and b'name="bundle"' in sent
+    assert signed_in.imports == []  # nothing is kept
+
+
+def test_a_benchweb_that_cant_draw_the_page_leaves_the_tables_page(signed_in, tmp_path):
+    jid = bq.launch(SPEC, "local")["id"]
+    finished_local_run(tmp_path, jid)
+    bq.localq().set_state(tmp_path, jid, state="done")
+    signed_in.page = ""  # an older benchweb: 404
+    got = bq.results_page(jid)
+    assert "doesn't make them yet" in got["note"]
+    assert "const D = " in (tmp_path / ".bench" / "queue" / jid / "results.html").read_text()
+    assert not (tmp_path / ".bench" / "queue" / jid / "tables.html").exists()
+
+
+@pytest.mark.parametrize("status, body", [(302, ""), (200, "<html>a proxy's page</html>"), (200, "")])
+def test_an_answer_that_is_no_page_leaves_the_tables_page(signed_in, tmp_path, monkeypatch, status, body):
+    jid = bq.launch(SPEC, "local")["id"]
+    finished_local_run(tmp_path, jid)
+    bq.localq().set_state(tmp_path, jid, state="done")
+    real = bw._call
+
+    def call(fn, *args, **kw):
+        if args[:2] == ("POST", "/api/web/offline"):
+            return httpx.Response(status, text=body)
+        return real(fn, *args, **kw)
+
+    monkeypatch.setattr(bw, "_call", call)
+    got = bq.results_page(jid)
+    assert "sent no page" in got["note"]
+    qdir = tmp_path / ".bench" / "queue" / jid
+    assert "<table" in (qdir / "results.html").read_text() or "const D = " in (qdir / "results.html").read_text()
+    assert not (qdir / "tables.html").exists()

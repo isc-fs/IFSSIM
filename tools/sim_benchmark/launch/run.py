@@ -33,7 +33,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import yaml
 
@@ -336,6 +336,21 @@ def run_queued(
             remove_pipeline_worktree(m, tree)
 
 
+def _why(log: Path, start: int, rc: int) -> str:
+    """One line on why a job failed, for the queue's row: the benchmark's last "error:" in
+    what it added to the log, else how it ended."""
+    try:
+        with log.open("rb") as f:
+            f.seek(start)
+            lines = f.read().decode(errors="replace").splitlines()
+    except OSError:
+        lines = []
+    for line in reversed(lines):
+        if line.startswith("error: "):
+            return line[len("error: "):].strip()
+    return "timed out" if rc == 124 else f"failed (exit {rc}): see the log"
+
+
 def _run_jobs(
     m: mf.Manifest, j: dict[str, Any], spec: dict[str, Any], jobs: list[Any], d: Path,
     env: dict[str, str], on_tick: Callable[[], None],
@@ -349,7 +364,7 @@ def _run_jobs(
     )
     origin = where_and_who() | {"requested_by": j.get("requested_by") or _me()}
     trigger = j.get("trigger") or "local"
-    failed = 0
+    failed, why = 0, None
     for i, job in enumerate(jobs, 1):
         rec = job.record(spec) | {
             "job_id": f"{trigger}:{jid}/{i}",
@@ -367,22 +382,59 @@ def _run_jobs(
                 lq.set_state(m.results, jid, progress=p)
             return lq.cancel_requested(m.results, jid)
 
+        log = d / "worker.log"
+        start = log.stat().st_size if log.is_file() else 0
         rc = execute(
-            m, rec, d / str(i), log=d / "worker.log", should_stop=stop,
+            m, rec, d / str(i), log=log, should_stop=stop,
             env={**env, ENV_PROGRESS: str(progress)},
         )
         last = lq.read_json(progress)  # a job may end before its first check
         if rc == 130 and lq.cancel_requested(m.results, jid):
             lq.set_state(m.results, jid, state="cancelled", ended=lq.now(), exit=130)
             return "cancelled"
-        failed += rc != 0
+        if rc != 0:
+            failed += 1
+            why = why or _why(log, start, rc)
         lq.set_state(
             m.results, jid, done=i, failed_jobs=failed,
             **({"progress": last} if last is not None else {}),
         )
     final = "done" if failed == 0 else "failed"
-    lq.set_state(m.results, jid, state=final, ended=lq.now(), current=None)
+    lq.set_state(m.results, jid, state=final, ended=lq.now(), current=None, error=why)
     return final
+
+
+# The PC's session lock, which the benchweb runner and tools/ci/*.sh flock while they drive the
+# sim: without it a queued job and a team job can drive the same sim at once.
+SESSION_LOCK = "/var/tmp/ifssim-session.lock"
+BUSY = "this PC's sim is in use by another job (the runner, or a CI script)"
+
+
+@contextlib.contextmanager
+def session_lock() -> Iterator[bool]:
+    """Hold the session lock (``SESSION_LOCK`` in the environment moves it). False: someone else
+    holds it. A lock file that can't be opened doesn't stop the queue."""
+    import fcntl
+
+    old = os.umask(0)
+    try:
+        # group-writable, as the scripts' and the runner's, so another user can share it
+        fd = os.open(os.environ.get("SESSION_LOCK") or SESSION_LOCK, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o664)
+    except OSError as e:
+        print(f"no session lock: {e}", file=sys.stderr)
+        yield True
+        return
+    finally:
+        os.umask(old)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+    finally:
+        os.close(fd)
 
 
 def work(
@@ -452,9 +504,17 @@ def work(
                 return 0
             time.sleep(poll_s)
             continue
-        print(f"=== {picked['id']} {picked.get('name') or ''}", flush=True)
-        state = run_queued(m, picked, on_tick=lambda: tick(picked["id"]))
-        print(f"    {state}", flush=True)
+        with session_lock() as free:
+            if free:
+                print(f"=== {picked['id']} {picked.get('name') or ''}", flush=True)
+                state = run_queued(m, picked, on_tick=lambda: tick(picked["id"]))
+                print(f"    {state}", flush=True)
+                continue
+        if picked["status"].get("waiting") != BUSY:
+            lq.set_state(m.results, picked["id"], waiting=BUSY)
+        if once:
+            return 0
+        time.sleep(poll_s)
 
 
 def _run_direct(

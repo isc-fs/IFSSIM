@@ -1851,7 +1851,7 @@ class BenchEstimate(BaseModel):
 @app.post("/api/bench/benchweb/estimate", dependencies=[Depends(require_api_key)])
 def benchweb_estimate(req: BenchEstimate):
     """How long a job would take on a runner. Queues nothing."""
-    return _benchweb_call(_benchweb.estimate, req.spec, req.runner, req.check)
+    return _benchweb_call(_benchweb.estimate, _bench.typed(req.spec)[0], req.runner, req.check)
 
 
 @app.get("/api/bench/benchweb/snapshot")
@@ -1965,6 +1965,15 @@ def bench_check(req: BenchCheck):
     return _bench.check(req.spec)
 
 
+@app.post("/api/bench/params")
+def bench_params(req: BenchCheck):
+    """The pipeline parameters a spec's tests can change, with their values at its code."""
+    try:
+        return _bench.parameters(req.spec)
+    except (AttributeError, TypeError, KeyError, ValueError) as e:
+        raise HTTPException(status_code=422, detail=f"not a run spec: {e}")
+
+
 @app.post("/api/bench/worker/stop", dependencies=[Depends(require_api_key)])
 def bench_worker_stop():
     """Ask the local worker to stop once no spec is running."""
@@ -1977,6 +1986,15 @@ def bench_worker_stop():
 def bench_queue(limit: int = Query(50, ge=1, le=500)):
     """The local worker and the queued, running and finished specs, newest first."""
     return _bench.queue(limit)
+
+
+@app.get("/api/bench/job/{job_id}")
+def bench_job(job_id: str):
+    """One local job: its answer, its runs and their folders (the sim's job page)."""
+    try:
+        return _bench.job_detail(job_id)
+    except _bench.LaunchError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e))
 
 
 @app.post("/api/bench/cancel/{job_id}", dependencies=[Depends(require_api_key)])

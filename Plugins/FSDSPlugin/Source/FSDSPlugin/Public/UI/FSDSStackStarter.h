@@ -82,7 +82,7 @@ private:
 	FString ScriptPath;
 	bool bFinished = false;
 	int32 ReturnCode = 0;
-	FString Pending;
+	TArray<uint8> Pending;   // bytes of a line not finished yet
 	FString Last;
 	FString All;
 };

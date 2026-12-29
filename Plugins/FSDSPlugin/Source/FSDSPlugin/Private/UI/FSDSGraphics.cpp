@@ -145,7 +145,7 @@ void FFSDSGraphics::SetViewDrawn(bool bDrawn)
 	if (!Viewport) return;
 	Viewport->bDisableWorldRendering = !bDrawn;
 	bViewDrawn = bDrawn;
-	UE_LOG(LogTemp, Log, TEXT("FSDS Graphics: 3D view %s"), bDrawn ? TEXT("drawn") : TEXT("hidden while the pipeline drives"));
+	UE_LOG(LogTemp, Log, TEXT("FSDS Graphics: 3D view %s"), bDrawn ? TEXT("drawn") : TEXT("hidden"));
 }
 
 // ---------------------------------------------------------------------------

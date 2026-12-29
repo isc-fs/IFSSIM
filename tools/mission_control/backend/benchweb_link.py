@@ -398,8 +398,8 @@ def code_from_snapshot(snap_id: str, spec: dict[str, Any], c: Any | None = None)
 
 
 def own_checks() -> dict[str, Any]:
-    """The presets saved on the benchweb, yours and the team's, that are one benchmark test (a
-    preset of several is the web's cart)."""
+    """The presets saved on the benchweb, yours and the team's: one benchmark test (``spec``), or a
+    saved cart (``items``, each its spec; vHIL suites in it are left out, the sim launches none)."""
     c = client()
     try:
         rows = _call(c.get, "/api/checks")
@@ -408,8 +408,17 @@ def own_checks() -> dict[str, Any]:
     out = []
     for r in rows:
         spec = r.get("spec")
-        if isinstance(spec, dict) and isinstance(spec.get("benchmarks"), dict):
-            out.append({"id": r["check"], "title": r["name"], "spec": spec, "mine": bool(r.get("mine"))})
+        if not isinstance(spec, dict):
+            continue
+        one = {"id": r["check"], "title": r["name"], "mine": bool(r.get("mine"))}
+        if isinstance(spec.get("benchmarks"), dict):
+            out.append(one | {"spec": spec})
+            continue
+        items = [{"spec": i["spec"], "check": i.get("check")} for i in spec.get("items") or []
+                 if isinstance(i, dict) and isinstance(i.get("spec"), dict)
+                 and isinstance(i["spec"].get("benchmarks"), dict)]
+        if items:
+            out.append(one | {"items": items})
     return {"checks": out}
 
 
@@ -527,7 +536,7 @@ def build_bundle(results: Path, jid: str, job: dict[str, Any], dest: Path) -> tu
                         ignore=shutil.ignore_patterns("*.mcap", "*.db3", "*.bag"))
     # the reports a runner makes at the end of a job: the same ones the run's local page has
     try:
-        bench_queue.results_page(jid)
+        bench_queue.write_tables(jid)
     except bench_queue.LaunchError as e:
         logging.getLogger("benchweb_link").warning("uploading %s without its reports: %s", jid, e)
     reports = results / ".bench" / "queue" / jid / "reports"
@@ -543,6 +552,29 @@ def build_bundle(results: Path, jid: str, job: dict[str, Any], dest: Path) -> tu
             "created_at": job.get("created")}
     out, bags = _bundle().build(jobdir, meta, job.get("state") or "done", code, {"kept_from": "mission_control"})
     return out, bags
+
+
+def offline_page(results: Path, jid: str, job: dict[str, Any], said: dict[str, str]) -> str:
+    """The run's plots as one HTML page, drawn by the benchweb from the run's bundle, which it doesn't
+    keep (``POST /api/web/offline``)."""
+    c = client()
+    try:
+        with tempfile.TemporaryDirectory(prefix="page-", dir=str(bench_dir())) as tmp:
+            bundle, _bags = build_bundle(results, jid, job, Path(tmp))
+            try:
+                got = _call(c.request, "POST", "/api/web/offline",
+                            files={"bundle": (bundle.name, bundle.read_bytes(), "application/gzip")},
+                            data={"title": str(job.get("name") or jid)[:200], **said}, timeout=PAGE_TIMEOUT)
+                # a redirect or a proxy's own answer is no page: the tables' one stays
+                if got.status_code != 200 or not got.text.lstrip()[:14].lower() == "<!doctype html":
+                    raise LinkError(f"the benchweb sent no page (HTTP {got.status_code})", 502)
+                return got.text
+            except LinkError as e:
+                if e.status_code == 404:
+                    raise LinkError("this benchweb doesn't make them yet", 404) from e
+                raise
+    finally:
+        c.close()
 
 
 def keep(jid: str, job: dict[str, Any]) -> dict[str, Any]:
@@ -647,6 +679,7 @@ RETRY_S = 60.0
 RETRY_MAX_S = 3600.0
 MAX_TRIES = 8  # failures other than "no connection", about two hours of them
 UPLOAD_TIMEOUT = 300.0
+PAGE_TIMEOUT = 60.0
 _keep_lock = threading.Lock()
 _uploading: set[str] = set()
 _upload_errors: dict[str, str] = {}

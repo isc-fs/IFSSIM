@@ -251,7 +251,7 @@ If the backend isn't running, the panel offers **Start stack**, which runs
 project; set `ComposeDir` if it isn't). The panel is off in headless runs
 and with `-NoLauncher`. The repo's `settings.json` ships with `"Panel": false`;
 set it to `true` to turn the panel on. The main menu is on, because the sim's
-updates are only reachable from it (Settings, UPDATES); set
+updates are only reachable from it (Releases); set
 `"Menu": {"Enabled": false}` to open straight onto the car. Left out of
 `settings.json`, both are on. Settings, all optional:
 
