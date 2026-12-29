@@ -1,4 +1,5 @@
 #include "UI/SFSDSTrackEditor.h"
+#include "UI/FSDSRunnerLink.h"
 #include "UI/FSDSTheme.h"
 
 #include "UI/FSDSMissionControlClient.h"
@@ -438,8 +439,10 @@ TSharedRef<SWidget> SFSDSTrackEditor::BuildRight()
 						SNew(SBox)
 						.Visibility_Lambda([this]() { return bBackendKnown && !bBackendUp ? EVisibility::Visible : EVisibility::Collapsed; })
 						[
-							EditorUi::Button(LOCTEXT("StartStack", "Start the Docker stack"), EditorUi::PlainBtn,
-								[this]() { OnStartStack.ExecuteIfBound(); Message = TEXT("Starting the stack: the editor connects when the backend is up (a minute or two)."); bMessageError = false; bBackendKnown = false; bDirty = true; })
+							EditorUi::Button(TAttribute<FText>::CreateLambda([]() { return FFSDSRunnerLink::Get().Using()
+									? LOCTEXT("StackTeamJob", "A team job is using this PC") : LOCTEXT("StartStack", "Start the Docker stack"); }), EditorUi::PlainBtn,
+								[this]() { OnStartStack.ExecuteIfBound(); Message = TEXT("Starting the stack: the editor connects when the backend is up (a minute or two)."); bMessageError = false; bBackendKnown = false; bDirty = true; },
+								TAttribute<bool>::CreateLambda([]() { return !FFSDSRunnerLink::Get().Using(); }))
 						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)

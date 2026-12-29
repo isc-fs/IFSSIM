@@ -62,6 +62,8 @@ public:
 
 	/** A line under Start, e.g. why a track would not load. */
 	void SetMessage(const FString& Msg, bool bError);
+	/** A line under the top bar, on every page. */
+	void SetNotice(const FString& Text, double Seconds = 20.0) { Notice = Text; NoticeUntil = FPlatformTime::Seconds() + Seconds; }
 	/** Start's question when the team's code isn't on this PC: Text and the
 	 *  answers (FFSDSMenu::OnRepoChoice). An empty Text hides it. */
 	void SetRepoPrompt(const FString& Text, TFunction<void(int32)> OnChoice);
@@ -84,6 +86,10 @@ private:
 	TSharedRef<SWidget> BuildBagsPage();
 	TSharedRef<SWidget> BuildSettingsPage();
 	TSharedRef<SWidget> BuildTopBar();
+	/** Under the top bar: a team job has this PC (the shared queue). */
+	TSharedRef<SWidget> BuildBanner();
+	FString Notice;
+	double NoticeUntil = 0.0;
 	void Go(EPage InPage);
 	/** Whether Tab (a top bar entry) holds the page shown. */
 	bool InGroup(EPage Tab) const;

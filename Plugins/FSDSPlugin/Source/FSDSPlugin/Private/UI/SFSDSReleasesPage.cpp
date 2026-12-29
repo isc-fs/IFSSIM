@@ -1,6 +1,7 @@
 #include "UI/SFSDSReleasesPage.h"
 
 #include "UI/FSDSUpdater.h"
+#include "UI/FSDSRunnerLink.h"
 #include "UI/FSDSWidgets.h"
 
 #include "Dom/JsonObject.h"
@@ -227,9 +228,11 @@ void SFSDSReleasesPage::Rebuild()
 		FPlatformProcess::LaunchURL(R && !R->Url.IsEmpty() ? *R->Url : ReleasesUi::Web, nullptr, nullptr);
 	}));
 	// Windows only: the updater swaps the sim's folder.
-	Add(SNew(SBox).Visibility_Lambda([]() { return PLATFORM_WINDOWS && FFSDSUpdater::Get().HasUpdate() ? EVisibility::Visible : EVisibility::Collapsed; })
+	// Not under a team job: updating restarts the sim.
+	const TAttribute<bool> Free = TAttribute<bool>::CreateLambda([]() { return !FFSDSRunnerLink::Get().Using(); });
+	Add(SNew(SBox).IsEnabled(Free).Visibility_Lambda([]() { return PLATFORM_WINDOWS && FFSDSUpdater::Get().HasUpdate() ? EVisibility::Visible : EVisibility::Collapsed; })
 		[ FSDSUi::Button(LOCTEXT("Update", "Update and restart"), FSDSUi::EKind::Go, []() { FFSDSUpdater::Get().Update(); }) ]);
-	Add(SNew(SBox).Visibility_Lambda([]() { return FFSDSUpdater::Get().CanRollBack() ? EVisibility::Visible : EVisibility::Collapsed; })
+	Add(SNew(SBox).IsEnabled(Free).Visibility_Lambda([]() { return FFSDSUpdater::Get().CanRollBack() ? EVisibility::Visible : EVisibility::Collapsed; })
 		[ FSDSUi::Button(LOCTEXT("Back", "Back to the previous build"), FSDSUi::EKind::Plain, []() { FFSDSUpdater::Get().RollBack(); }) ]);
 	Body->AddSlot().AutoHeight().Padding(0, 10) [ Bar ];
 #if !PLATFORM_WINDOWS

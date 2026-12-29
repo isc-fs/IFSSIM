@@ -1,4 +1,6 @@
 #include "UI/SFSDSMenu.h"
+
+#include "UI/FSDSRunnerLink.h"
 #include "UI/FSDSTheme.h"
 
 #include "UI/SFSDSTrackMap.h"
@@ -342,6 +344,35 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 		];
 }
 
+TSharedRef<SWidget> SFSDSMenu::BuildBanner()
+{
+	// While a team job has the PC, or something needs saying about it.
+	auto Text = [this]()
+	{
+		if (!Notice.IsEmpty() && FPlatformTime::Seconds() < NoticeUntil) return Notice;
+		const FFSDSRunnerLink::FJob* J = FFSDSRunnerLink::Get().Using();
+		return J ? FString::Printf(TEXT("A team job is using this PC: %s. Browse, read results, draw tracks and queue as usual; driving waits."),
+			*FFSDSRunnerLink::Describe(*J)) : FString();
+	};
+	return SNew(SBorder).BorderImage(MenuUi::White()).BorderBackgroundColor(FSDSTheme::Card).Padding(FMargin(28.f, 6.f))
+		.Visibility_Lambda([Text]() { return Text().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				SNew(STextBlock).Text_Lambda([Text]() { return FText::FromString(Text()); })
+				.Font(MenuUi::MenuFont(11, TEXT("Bold"))).ColorAndOpacity(FSDSTheme::Gold).AutoWrapText(true)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
+			[
+				SNew(SBox).Visibility_Lambda([]() { return FFSDSRunnerLink::Get().Using() ? EVisibility::Visible : EVisibility::Collapsed; })
+				[
+					FSDSUi::Button(LOCTEXT("Watch", "Watch it (Esc comes back)"), FSDSUi::EKind::Plain, [this]() { OnResume.ExecuteIfBound(); })
+				]
+			]
+		];
+}
+
 TSharedRef<SWidget> SFSDSMenu::BuildMain()
 {
 	// Launch and Jobs hold several pages: their own row of tabs.
@@ -371,6 +402,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 	[
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight() [ BuildTopBar() ]
+		+ SVerticalBox::Slot().AutoHeight() [ BuildBanner() ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(28, 14, 28, 0)
 		[
 			SubRow(EPage::Launch, { { LOCTEXT("SubLaunch", "Launch"), EPage::Launch }, { LOCTEXT("SubDrive", "Drive"), EPage::Drive },
@@ -1039,6 +1071,8 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
+				SNew(SBox).IsEnabled_Lambda([]() { return !FFSDSRunnerLink::Get().Using(); })
+				[
 				MakeChoice(LOCTEXT("GFind", "Find the best for this PC"),
 					[]() { return FFSDSGraphics::Get().IsRecommending(); },
 					[this]()
@@ -1050,6 +1084,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 							if (TSharedPtr<SFSDSMenu> M = Weak.Pin()) M->RecommendResult = Msg;
 						});
 					})
+				]
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(12, 0, 0, 0)
 			[
@@ -1277,6 +1312,15 @@ TSharedRef<SWidget> SFSDSMenu::BuildRunBox()
 	Buttons->AddSlot().AutoHeight().Padding(0, 4)
 	[
 		MakeBigButton(LOCTEXT("MainMenu", "Main menu"), MenuUi::SecondBtn, OnMainMenu)
+	];
+	// why Drive again or Restart didn't
+	Buttons->AddSlot().AutoHeight().Padding(3, 8, 3, 0)
+	[
+		SNew(STextBlock)
+		.Text_Lambda([this]() { return FText::FromString(Message); })
+		.Visibility_Lambda([this]() { return Message.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		.ColorAndOpacity_Lambda([this]() { return FSlateColor(bMessageError ? MenuUi::Bad : MenuUi::Good); })
+		.Font(MenuUi::MenuFont(10)).AutoWrapText(true)
 	];
 
 	return SNew(SOverlay)

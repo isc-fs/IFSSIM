@@ -186,6 +186,8 @@ private:
 	 *  outside that arrives while one of them runs is theirs, and the menu
 	 *  opens again on Jobs when they are done. */
 	void TickJobWait();
+	/** The shared queue (FFSDSRunnerLink): give the sim back once nothing drives. */
+	void TickRunner();
 	static FString ComposeDirForStop();
 	void StartStack();
 	void Resume();
@@ -245,6 +247,9 @@ private:
 	bool bReturnToJobs = false;
 	bool bJobsAsked = false;
 	double NextJobsAsk = 0.0;
+	/** Since when a drive has stood still with a team job waiting; 0: it hasn't. */
+	double IdleSince = 0.0;
+	double QuitArmedUntil = 0.0;
 
 	/** The last Start, kept for Restart and to preselect the menu. */
 	TOptional<FFSDSDriveRequest> Current;

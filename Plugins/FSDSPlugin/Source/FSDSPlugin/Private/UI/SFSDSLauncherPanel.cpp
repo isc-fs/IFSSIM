@@ -1,4 +1,5 @@
 #include "UI/SFSDSLauncherPanel.h"
+#include "UI/FSDSRunnerLink.h"
 #include "UI/FSDSTheme.h"
 
 #include "FSDSReferee.h"
@@ -393,11 +394,20 @@ void SFSDSLauncherPanel::Say(const FString& Msg, bool bError)
 	UE_LOG(LogTemp, Log, TEXT("FSDS Launcher: %s"), *Msg);
 }
 
+bool SFSDSLauncherPanel::RefusedForTeamJob()
+{
+	// each of these moves, stops or holds the car the job is using
+	if (!FFSDSRunnerLink::Get().Using()) return false;
+	Say(TEXT("A team job is using this PC: this waits until it has finished."), true);
+	return true;
+}
+
 // ---------------------------------------------------------------------------
 // Actions. Each is one backend call, the same one the web UI makes.
 
 FReply SFSDSLauncherPanel::OnLoadTrack()
 {
+	if (RefusedForTeamJob()) return FReply::Handled();
 	if (!SelectedTrack.IsValid()) return FReply::Handled();
 	const FString Name = *SelectedTrack;
 	Act(FString::Printf(TEXT("Loading %s"), *Name),
@@ -421,6 +431,7 @@ FReply SFSDSLauncherPanel::OnLoadTrack()
 
 FReply SFSDSLauncherPanel::OnStartSession()
 {
+	if (RefusedForTeamJob()) return FReply::Handled();
 	if (!SelectedMission.IsValid()) return FReply::Handled();
 	const TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("mission"), SelectedMission->Name);
@@ -453,6 +464,7 @@ FReply SFSDSLauncherPanel::OnStartSession()
 
 FReply SFSDSLauncherPanel::OnStopSession()
 {
+	if (RefusedForTeamJob()) return FReply::Handled();
 	if (Confirmed(TEXT("stop")))
 	{
 		Act(TEXT("Stopping the session"), TEXT("/api/pipeline/stop"), nullptr, 60.f,
@@ -463,6 +475,7 @@ FReply SFSDSLauncherPanel::OnStopSession()
 
 FReply SFSDSLauncherPanel::OnReset()
 {
+	if (RefusedForTeamJob()) return FReply::Handled();
 	if (Confirmed(TEXT("reset")))
 	{
 		Act(TEXT("Resetting the car"), TEXT("/api/sim/reset"), nullptr, 30.f,
@@ -473,6 +486,7 @@ FReply SFSDSLauncherPanel::OnReset()
 
 FReply SFSDSLauncherPanel::OnPause()
 {
+	if (RefusedForTeamJob()) return FReply::Handled();
 	const bool bResume = bPaused;
 	Act(bResume ? TEXT("Resuming") : TEXT("Pausing"),
 		bResume ? TEXT("/api/sim/resume") : TEXT("/api/sim/pause"), nullptr, 10.f,
@@ -482,6 +496,7 @@ FReply SFSDSLauncherPanel::OnPause()
 
 FReply SFSDSLauncherPanel::OnRes()
 {
+	if (RefusedForTeamJob()) return FReply::Handled();
 	// The emergency stop: no confirm, and allowed while another action runs.
 	const bool bRelease = bResActive;
 	TWeakPtr<SFSDSLauncherPanel> Weak = StaticCastSharedRef<SFSDSLauncherPanel>(AsShared());
@@ -1602,6 +1617,7 @@ TSharedRef<SWidget> SFSDSLauncherPanel::BuildStackBlock()
 					MakeButton(
 						TAttribute<FText>::CreateLambda([this]()
 						{
+							if (FFSDSRunnerLink::Get().Using()) return LOCTEXT("StackTeamJob", "A team job is using this PC");
 							return Stack.IsValid() && Stack->IsRunning()
 								? LOCTEXT("StackRunning", "Starting...")
 								: LOCTEXT("StackStart", "Start stack");
@@ -1614,7 +1630,7 @@ TSharedRef<SWidget> SFSDSLauncherPanel::BuildStackBlock()
 						}),
 						TAttribute<bool>::CreateLambda([this]()
 						{
-							return !ComposeDir.IsEmpty() && !(Stack.IsValid() && Stack->IsRunning());
+							return !ComposeDir.IsEmpty() && !(Stack.IsValid() && Stack->IsRunning()) && !FFSDSRunnerLink::Get().Using();
 						}))
 				]
 			]

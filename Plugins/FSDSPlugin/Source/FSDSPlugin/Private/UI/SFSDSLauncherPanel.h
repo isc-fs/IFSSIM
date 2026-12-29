@@ -122,6 +122,7 @@ private:
 	void RebuildTrackInfoList();
 
 	// --- actions -------------------------------------------------------
+	bool RefusedForTeamJob();
 	FReply OnLoadTrack();
 	FReply OnStartSession();
 	FReply OnStopSession();

@@ -1,4 +1,5 @@
 #include "UI/FSDSLauncher.h"
+#include "UI/FSDSRunnerLink.h"
 
 #include "FSDSReferee.h"
 #include "FSDSVehiclePawn.h"
@@ -173,6 +174,11 @@ void FFSDSLauncher::Close()
 void FFSDSLauncher::StartStack()
 {
 	if (!Stack.IsValid()) return;
+	if (FFSDSRunnerLink::Get().Using())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FSDS Launcher: a team job is using this PC: not starting the stack"));
+		return;
+	}
 	FString Error;
 	if (!Stack->Start(ComposeDir, Error))
 	{
