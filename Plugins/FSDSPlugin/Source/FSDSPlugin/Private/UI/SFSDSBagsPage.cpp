@@ -166,6 +166,11 @@ FString SFSDSBagsPage::SizeText(int64 Bytes)
 
 EActiveTimerReturnType SFSDSBagsPage::Poll(double Now, float Dt)
 {
+	// Hidden in the menu's switcher, this timer doesn't run at all, so it never saw
+	// the page go: after a gap it is being shown again, and reads everything anew.
+	const double Polled = FPlatformTime::Seconds();
+	if (Polled - LastPolled > 1.0) bWasActive = false;
+	LastPolled = Polled;
 	const bool bActive = IsActive.Get(true);
 	if (bActive && !bWasActive) Rescan();
 	bWasActive = bActive;

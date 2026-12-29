@@ -48,5 +48,6 @@ private:
 	FString SavedNote;          // where the last save went: said until the page is left
 	double LastFetch = -1000.0;
 	bool bWasActive = false;
+	double LastPolled = 0.0;    // hidden, its timer doesn't run: a gap means the page is back
 	FString Shown;   // what the box holds, so an unchanged refresh doesn't move it
 };
