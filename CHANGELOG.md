@@ -20,6 +20,11 @@ shipping pipeline, documentation.
   ended), and **Pause team jobs** holds them until you turn it off or close the sim. No sign-in needed; it works when
   the PC's runner agent is 0.1.19 or newer.
 
+- **Sim menu, as the benchweb:** Launch searches the pipeline's parameters, shows each value now and changes or
+  compares it per test (the same spec a benchweb job gets); test cards and bundles come from
+  `tools/sim_benchmark/cards.json`, which the benchweb reads too; signed in to the benchweb, a job's full results are
+  the benchweb's plots and maps in one offline page (the run's results are sent to it to draw them, not stored).
+
 ### Changed
 
 - **Sim menu, redesigned as the benchweb:** a top bar with Launch, Jobs, Releases and Settings, in near black; the

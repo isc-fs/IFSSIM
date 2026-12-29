@@ -1922,10 +1922,10 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeOverridesRow()
 		];
 	}
 	W->AddSlot() [ Open ];
-	const BenchUi::FSpecField& F = BenchUi::SpecField(TEXT("pipeline"));
-	return BenchUi::Row(F.Label,
-		Overrides.Num() == 0 ? TEXT("Files of pipeline parameter changes (YAML, a pipeline: section) go in the overrides folder; Refresh shows them.")
-			: F.Help,
+	// words of this row's own: the schema's are the form's, which has no parameter list above it
+	return BenchUi::Row(TEXT("Override files"),
+		Overrides.Num() == 0 ? TEXT("Files of pipeline parameter changes (YAML, a pipeline: section) go in the overrides folder; Refresh on Setup shows them.")
+			: TEXT("Files of pipeline parameter changes; a file picked later wins, and what you change above wins over them."),
 		W);
 }
 
