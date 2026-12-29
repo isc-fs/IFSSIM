@@ -383,8 +383,9 @@ bool FFSDSStackStarter::Poll()
 		TArray<uint8> Chunk;
 		FPlatformProcess::ReadPipeToArray(ReadPipe, Chunk);
 		Pending.Append(Chunk);
-		int32 End = INDEX_NONE;
-		if (Pending.FindLast('\n', End)) Take(End + 1);
+		// git ends its progress updates with \r only
+		const int32 End = Pending.FindLastByPredicate([](uint8 C) { return C == '\n' || C == '\r'; });
+		if (End != INDEX_NONE) Take(End + 1);
 	};
 
 	Drain();
