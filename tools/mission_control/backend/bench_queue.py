@@ -24,6 +24,7 @@ import copy
 import importlib
 import importlib.util
 import json
+import math
 import os
 import subprocess
 import sys
@@ -423,10 +424,10 @@ def _param_values(spec: dict[str, Any]) -> tuple[dict[str, list[dict[str, Any]]]
         return {}, f"Parameter values of {ref or 'this checkout'} can't be read: {e}"
 
 
-def _components(spec: dict[str, Any]) -> list[str]:
+def _components(spec: dict[str, Any], m: Any = None) -> list[str]:
     """The pipeline components a spec's tests run, the only ones whose parameters it can take."""
     try:
-        m = load_manifest()
+        m = m or load_manifest()
     except SetupError:
         return []
     used: set[str] = set()
@@ -463,34 +464,139 @@ def _typed_value(v: Any, kind: str | None) -> Any:
 
 
 def typed(spec: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-    """(the spec with its parameter changes, fixed and swept, as each parameter's type; what is wrong with
-    them), so that a sim job and a benchweb job with the same edits are the same spec."""
+    """(the spec as it goes, what is wrong with it), as cart.js's sentSpec and problems, so that a sim job and a
+    benchweb job with the same edits are the same spec: what long runs need is added, a change of a component
+    no test runs is left out, and each value is the parameter's type."""
+    try:
+        m = load_manifest()
+    except SetupError:
+        return spec, []  # and checking it says why
+    spec = copy.deepcopy(spec)
+    for path, value in _derived(spec):
+        at = spec
+        for key in path[:-1]:
+            if not isinstance(at.get(key), dict):
+                at[key] = {}
+            at = at[key]
+        at[path[-1]] = value
     changes = spec.get("pipeline") if isinstance(spec.get("pipeline"), dict) else {}
     sweep = spec.get("sweep") if isinstance(spec.get("sweep"), dict) else {}
     if not changes and not any(k.startswith("pipeline.") for k in sweep):
         return spec, []
-    values, _why = _param_values(spec)
+    used = _components(spec, m)
+    unused = [c for c in COMPONENTS if c not in used]
+    for comp in [c for c in changes if c in unused]:
+        del changes[comp]
+    for key in [k for k in sweep if k.startswith("pipeline.") and k.split(".")[1] in unused]:
+        del sweep[key]
+    for name in ("pipeline", "sweep"):
+        if name in spec and spec[name] == {}:
+            del spec[name]
+    swept = [k for k in sweep if k.startswith("pipeline.") and k.count(".") >= 2]
+    if not changes and not swept:
+        return spec, []
+    values, why = _param_values(spec)
+    if not values:  # sending them unchecked would send guessed types
+        return spec, [f"{why or 'No parameter values can be read'}. Remove the parameter changes, or try again."]
     rows = {(c, r["name"]): r["type"] for c, rs in values.items() for r in rs}
     errors: list[str] = []
 
     def fix(comp: str, name: str, v: Any) -> Any:
+        if v == "":
+            errors.append(f"{name}: a value is empty.")
+            return v
         kind = rows.get((comp, name))
         got = _typed_value(v, kind)
-        if values and kind is None:
+        if kind is None:
             errors.append(f"{name} isn't a {COMPONENTS.get(comp, comp)} parameter on this code: remove it.")
-        elif kind and _kind(got) != kind:
+        elif _kind(got) != kind:
             errors.append(f"{name} takes {TAKES[kind]}.")
         return got
 
-    spec = copy.deepcopy(spec)
-    for comp, ps in (spec.get("pipeline") or {}).items():
+    for comp, ps in changes.items():
         if isinstance(ps, dict):
-            spec["pipeline"][comp] = {k: fix(comp, k, v) for k, v in ps.items()}
-    for key, vs in (spec.get("sweep") or {}).items():
-        if key.startswith("pipeline.") and key.count(".") >= 2 and isinstance(vs, list):
+            changes[comp] = {k: fix(comp, k, v) for k, v in ps.items()}
+    for key in swept:
+        if isinstance(sweep[key], list):
             comp, name = key.split(".", 2)[1:]
-            spec["sweep"][key] = [fix(comp, name, v) for v in vs]
+            sweep[key] = [fix(comp, name, v) for v in sweep[key]]
     return spec, list(dict.fromkeys(errors))
+
+
+# ------------------------------------------------------------------ what long runs need
+# As cart.js's derived(): more laps than the trackdrive's own, SLAM has to know and a run needs longer; a
+# mission job that may take longer than the benchmark's limit (bench.yaml) gets a longer one.
+MAX_TIMEOUT_S = 43200  # the benchweb agent's backstop
+
+
+def _number(v: Any) -> float:
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _long_limit(laps: int, own: dict[str, Any]) -> int:
+    return math.ceil((own.get("timeout_s") or 1300) * laps / (own.get("laps") or 10))
+
+
+def _derived(spec: dict[str, Any]) -> list[tuple[tuple[str, ...], Any]]:
+    """(path, value) of what the spec gets for its laps and length, where it doesn't say."""
+    bench = (spec.get("benchmarks") or {}).get("missions")
+    if not isinstance(bench, dict) or not isinstance(bench.get("settings"), dict):
+        return []
+    settings, defaults, out = bench["settings"], _mission_defaults(), []
+    names = _csv(settings.get("missions"))
+    per_run, laps = _number(settings.get("timeout_s")), _number(settings.get("laps"))
+    sweep = spec.get("sweep") if isinstance(spec.get("sweep"), dict) else {}
+    own = defaults.get("trackdrive") or {}
+    if names == ["trackdrive"] and laps > (own.get("laps") or 10) and laps.is_integer():
+        slam = (spec.get("pipeline") or {}).get("slam_node") or {}
+        if "laps_to_finish" not in slam and "pipeline.slam_node.laps_to_finish" not in sweep:
+            out.append((("pipeline", "slam_node", "laps_to_finish"), int(laps)))
+        if not per_run:
+            per_run = _long_limit(int(laps), own)
+            out.append((("benchmarks", "missions", "settings", "timeout_s"), per_run))
+    points = math.prod(len(v) for v in sweep.values() if isinstance(v, list) and v)
+    total = sum((per_run or d.get("timeout_s") or 0) * (len(_csv(settings.get("tracks"))) or len(d.get("tracks") or [1]))
+                for d in (defaults.get(n) or {} for n in (names if names and names[0] != "all" else defaults)))
+    total *= (_number(settings.get("repeats")) or 1) * points
+    limit = getattr(load_manifest().benchmarks.get("missions"), "timeout_s", None) or 14400
+    if total > limit and not bench.get("timeout_s"):
+        out.append((("benchmarks", "missions", "timeout_s"), int(min(total, MAX_TIMEOUT_S))))
+    return out
+
+
+def underived(spec: Any) -> Any:
+    """A queued spec without what :func:`_derived` added, for "Launch again": the laps may be changed there,
+    and these go with them."""
+    if not isinstance(spec, dict):
+        return spec
+    bench = (spec.get("benchmarks") or {}).get("missions")
+    if not isinstance(bench, dict) or not isinstance(bench.get("settings"), dict):
+        return spec
+    try:
+        load_manifest()
+    except SetupError:
+        return spec
+    out = copy.deepcopy(spec)
+    bench = out["benchmarks"]["missions"]
+    settings, own = bench["settings"], _mission_defaults().get("trackdrive") or {}
+    laps = _number(settings.get("laps"))
+    if _csv(settings.get("missions")) == ["trackdrive"] and laps > (own.get("laps") or 10) and laps.is_integer():
+        slam = (out.get("pipeline") or {}).get("slam_node")
+        if slam and slam.get("laps_to_finish") == laps:
+            del slam["laps_to_finish"]
+            if not slam:
+                del out["pipeline"]["slam_node"]
+            if not out["pipeline"]:
+                del out["pipeline"]
+        if settings.get("timeout_s") == _long_limit(int(laps), own):
+            del settings["timeout_s"]
+    had = bench.pop("timeout_s", None)
+    if had is not None and (("benchmarks", "missions", "timeout_s"), had) not in _derived(out):
+        bench["timeout_s"] = had
+    return out
 
 
 # ------------------------------------------------------------------ presets and overrides
@@ -841,7 +947,7 @@ def job_detail(job_id: str) -> dict[str, Any]:
         raise LaunchError(f"no queued spec {job_id}", 404)
     finished = job["state"] in localq().FINISHED
     f = (_facts(job_id) if finished else None) or {"verdict": "", "level": "", "runs": [], "sub": ""}
-    return {"id": job_id, "state": job["state"], "name": job.get("name") or job_id, "spec": job.get("spec"),
+    return {"id": job_id, "state": job["state"], "name": job.get("name") or job_id, "spec": underived(job.get("spec")),
             "created": job.get("created"), "requested_by": job.get("requested_by"),
             "error": (job.get("status") or {}).get("error"), "answer": f["verdict"], "level": f["level"],
             "runs": f["runs"], "code": f["sub"]}

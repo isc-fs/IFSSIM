@@ -671,3 +671,23 @@ def test_a_benchweb_that_cant_draw_the_page_leaves_the_tables_page(signed_in, tm
     assert "doesn't make them yet" in got["note"]
     assert "const D = " in (tmp_path / ".bench" / "queue" / jid / "results.html").read_text()
     assert not (tmp_path / ".bench" / "queue" / jid / "tables.html").exists()
+
+
+@pytest.mark.parametrize("status, body", [(302, ""), (200, "<html>a proxy's page</html>"), (200, "")])
+def test_an_answer_that_is_no_page_leaves_the_tables_page(signed_in, tmp_path, monkeypatch, status, body):
+    jid = bq.launch(SPEC, "local")["id"]
+    finished_local_run(tmp_path, jid)
+    bq.localq().set_state(tmp_path, jid, state="done")
+    real = bw._call
+
+    def call(fn, *args, **kw):
+        if args[:2] == ("POST", "/api/web/offline"):
+            return httpx.Response(status, text=body)
+        return real(fn, *args, **kw)
+
+    monkeypatch.setattr(bw, "_call", call)
+    got = bq.results_page(jid)
+    assert "sent no page" in got["note"]
+    qdir = tmp_path / ".bench" / "queue" / jid
+    assert "<table" in (qdir / "results.html").read_text() or "const D = " in (qdir / "results.html").read_text()
+    assert not (qdir / "tables.html").exists()
