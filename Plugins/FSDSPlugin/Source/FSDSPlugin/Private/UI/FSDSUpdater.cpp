@@ -664,7 +664,7 @@ $r = [ordered]@{}
 if ($Fetch) { git fetch --quiet origin 2>$null; $r.fetched = ($LASTEXITCODE -eq 0) }
 $r.head = (git rev-parse --short HEAD).Trim()
 $r.branch = (git rev-parse --abbrev-ref HEAD).Trim()
-$r.dirty = [bool](git status --porcelain --untracked-files=no --ignore-submodules=all)
+$r.dirty = [bool](git --no-optional-locks status --porcelain --untracked-files=no --ignore-submodules=all)
 git cat-file -e "$Commit^{commit}" 2>$null
 $r.known = ($LASTEXITCODE -eq 0)
 $r.behind = $false; $r.contains = $false
@@ -674,7 +674,7 @@ if ($r.known) {
 }
 $p = Join-Path $Repo 'pipeline'
 git -C $p symbolic-ref -q HEAD 2>$null | Out-Null; $r.pipelineBranch = ($LASTEXITCODE -eq 0)
-$r.pipelineDirty = [bool](git -C $p status --porcelain --untracked-files=no 2>$null)
+$r.pipelineDirty = [bool](git --no-optional-locks -C $p status --porcelain --untracked-files=no 2>$null)
 $s = [string](git submodule status pipeline 2>$null)
 $r.pipelineMoved = $s.StartsWith('+')
 Write-Output ('STACK ' + ($r | ConvertTo-Json -Compress))

@@ -1552,7 +1552,9 @@ def code_state(
         "ifssim": {
             "sha": (git("rev-parse", "--short", "HEAD") or "unknown"),
             "branch": git("rev-parse", "--abbrev-ref", "HEAD") or "",
-            "dirty": bool(git("status", "--porcelain")),
+            # a track copied in from the team library is data, not a change to the code
+            "dirty": any(not line.startswith("?? Content/tracks/")
+                         for line in (git("--no-optional-locks", "status", "--porcelain") or "").splitlines()),
         },
         "pipeline": {
             "sha": pipe_sha,
