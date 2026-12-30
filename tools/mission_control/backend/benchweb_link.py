@@ -303,6 +303,31 @@ def sign_out() -> dict[str, Any]:
     return status()
 
 
+# ------------------------------------------------------------------ this PC as a runner
+def install_line() -> dict[str, str]:
+    """The Windows install line of the benchweb's Add a runner page, for the sim to run itself.
+    Its token is good for 30 minutes and only for the agent's install."""
+    c = client()
+    try:
+        r = _call(c.post, "/api/web/install-token", {})
+    finally:
+        c.close()
+    return {"windows": r["windows"]}
+
+
+def remove_runner(rid: int) -> dict[str, bool]:
+    """Take a runner off the benchweb; one that is already gone counts as removed."""
+    c = client()
+    try:
+        _call(c.request, "DELETE", f"/api/runners/{rid}")
+    except LinkError as e:
+        if e.status_code != 404:
+            raise
+    finally:
+        c.close()
+    return {"removed": True}
+
+
 # ------------------------------------------------------------------ runners
 def runner_view(r: dict[str, Any], now: float | None = None) -> dict[str, Any]:
     """A runner as the page draws its target: what ``/api/web/runners`` says, with ``known`` and
