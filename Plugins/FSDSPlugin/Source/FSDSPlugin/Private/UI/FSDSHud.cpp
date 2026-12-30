@@ -285,6 +285,7 @@ private:
 	{
 		const AFSDSVehiclePawn* P = GetPawn();
 		if (!P) return LOCTEXT("NoCar", "NO CAR");
+		if (FFSDSPipelineView::Get().IsReplaying()) return LOCTEXT("Replay", "REPLAY");
 		return P->IsApiControlEnabled() ? LOCTEXT("Autonomous", "AUTONOMOUS") : LOCTEXT("Manual", "MANUAL");
 	}
 
