@@ -15,6 +15,7 @@
 #include "UI/FSDSPipelineView.h"
 #include "UI/FSDSStackStarter.h"
 #include "UI/FSDSMissionControlClient.h"
+#include "UI/FSDSRunnerSetup.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -1250,6 +1251,33 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 				]
 			]
 		]
+#if PLATFORM_WINDOWS
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+			[
+				SNew(SBox).Visibility_Lambda([this]() { return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty() && !FFSDSRunnerSetup::IsRunner() && !FFSDSRunnerSetup::Get().IsBusy() ? EVisibility::Visible : EVisibility::Collapsed; })
+				[
+					FSDSUi::Button(LOCTEXT("MakeRunner", "Make this PC a runner"), FSDSUi::EKind::Plain, [this]() { FFSDSRunnerSetup::Get().Install(Client); })
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+			[
+				SNew(SBox).Visibility_Lambda([this]() { return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty() && FFSDSRunnerSetup::IsRunner() && !FFSDSRunnerSetup::Get().IsBusy() ? EVisibility::Visible : EVisibility::Collapsed; })
+				[
+					FSDSUi::Button(LOCTEXT("RemoveRunner", "Remove runner"), FSDSUi::EKind::Plain, [this]() { FFSDSRunnerSetup::Get().Remove(Client); })
+				]
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text_Lambda([]() { return FText::FromString(FFSDSRunnerSetup::Get().Text()); })
+				.ColorAndOpacity_Lambda([]() { return FSlateColor(FFSDSRunnerSetup::Get().Failed() ? MenuUi::Bad : MenuUi::Ink); })
+				.Font(MenuUi::MenuFont(10)).AutoWrapText(true)
+			]
+		]
+#endif
 		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Controls", "CONTROLS")) ]
 		+ SVerticalBox::Slot().AutoHeight() [ Keys ]
 		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Config", "CONFIGURATION")) ]

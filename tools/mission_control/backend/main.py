@@ -1830,6 +1830,17 @@ def benchweb_signout():
     return _benchweb.sign_out()
 
 
+@app.post("/api/bench/benchweb/runner-install", dependencies=[Depends(require_api_key)])
+def benchweb_runner_install():
+    """The install line that makes this PC a runner; the sim runs it."""
+    return _benchweb_call(_benchweb.install_line)
+
+
+@app.delete("/api/bench/benchweb/runners/{rid}", dependencies=[Depends(require_api_key)])
+def benchweb_runner_remove(rid: int):
+    return _benchweb_call(_benchweb.remove_runner, rid)
+
+
 @app.get("/api/bench/benchweb/runners")
 def benchweb_runners():
     """The benchweb's runners with their capabilities as rig parts, for the Target choice."""
