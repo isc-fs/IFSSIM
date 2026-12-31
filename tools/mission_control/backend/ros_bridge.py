@@ -55,6 +55,7 @@ from mission_control.interface_contract import (
 # /dv/status is a heartbeat; with none for this long the pipeline is treated
 # as idle (as the sim uDV emulator does).
 DV_STATUS_STALE_S = 1.5
+AS_DRIVING = 3  # /assi/state, the FS-AI AS state
 # While waiting on the pipeline, the panel intent is sent again this often.
 # Intents are latched and idempotent, so this only heals a lost or
 # out-of-order one.
@@ -255,6 +256,11 @@ class RosBridge:
             "dv_status": fresh(self._dv_status, self._dv_status_stamp),
             "as_state": fresh(self._as_state, self._as_state_stamp),
         }
+
+    def is_driving(self) -> bool:
+        """The pipeline has the car now (/dv/status RUNNING or AS Driving, both fresh)."""
+        snap = self.as_snapshot()
+        return snap["dv_status"] == DV_RUNNING or snap["as_state"] == AS_DRIVING
 
     def _publish_intent(self, intent: int) -> int:
         """Publish a panel intent; returns the /dv/status count at that

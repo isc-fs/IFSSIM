@@ -12,6 +12,19 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Fixed
+
+- **No pause while the pipeline drives:** a paused sim made the pipeline see `/dv/status` stale and latch EBS. "Pause
+  the sim" (the box over a run), the Tab panel's Pause and the backend's `/api/sim/pause` now refuse it, and Esc no
+  longer pauses a run whose car a session started elsewhere is driving. Resume is always allowed.
+- **Benchmark runs have their track's world:** the copy of the track a benchmark drives looks for its world in the
+  tracks folder. Acceleration benchmarks now run on the Montmeló straight instead of the open floor, so their lidar,
+  perception and timing numbers are not comparable with earlier ones. Needs a new sim build.
+- **Autonomous Start with the pipeline's container stopped** starts it (or says at once why it can't), instead of
+  failing after 5 minutes.
+- **Deleting a recorded bag on Linux** works: Mission Control's backend, which writes the bags as root, deletes them.
+  Needs the backend rebuilt (Settings, Rebuild pipeline).
+
 ### Added
 
 - **One queue on a PC that is also a benchweb runner:** Jobs lists the team's jobs for this PC beside the local ones,

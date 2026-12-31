@@ -36,6 +36,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 import tarfile
 import threading
 from datetime import datetime, timezone
@@ -345,6 +346,30 @@ _CAR_PARITY_TOPICS = ("/imu", "/lidar_points", "/lidar/Lidar1")
 # Python 3.12; older runtimes reject the kwarg with a TypeError. We gate on it
 # so the same code runs under 3.10 (container) and 3.12+ (CI).
 _TAR_HAS_FILTER = hasattr(tarfile, "data_filter")
+
+
+def delete_bag(name: str) -> dict:
+    """Delete a bag (and its `_carparity` copy) from the host's bags folder.
+
+    This backend writes bags as root, so on Linux the user can't delete them.
+    Only a folder directly in the bags folder: no separators, no dot names, no
+    symlinks. Returns ``{"ok": True}`` or ``{"ok": False, "error", "code"}``.
+    """
+    if not name or name.startswith(".") or "/" in name or "\\" in name or "\0" in name:
+        return {"ok": False, "code": 400, "error": f"not a bag name: {name!r}"}
+    root = Path(_HOST_BAGS_DIR)
+    dirs = [root / n for n in (name, f"{name}_carparity")]
+    if any(d.is_symlink() for d in dirs):
+        return {"ok": False, "code": 400, "error": f"{name!r} is a link, not a bag"}
+    if not dirs[0].is_dir():
+        return {"ok": False, "code": 404, "error": f"no bag {name!r} in the bags folder"}
+    try:
+        for d in dirs:
+            if d.is_dir():
+                shutil.rmtree(d)
+    except OSError as ex:
+        return {"ok": False, "code": 500, "error": f"couldn't delete {name!r}: {ex}"}
+    return {"ok": True}
 
 
 def is_car_parity_enabled() -> bool:

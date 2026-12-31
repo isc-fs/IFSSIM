@@ -211,6 +211,7 @@ EActiveTimerReturnType SFSDSLauncherPanel::Poll(double, float)
 		{
 			P->bSimConnected = O->GetBoolField(TEXT("connected"));
 			P->bPaused = O->HasTypedField<EJson::Boolean>(TEXT("paused")) && O->GetBoolField(TEXT("paused"));
+			P->bPipelineDriving = O->HasTypedField<EJson::Boolean>(TEXT("pipeline_driving")) && O->GetBoolField(TEXT("pipeline_driving"));
 			P->Fps = O->HasTypedField<EJson::Number>(TEXT("fps")) ? (int32)O->GetNumberField(TEXT("fps")) : 0;
 		}
 		else
@@ -1823,7 +1824,7 @@ TSharedRef<SWidget> SFSDSLauncherPanel::BuildCarBlock()
 					}),
 					PlainBtn,
 					FOnClicked::CreateSP(this, &SFSDSLauncherPanel::OnPause),
-					TAttribute<bool>::CreateLambda([this]() { return CanAct() && bSimConnected; }))
+					TAttribute<bool>::CreateLambda([this]() { return CanAct() && bSimConnected && (bPaused || !bPipelineDriving); }))
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.f)
 			[
@@ -1845,6 +1846,15 @@ TSharedRef<SWidget> SFSDSLauncherPanel::BuildCarBlock()
 					})
 				]
 			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+		[
+			SNew(STextBlock)
+			.Font(Font(9))
+			.ColorAndOpacity(Warn)
+			.AutoWrapText(true)
+			.Text(LOCTEXT("NoPause", "No pause while the pipeline drives: it would end the run."))
+			.Visibility_Lambda([this]() { return bPipelineDriving && !bPaused ? EVisibility::Visible : EVisibility::Collapsed; })
 		];
 }
 

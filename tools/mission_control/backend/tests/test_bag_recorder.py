@@ -715,3 +715,42 @@ def test_make_car_parity_refuses_missing_or_odd_names(monkeypatch, tmp_path):
         assert br.make_car_parity(bad)["ok"] is False, bad
     out = br.make_car_parity("autocross_nothere_20261109_120000")
     assert out["ok"] is False and "no complete bag" in out["error"]
+
+
+# ----- delete_bag ----------------------------------------------------------
+
+def _bag_dir(root, name):
+    d = root / name
+    d.mkdir()
+    (d / "metadata.yaml").write_text("x")
+    return d
+
+
+def test_delete_bag_takes_the_car_copy_with_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(br, "_HOST_BAGS_DIR", str(tmp_path))
+    bag = _bag_dir(tmp_path, "a_1")
+    copy = _bag_dir(tmp_path, "a_1_carparity")
+    other = _bag_dir(tmp_path, "a_2")
+    assert br.delete_bag("a_1") == {"ok": True}
+    assert not bag.exists() and not copy.exists() and other.exists()
+    assert br.delete_bag("a_1")["code"] == 404
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "../x", "a/b", "a\\b", ".a.partial", "/etc"])
+def test_delete_bag_stays_in_the_bags_folder(tmp_path, monkeypatch, name):
+    root = tmp_path / "bags"
+    root.mkdir()
+    (tmp_path / "x").mkdir()
+    monkeypatch.setattr(br, "_HOST_BAGS_DIR", str(root))
+    assert br.delete_bag(name)["code"] == 400
+    assert root.exists() and (tmp_path / "x").exists()
+
+
+def test_delete_bag_does_not_follow_a_link(tmp_path, monkeypatch):
+    root = tmp_path / "bags"
+    root.mkdir()
+    outside = _bag_dir(tmp_path, "outside")
+    (root / "linked").symlink_to(outside)
+    monkeypatch.setattr(br, "_HOST_BAGS_DIR", str(root))
+    assert br.delete_bag("linked")["code"] == 400
+    assert (outside / "metadata.yaml").exists()
