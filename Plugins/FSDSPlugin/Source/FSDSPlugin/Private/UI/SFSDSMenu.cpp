@@ -343,7 +343,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 				[
 					SNew(STextBlock).Text(LOCTEXT("Title", "IFSSIM")).Font(MenuUi::MenuFont(19, TEXT("Title"))).ColorAndOpacity(FLinearColor::White)
 				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavLaunch", "Launch"), EPage::Launch) ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavLaunch", "Tests"), EPage::Launch) ]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavJobs", "Jobs"), EPage::Jobs) ]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavReleases", "Releases"), EPage::Releases) ]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center) [ NavTab(LOCTEXT("NavSettings", "Settings"), EPage::Settings) ]
@@ -453,7 +453,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 		+ SVerticalBox::Slot().AutoHeight() [ BuildBanner() ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(28, 14, 28, 0)
 		[
-			SubRow(EPage::Launch, { { LOCTEXT("SubLaunch", "Launch"), EPage::Launch }, { LOCTEXT("SubDrive", "Drive"), EPage::Drive },
+			SubRow(EPage::Launch, { { LOCTEXT("SubLaunch", "Tests"), EPage::Launch }, { LOCTEXT("SubDrive", "Drive"), EPage::Drive },
 				{ LOCTEXT("SubEditor", "Draw a track"), EPage::Editor } })
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(28, 0)
@@ -532,7 +532,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(3, 4, 3, 0)
 				[
-					SNew(STextBlock).Text(LOCTEXT("DriveAbout", "Drive a track, or watch the pipeline drive it. These runs aren't kept as benchmarks."))
+					SNew(STextBlock).Text(LOCTEXT("DriveAbout", "Drive now, yourself or by watching the pipeline. Results are not kept: for a test with results, use Tests."))
 					.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
 				]
 				// Where: a venue and its tracks, or anywhere (every track). Only
