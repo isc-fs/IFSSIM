@@ -234,7 +234,25 @@ void SFSDSReleasesPage::Rebuild()
 		[ FSDSUi::Button(LOCTEXT("Update", "Update and restart"), FSDSUi::EKind::Go, []() { FFSDSUpdater::Get().Update(); }) ]);
 	Add(SNew(SBox).IsEnabled(Free).Visibility_Lambda([]() { return FFSDSUpdater::Get().CanRollBack() ? EVisibility::Visible : EVisibility::Collapsed; })
 		[ FSDSUi::Button(LOCTEXT("Back", "Back to the previous build"), FSDSUi::EKind::Plain, []() { FFSDSUpdater::Get().RollBack(); }) ]);
+	// an older build of the other channel: asked twice, as it may lack this page
+	const TSharedRef<double> Armed = MakeShared<double>(0.0);
+	const auto Switchable = []() { return PLATFORM_WINDOWS && FFSDSUpdater::Get().CanSwitch() ? EVisibility::Visible : EVisibility::Collapsed; };
+	Add(SNew(SBox).IsEnabled(Free).Visibility_Lambda(Switchable)
+		[ FSDSUi::Button(TAttribute<FText>::CreateLambda([Armed]()
+			{
+				return FPlatformTime::Seconds() < *Armed ? LOCTEXT("SwitchSure", "Click again to switch")
+					: FText::Format(LOCTEXT("Switch", "Switch to {0}"), FText::FromString(FFSDSUpdater::Get().FoundTag()));
+			}), FSDSUi::EKind::Plain, [Armed]()
+			{
+				if (FPlatformTime::Seconds() < *Armed) FFSDSUpdater::Get().Update();
+				else *Armed = FPlatformTime::Seconds() + 5.0;
+			}) ]);
 	Body->AddSlot().AutoHeight().Padding(0, 10) [ Bar ];
+	Body->AddSlot().AutoHeight()
+	[
+		SNew(SBox).Visibility_Lambda(Switchable)
+		[ FSDSUi::Muted(LOCTEXT("SwitchHint", "Switching restarts the sim. An older build may not have this menu: to come back, you would download the newer zip.")) ]
+	];
 #if !PLATFORM_WINDOWS
 	Body->AddSlot().AutoHeight() [ FSDSUi::Muted(LOCTEXT("Manual", "This system doesn't update itself: download the zip and unzip it over a new folder.")) ];
 #endif

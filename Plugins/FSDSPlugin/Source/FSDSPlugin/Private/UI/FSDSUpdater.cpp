@@ -310,6 +310,7 @@ bool FFSDSUpdater::Tick(float)
 void FFSDSUpdater::FetchRelease()
 {
 	State = EState::Checking;
+	bOtherBuild = false;
 	Status = TEXT("Checking...");
 	// Stable: the recent releases, to take the newest version with this OS's zip.
 	const FString Url = Channel == EChannel::Latest
@@ -449,8 +450,10 @@ void FFSDSUpdater::OnRelease(const FString& Body, int32 Code)
 	else
 	{
 		State = EState::UpToDate;
-		Status = FString::Printf(TEXT("Up to date (the newest %s build: %s, %s)."),
-			Channel == EChannel::Latest ? TEXT("Latest") : TEXT("Stable"), *R.Tag, *UpdaterUi::Date(R.Published));
+		bOtherBuild = !bSame && !R.AssetUrl.IsEmpty();
+		const TCHAR* Which = Channel == EChannel::Latest ? TEXT("Latest") : TEXT("Stable");
+		Status = bSame ? FString::Printf(TEXT("You have the newest %s build (%s, %s)."), Which, *R.Tag, *UpdaterUi::Date(R.Published))
+			: FString::Printf(TEXT("Yours is newer than the newest %s build (%s, %s)."), Which, *R.Tag, *UpdaterUi::Date(R.Published));
 	}
 	if (!Note.IsEmpty())
 	{
@@ -466,7 +469,7 @@ void FFSDSUpdater::OnRelease(const FString& Body, int32 Code)
 void FFSDSUpdater::Update()
 {
 #if PLATFORM_WINDOWS
-	if (State != EState::Available) return;
+	if (State != EState::Available && !CanSwitch()) return;
 	const FString Work = SimDir() + TEXT("-update");
 	IFileManager::Get().MakeDirectory(*Work, true);
 	ZipPath = FPaths::Combine(Work, Found.AssetName);

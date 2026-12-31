@@ -70,7 +70,14 @@ void FFSDSRunnerSetup::Install(const TSharedPtr<FFSDSMissionControlClient>& Clie
 		const FString Url = RunnerSetup::Match(TEXT("'(https?://[^']+)'"), Line);
 		if (Url.IsEmpty()) { Done(TEXT("The benchweb's install line isn't one this sim knows."), true); return; }
 		FPlatformMisc::SetEnvironmentVar(TEXT("IFS_INSTALL_URL"), *Url);
-		Run(TEXT("powershell -NoProfile -NonInteractive -Command \"irm $env:IFS_INSTALL_URL | iex\""));
+		// Then the agent's logon task runs without a console window: one that
+		// stays open reads as unfinished, and closing it stops the runner.
+		Run(TEXT("powershell -NoProfile -NonInteractive -Command \"irm $env:IFS_INSTALL_URL | iex; try { "
+			"$e = Join-Path $HOME '.local\\bin\\ifs-runner.exe'; "
+			"Set-ScheduledTask -TaskName ifs-runner -Action (New-ScheduledTaskAction -Execute conhost.exe "
+			"-Argument ('--headless ' + [char]34 + $e + [char]34 + ' run')) | Out-Null; "
+			"Stop-ScheduledTask -TaskName ifs-runner; taskkill /IM ifs-runner.exe /T /F | Out-Null; "
+			"Start-ScheduledTask -TaskName ifs-runner } catch { Write-Output $_ }\""));
 		FPlatformMisc::SetEnvironmentVar(TEXT("IFS_INSTALL_URL"), TEXT(""));
 	});
 }
@@ -167,7 +174,7 @@ bool FFSDSRunnerSetup::Tick(float)
 	{
 		if (bRemoving) IFileManager::Get().Delete(*RunnerSetup::ConfigFile());
 		Done(bRemoving ? TEXT("This PC is no longer a runner.")
-			: TEXT("This PC is now a runner that only you can send jobs to."), false);
+			: TEXT("Ready: this PC is a runner that only you can send jobs to. It runs in the background, with nothing to keep open."), false);
 		// the installer registers it for its owner alone
 		if (!bRemoving && bTeam) SetForTeam(ApplyWith, true);
 		return false;
