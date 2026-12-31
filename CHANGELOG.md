@@ -14,6 +14,9 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **More of the benchweb in the sim's menu:** **Runners**, **Reports**, **Presets**, **Season**, **Compare** and
+  **Who can do what**. **Launch** can save the cart as a preset, and shows how long a runner will take, as do your
+  runner jobs on **Jobs**. **Drive** and **Launch** say whether results are kept.
 - **One queue on a PC that is also a benchweb runner:** Jobs lists the team's jobs for this PC beside the local ones,
   with who sent each, their answer, runs and log. While one runs you can browse, read results, draw tracks and queue
   more, but not drive. Team jobs wait while you drive (a drive with the car standing 5 minutes and a job waiting is
