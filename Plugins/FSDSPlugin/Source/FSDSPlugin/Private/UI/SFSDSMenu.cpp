@@ -502,6 +502,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 			+ SWidgetSwitcher::Slot()
 			[
 				SNew(SFSDSReleasesPage)
+				.Client(Client)
 				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Releases; })
 			]
 			+ SWidgetSwitcher::Slot() [ BuildSettingsPage() ]

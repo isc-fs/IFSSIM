@@ -1,5 +1,8 @@
 #include "UI/SFSDSReleasesPage.h"
 
+#include "Dom/JsonObject.h"
+#include "UI/FSDSMissionControlClient.h"
+
 #include "UI/FSDSUpdater.h"
 #include "UI/FSDSRunnerLink.h"
 #include "UI/FSDSWidgets.h"
@@ -33,6 +36,7 @@ namespace ReleasesUi
 
 void SFSDSReleasesPage::Construct(const FArguments& InArgs)
 {
+	Client = InArgs._Client;
 	IsActive = InArgs._IsActive;
 	ChildSlot
 	[
@@ -47,6 +51,7 @@ EActiveTimerReturnType SFSDSReleasesPage::Poll(double, float)
 {
 	if (!IsActive.Get(true)) return EActiveTimerReturnType::Continue;
 	if (FetchedAt == 0.0 || FPlatformTime::Seconds() - FetchedAt > ReleasesUi::KeepS) FetchReleases();
+	if (FPlatformTime::Seconds() - MissingAt > 15.0) FetchMissing();
 	if (ShownChannel != (int32)FFSDSUpdater::Get().GetChannel())
 	{
 		ShownChannel = (int32)FFSDSUpdater::Get().GetChannel();
@@ -132,6 +137,80 @@ void SFSDSReleasesPage::FetchReleases()
 			Self->Releases.Add(MoveTemp(R));
 		}
 		Self->FetchChanges();
+		Self->Rebuild();
+	});
+}
+
+void SFSDSReleasesPage::FetchMissing()
+{
+	MissingAt = FPlatformTime::Seconds();
+	if (!Client.IsValid()) return;
+	TWeakPtr<SFSDSReleasesPage> Weak = SharedThis(this);
+	Client->Get(TEXT("/api/bench/benchweb/releases"), [Weak](const FFSDSMcReply& Reply)
+	{
+		TSharedPtr<SFSDSReleasesPage> Self = Weak.Pin();
+		if (!Self.IsValid()) return;
+		const TSharedPtr<FJsonObject> O = Reply.Object();
+		Self->Missing.Reset();
+		Self->MissingNote.Reset();
+		if (!Reply.Ok() || !O.IsValid())
+		{
+			Self->MissingNote = TEXT("Sign in with GitHub (top bar) to build a missing zip from here.");
+			Self->Rebuild();
+			return;
+		}
+		auto Read = [&Self](const TSharedPtr<FJsonObject>& Release)
+		{
+			FString Tag;
+			const TArray<TSharedPtr<FJsonValue>>* Cells = nullptr;
+			if (!Release.IsValid() || !Release->TryGetStringField(TEXT("tag"), Tag) || !Release->TryGetArrayField(TEXT("cells"), Cells)) return;
+			for (const TSharedPtr<FJsonValue>& V : *Cells)
+			{
+				const TSharedPtr<FJsonObject> C = V->AsObject();
+				const TArray<TSharedPtr<FJsonValue>>* Runners = nullptr;
+				if (!C.IsValid() || !C->TryGetArrayField(TEXT("runners"), Runners)) continue;   // has it, or can't be added
+				FMissing M;
+				M.Tag = Tag;
+				C->TryGetStringField(TEXT("label"), M.Os);
+				C->TryGetBoolField(TEXT("old"), M.bOld);
+				const TSharedPtr<FJsonObject>* Busy = nullptr;
+				if (C->TryGetObjectField(TEXT("building"), Busy))
+				{
+					FString State, On;
+					(*Busy)->TryGetStringField(TEXT("state"), State);
+					(*Busy)->TryGetStringField(TEXT("runner"), On);
+					M.Building = FString::Printf(TEXT("%s on %s: see Jobs."), *State, *On);
+				}
+				if (Runners->Num() > 0)
+				{
+					const TSharedPtr<FJsonObject> First = (*Runners)[0]->AsObject();
+					First->TryGetStringField(TEXT("name"), M.Runner);
+					First->TryGetNumberField(TEXT("id"), M.RunnerId);
+				}
+				Self->Missing.Add(MoveTemp(M));
+			}
+		};
+		const TSharedPtr<FJsonObject>* Dev = nullptr;
+		if (O->TryGetObjectField(TEXT("dev"), Dev)) Read(*Dev);
+		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+		if (O->TryGetArrayField(TEXT("releases"), List))
+			for (const TSharedPtr<FJsonValue>& V : *List) Read(V->AsObject());
+		Self->Rebuild();
+	});
+}
+
+void SFSDSReleasesPage::Build(const FMissing& M)
+{
+	const TSharedPtr<FJsonObject> Body_ = MakeShared<FJsonObject>();
+	Body_->SetStringField(TEXT("tag"), M.Tag);
+	Body_->SetNumberField(TEXT("runner_id"), M.RunnerId);
+	TWeakPtr<SFSDSReleasesPage> Weak = SharedThis(this);
+	Client->Post(TEXT("/api/bench/benchweb/releases/build"), Body_, [Weak, Tag = M.Tag](const FFSDSMcReply& Reply)
+	{
+		TSharedPtr<SFSDSReleasesPage> Self = Weak.Pin();
+		if (!Self.IsValid()) return;
+		Self->BuildNote = Reply.Ok() ? FString::Printf(TEXT("Queued: %s is being built. Follow it in Jobs."), *Tag) : Reply.Error;
+		Self->MissingAt = 0.0;
 		Self->Rebuild();
 	});
 }
@@ -291,6 +370,39 @@ void SFSDSReleasesPage::Rebuild()
 		Body->AddSlot().AutoHeight() [ FSDSUi::Box(List) ];
 	}
 
+	Body->AddSlot().AutoHeight().Padding(0, 14, 0, 6) [ FSDSUi::Text(LOCTEXT("Missing", "Build a missing zip"), 13, FSlateColor(FLinearColor::White), TEXT("Title")) ];
+	Body->AddSlot().AutoHeight() [ FSDSUi::Muted(LOCTEXT("Needs", "Building needs a runner with Unreal Engine 5.8 that is online and has Release builds on (Settings, Benchweb and runner). "
+		"It publishes the zip for the whole team, and downloads the sim's assets only the first time.")) ];
+	if (!BuildNote.IsEmpty()) Body->AddSlot().AutoHeight().Padding(0, 4) [ FSDSUi::Text(FText::FromString(BuildNote)) ];
+	if (!MissingNote.IsEmpty()) Body->AddSlot().AutoHeight().Padding(0, 4) [ FSDSUi::Muted(FText::FromString(MissingNote)) ];
+	for (const FMissing& M : Missing)
+	{
+		const FString What = FString::Printf(TEXT("%s · %s: %s"), *M.Tag, *M.Os, M.bOld ? TEXT("older than dev") : TEXT("no zip yet"));
+		TSharedRef<SWidget> Action = SNullWidget::NullWidget;
+		if (!M.Building.IsEmpty()) Action = FSDSUi::Muted(FText::FromString(M.Building));
+		else if (M.RunnerId <= 0) Action = FSDSUi::Muted(LOCTEXT("NoRunner", "No runner can build it now."));
+		else
+		{
+			// asked twice: it publishes
+			const TSharedRef<double> Until = MakeShared<double>(0.0);
+			Action = FSDSUi::Button(TAttribute<FText>::CreateLambda([Until, Runner = M.Runner]()
+				{
+					return FPlatformTime::Seconds() < *Until ? LOCTEXT("BuildSure", "Click again to build and publish")
+						: FText::Format(LOCTEXT("BuildOn", "Build on {0}"), FText::FromString(Runner));
+				}), FSDSUi::EKind::Plain, [this, Until, M]()
+				{
+					if (FPlatformTime::Seconds() < *Until) { *Until = 0.0; Build(M); }
+					else *Until = FPlatformTime::Seconds() + 5.0;
+				});
+		}
+		Body->AddSlot().AutoHeight().Padding(0, 3)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 12, 0) [ FSDSUi::Text(FText::FromString(What)) ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center) [ Action ]
+		];
+	}
+
 	Body->AddSlot().AutoHeight().Padding(0, 14, 0, 6) [ FSDSUi::Text(LOCTEXT("All", "All releases"), 13, FSlateColor(FLinearColor::White), TEXT("Title")) ];
 	if (!ReleasesNote.IsEmpty()) Body->AddSlot().AutoHeight() [ FSDSUi::Text(FText::FromString(ReleasesNote), 10, FSlateColor(FSDSTheme::Bad)) ];
 	else if (Releases.Num() == 0) Body->AddSlot().AutoHeight() [ FSDSUi::Muted(LOCTEXT("Asking", "Asking GitHub...")) ];
@@ -324,7 +436,6 @@ void SFSDSReleasesPage::Rebuild()
 					i++ % 2 ? FSDSTheme::Soft : FSDSTheme::Card), Pick)
 			];
 		}
-		Body->AddSlot().AutoHeight().Padding(0, 6) [ FSDSUi::Muted(LOCTEXT("Build", "To build a missing one, use Releases on the benchweb.")) ];
 	}
 }
 
