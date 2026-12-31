@@ -575,7 +575,7 @@ def estimate(spec: dict[str, Any], runner_id: int, check: str | None = None) -> 
                      {"type": "benchmark", "runner_id": runner_id, "spec": spec, "code": {}, "label": "", "check": check})
     finally:
         c.close()
-    return {"expected_s": plan.get("expected_s"), "at_least_s": plan.get("at_least_s")}
+    return {k: plan.get(k) for k in ("expected_s", "at_least_s", "starts", "starts_later")}
 
 
 def launch(spec: dict[str, Any], runner_id: int, name: str | None, snapshot: str | None = None,
@@ -644,10 +644,14 @@ def my_jobs(limit: int = 30) -> list[dict[str, Any]]:
         names = {r["id"]: r["name"] for r in _call(c.runners)}
         jobs = _call(c.jobs, limit=200)
         base = c.url
+        # when the waiting and running ones start and end, as the web's Jobs page says
+        etas = {}
+        if any(j.get("requested_by") == me and j["state"] in ("queued", "running") for j in jobs):
+            etas = {r["id"]: r.get("eta") for r in _call(c.get, "/api/web/jobs", params={"limit": 200})}
     finally:
         c.close()
     mine = [j for j in jobs if j.get("requested_by") == me and j.get("type") == "benchmark"][:limit]
-    return [remote_job(j, names, base) for j in mine]
+    return [remote_job(j, names, base) | {"eta": etas.get(j["id"])} for j in mine]
 
 
 def cancel(jid: str) -> str | None:

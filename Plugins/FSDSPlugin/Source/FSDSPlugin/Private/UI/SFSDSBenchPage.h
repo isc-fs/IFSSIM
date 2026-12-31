@@ -110,6 +110,10 @@ private:
 		/** Its check while another item is open: of which spec, and what it said. */
 		FString CheckedKey;
 		bool bCheckDone = false, bCheckOk = false;
+		/** How long it takes on the runner, of which spec; below zero: not known. */
+		FString EstimateKey, Starts;
+		double Seconds = -1.0;
+		bool bAtLeast = false;
 		TArray<FString> Needs, Errors;
 	};
 	struct FPart { FString Status, Reason; };
@@ -145,6 +149,12 @@ private:
 	/** The job's name (the benchweb's rule) and, on a runner, how long it would take. */
 	void FetchName();
 	void FetchEstimate();
+	void FetchCartEstimates();
+	/** "Save cart as preset": the first click asks for a name, the second saves. */
+	void SavePreset();
+	TSharedPtr<class SEditableTextBox> PresetName;
+	bool bNamingPreset = false;
+	double NextEstimates = 0.0;
 	/** A test that reads bags starts with the newest one. */
 	void FillBags();
 	void Launch();

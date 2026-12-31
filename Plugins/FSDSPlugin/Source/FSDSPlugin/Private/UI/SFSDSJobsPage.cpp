@@ -222,6 +222,19 @@ void SFSDSJobsPage::FetchQueue()
 				(*Fx)->TryGetStringField(TEXT("error"), J.FoxError);
 				(*Fx)->TryGetStringField(TEXT("last"), J.FoxLast);
 			}
+			const TSharedPtr<FJsonObject>* Et = nullptr;
+			if ((*JO)->TryGetObjectField(TEXT("eta"), Et))
+			{
+				FString Start, End;
+				(*Et)->TryGetStringField(TEXT("start"), Start);
+				(*Et)->TryGetStringField(TEXT("end"), End);
+				bool bAtLeast = false;
+				(*Et)->TryGetBoolField(TEXT("lower_bound"), bAtLeast);
+				const FString About = bAtLeast ? TEXT("at least ") : TEXT("");
+				if (J.State == TEXT("running")) J.Eta = End.IsEmpty() ? TEXT("no estimate yet") : TEXT("ends around ") + FSDSUi::When(End);
+				else if (!Start.IsEmpty()) J.Eta = TEXT("starts ") + About + TEXT("around ") + FSDSUi::When(Start)
+					+ (End.IsEmpty() ? FString() : TEXT(", ends around ") + FSDSUi::When(End));
+			}
 			const TSharedPtr<FJsonObject>* St = nullptr;
 			if ((*JO)->TryGetObjectField(TEXT("status"), St))
 			{
@@ -246,7 +259,7 @@ void SFSDSJobsPage::FetchQueue()
 		FString Key = FString::Printf(TEXT("%d%d%d|"), Self->bWorkerAlive, Self->bWorkerStopping, Self->bSignedIn);
 		for (const FJob& J : Jobs)
 		{
-			Key += J.Progress;
+			Key += J.Progress + J.Eta;
 			Key += FString::Printf(TEXT("%s|%s|%d/%d|%s|%s|%s|%d|%s|%d|%s|%s|%s|%s|%s|%s\n"), *J.Id, *J.State, J.Done, J.Total, *J.Current,
 				*J.Waiting, *J.Error, J.bCancelRequested ? 1 : 0, *J.Url, J.bKeepUploading ? 1 : 0, *J.KeepError,
 				*J.FoxState, *J.FoxUrl, *J.FoxError, *J.FoxLast, *J.Answer);
@@ -542,6 +555,7 @@ TSharedRef<SWidget> SFSDSJobsPage::ListRow(const FJob& J, bool bLive, bool bEven
 		if (J.Total > 0) Lines.Add(FString::Printf(TEXT("%d of %d done"), J.Done, J.Total));
 		if (bRunning && !J.Current.IsEmpty()) Lines.Add(J.Progress.IsEmpty() ? J.Current : J.Progress);
 		if (!bRunning && !J.Waiting.IsEmpty()) Lines.Add(TEXT("waiting: ") + J.Waiting);
+		if (!J.Eta.IsEmpty()) Lines.Add(J.Eta);
 		if (J.FoxState == TEXT("ready")) Lines.Add(TEXT("Foxglove: ") + J.FoxUrl + TEXT("  ") + J.FoxLast);
 		if (J.FoxState == TEXT("error")) Lines.Add(TEXT("Foxglove: ") + J.FoxError);
 		for (const FString& L : Lines) Progress->AddSlot().AutoHeight() [ FSDSUi::Muted(FText::FromString(L), 9) ];

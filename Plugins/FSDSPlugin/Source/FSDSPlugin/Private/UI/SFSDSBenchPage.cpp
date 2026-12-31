@@ -319,6 +319,12 @@ namespace BenchUi
 			: Local.ToString(TEXT("%Y-%m-%d %H:%M"));
 	}
 
+	FString Span(double Seconds)
+	{
+		const int32 Min = FMath::Max(1, FMath::RoundToInt(Seconds / 60.0));
+		return Min < 60 ? FString::Printf(TEXT("%d min"), Min) : FString::Printf(TEXT("%d h %02d min"), Min / 60, Min % 60);
+	}
+
 	FString ToJson(const TSharedRef<FJsonObject>& O)
 	{
 		FString S;
@@ -615,6 +621,24 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 						]
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
 						[
+							SNew(SBox).WidthOverride(200.f)
+							.Visibility_Lambda([this]() { return bNamingPreset ? EVisibility::Visible : EVisibility::Collapsed; })
+							[
+								SAssignNew(PresetName, SEditableTextBox).HintText(LOCTEXT("PresetName", "Name of the preset"))
+								.OnTextCommitted_Lambda([this](const FText&, ETextCommit::Type How) { if (How == ETextCommit::OnEnter) SavePreset(); })
+							]
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)
+						[
+							FSDSUi::Button(TAttribute<FText>::CreateLambda([this]()
+								{
+									return bNamingPreset ? LOCTEXT("SaveNamed", "Save") : LOCTEXT("SavePreset", "Save cart as preset");
+								}),
+								FSDSUi::EKind::Plain, [this]() { SavePreset(); },
+								TAttribute<bool>::CreateLambda([this]() { return Cart.Num() > 0 && bBwSignedIn; }), 11)
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
+						[
 							FSDSUi::Button(TAttribute<FText>::CreateLambda([this]()
 								{
 									if (bLaunching || bSnapshotting) return LOCTEXT("Launching", "Launching...");
@@ -689,7 +713,24 @@ FText SFSDSBenchPage::MachineText() const
 FText SFSDSBenchPage::SumText() const
 {
 	if (Cart.Num() == 0) return LOCTEXT("EmptyCart", "The cart is empty: add a test.");
-	return FText::Format(LOCTEXT("InCart", "{0} {0}|plural(one=test,other=tests) in the cart"), FText::AsNumber(Cart.Num()));
+	FString Out = FText::Format(LOCTEXT("InCart", "{0} {0}|plural(one=test,other=tests) in the cart"), FText::AsNumber(Cart.Num())).ToString();
+	if (!bRunner || !bBwSignedIn) return FText::FromString(Out);
+	double Total = 0.0;
+	bool bAtLeast = false;
+	for (const FCartItem& I : Cart)
+	{
+		if (I.Seconds < 0.0) bAtLeast = true;
+		else { Total += I.Seconds; bAtLeast |= I.bAtLeast; }
+	}
+	if (Total <= 0.0) return FText::FromString(Out + TEXT("  ·  no estimate yet"));
+	Out += (bAtLeast ? TEXT("  ·  takes at least ") : TEXT("  ·  takes about ")) + BenchUi::Span(Total);
+	FDateTime Start;
+	if (FDateTime::ParseIso8601(*Cart[0].Starts, Start))
+	{
+		const FDateTime Done = FMath::Max(Start, FDateTime::UtcNow()) + FTimespan::FromSeconds(Total);
+		Out += TEXT("  ·  done around ") + BenchUi::When(Done.ToIso8601()) + (bAtLeast ? TEXT(" or later") : TEXT(""));
+	}
+	return FText::FromString(Out);
 }
 
 FText SFSDSBenchPage::DetailText() const
@@ -889,6 +930,87 @@ TArray<TSharedPtr<FJsonObject>> SFSDSBenchPage::CartSpecs()
 	return Out;
 }
 
+void SFSDSBenchPage::FetchCartEstimates()
+{
+	if (!Client.IsValid() || !bRunner || !bBwSignedIn) return;
+	for (int32 i = 0; i < Cart.Num(); ++i)
+	{
+		FCartItem& Item = Cart[i];
+		const TSharedPtr<FJsonObject> From = i == OpenItem ? Draft : Item.Draft;
+		if (!From.IsValid()) continue;
+		const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+		Body->SetObjectField(TEXT("spec"), i == OpenItem ? BuildSpec() : BuildSpec(From, Item.Overrides, Item.Title));
+		Body->SetNumberField(TEXT("runner"), RunnerId);
+		if (!Item.Check.IsEmpty()) Body->SetStringField(TEXT("check"), Item.Check);
+		const FString Key = BenchUi::ToJson(Body);
+		if (Key == Item.EstimateKey) continue;
+		Item.EstimateKey = Key;
+		Item.Seconds = -1.0;
+		TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
+		Client->Post(TEXT("/api/bench/benchweb/estimate"), Body, [Weak, Key](const FFSDSMcReply& R)
+		{
+			TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
+			const TSharedPtr<FJsonObject> O = R.Object();
+			if (!Self.IsValid() || !R.Ok() || !O.IsValid()) return;
+			for (FCartItem& It : Self->Cart)
+			{
+				if (It.EstimateKey != Key) continue;
+				double Secs = 0.0;
+				const bool bAll = O->TryGetNumberField(TEXT("expected_s"), Secs);
+				if ((bAll || O->TryGetNumberField(TEXT("at_least_s"), Secs)) && Secs >= 1.0)
+				{
+					It.Seconds = Secs;
+					It.bAtLeast = !bAll;
+					O->TryGetStringField(TEXT("starts"), It.Starts);
+				}
+			}
+		});
+	}
+}
+
+void SFSDSBenchPage::SavePreset()
+{
+	const FString Name = PresetName.IsValid() ? PresetName->GetText().ToString().TrimStartAndEnd() : FString();
+	if (!bNamingPreset || Name.IsEmpty())
+	{
+		bNamingPreset = true;
+		if (PresetName.IsValid()) FSlateApplication::Get().SetKeyboardFocus(PresetName);
+		return;
+	}
+	const TArray<TSharedPtr<FJsonObject>> Specs = CartSpecs();
+	if (!Client.IsValid() || Specs.Num() == 0) return;
+	TSharedPtr<FJsonObject> Spec = Specs[0];
+	if (Specs.Num() > 1)
+	{
+		TArray<TSharedPtr<FJsonValue>> Items;
+		for (const TSharedPtr<FJsonObject>& S : Specs)
+		{
+			const TSharedRef<FJsonObject> Item = MakeShared<FJsonObject>();
+			Item->SetStringField(TEXT("type"), TEXT("benchmark"));
+			Item->SetObjectField(TEXT("spec"), S);
+			Items.Add(MakeShared<FJsonValueObject>(Item));
+		}
+		Spec = MakeShared<FJsonObject>();
+		Spec->SetArrayField(TEXT("items"), Items);
+	}
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("name"), Name.Left(60));
+	Body->SetObjectField(TEXT("spec"), Spec);
+	bNamingPreset = false;
+	TWeakPtr<SFSDSBenchPage> Weak = SharedThis(this);
+	Client->Post(TEXT("/api/bench/benchweb/presets"), Body, [Weak](const FFSDSMcReply& R)
+	{
+		TSharedPtr<SFSDSBenchPage> Self = Weak.Pin();
+		if (!Self.IsValid()) return;
+		Self->SetNote(R.Ok() ? TEXT("Saved. Share it from Presets.") : TEXT("The benchweb didn't save the preset."), !R.Ok());
+		if (R.Ok())
+		{
+			Self->PresetName->SetText(FText::GetEmpty());
+			Self->FetchOwnPresets();
+		}
+	});
+}
+
 void SFSDSBenchPage::RemoveItem(int32 Index)
 {
 	if (!Cart.IsValidIndex(Index)) return;
@@ -923,6 +1045,15 @@ void SFSDSBenchPage::RebuildCart()
 					FSDSUi::LinkButton(LOCTEXT("Remove", "Remove"), [this, i]() { if (!bLaunching && !bSnapshotting) RemoveItem(i); }, 9)
 				]
 			];
+		Item->AddSlot().AutoHeight()
+		[
+			FSDSUi::Text(TAttribute<FText>::CreateLambda([this, i]()
+			{
+				return bRunner && Cart.IsValidIndex(i) && Cart[i].Seconds >= 0.0
+					? FText::FromString((Cart[i].bAtLeast ? TEXT("at least ") : TEXT("about ")) + BenchUi::Span(Cart[i].Seconds))
+					: FText::GetEmpty();
+			}), 9, FSlateColor(FSDSTheme::Muted))
+		];
 		if (!Cart[i].Error.IsEmpty()) Item->AddSlot().AutoHeight() [ FSDSUi::Text(FText::FromString(Cart[i].Error), 9, FSlateColor(FSDSTheme::Bad)) ];
 		CartBox->AddSlot().AutoHeight().Padding(0, 4, 0, 0) [ Item ];
 	}
@@ -2569,6 +2700,11 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 	if (!bActive)
 	{
 		return EActiveTimerReturnType::Continue;
+	}
+	if (T >= NextEstimates)
+	{
+		NextEstimates = T + 1.0;
+		FetchCartEstimates();
 	}
 	// The worker checks the machine every minute; without one, the page does.
 	if (bQueueKnown && !bWorkerAlive && !bRunner && T >= NextMachineCheck) CheckMachine();

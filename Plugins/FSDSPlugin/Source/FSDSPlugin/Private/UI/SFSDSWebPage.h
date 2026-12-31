@@ -42,7 +42,6 @@ private:
 	/** Whether this is the second click on the same thing. */
 	bool Sure(const FString& What);
 	void AddPreset(const TSharedPtr<FJsonObject>& Preset);
-	void SaveCart();
 
 	EKind Kind = EKind::Presets;
 	TSharedPtr<FFSDSMissionControlClient> Client;

@@ -79,7 +79,7 @@ void SFSDSWebPage::Construct(const FArguments& InArgs)
 	OnLaunchPage = InArgs._OnLaunchPage;
 	Note = TEXT("Reading from the benchweb...");
 	SAssignNew(Input, SEditableTextBox)
-		.HintText(Kind == EKind::Compare ? LOCTEXT("JobsHint", "job numbers, e.g. 86, 101") : LOCTEXT("NameHint", "name"));
+		.HintText(Kind == EKind::Compare ? LOCTEXT("JobsHint", "job numbers, e.g. 86, 101") : LOCTEXT("NameHint", "new name, to rename"));
 	ChildSlot
 	[
 		SNew(SScrollBox)
@@ -200,47 +200,12 @@ void SFSDSWebPage::AddPreset(const TSharedPtr<FJsonObject>& Preset)
 	else { Said = TEXT("That preset has nothing the sim can run."); Rebuild(); }
 }
 
-void SFSDSWebPage::SaveCart()
-{
-	const FString Name = Input->GetText().ToString().TrimStartAndEnd();
-	const TArray<TSharedPtr<FJsonObject>> Specs = Bench.IsValid() ? Bench->CartSpecs() : TArray<TSharedPtr<FJsonObject>>();
-	if (Name.IsEmpty() || Specs.Num() == 0)
-	{
-		Said = Specs.Num() == 0 ? TEXT("The cart on Launch is empty.") : TEXT("Give the preset a name.");
-		Rebuild();
-		return;
-	}
-	TSharedPtr<FJsonObject> Spec = Specs[0];
-	if (Specs.Num() > 1)
-	{
-		TArray<TSharedPtr<FJsonValue>> Items;
-		for (const TSharedPtr<FJsonObject>& S : Specs)
-		{
-			TSharedRef<FJsonObject> Item = MakeShared<FJsonObject>();
-			Item->SetStringField(TEXT("type"), TEXT("benchmark"));
-			Item->SetObjectField(TEXT("spec"), S);
-			Items.Add(MakeShared<FJsonValueObject>(Item));
-		}
-		Spec = MakeShared<FJsonObject>();
-		Spec->SetArrayField(TEXT("items"), Items);
-	}
-	TSharedRef<FJsonObject> Fields = MakeShared<FJsonObject>();
-	Fields->SetStringField(TEXT("name"), Name.Left(60));
-	Fields->SetObjectField(TEXT("spec"), Spec);
-	Send(TEXT("/api/bench/benchweb/presets"), Fields);
-}
-
 void SFSDSWebPage::Presets()
 {
-	Line(TEXT("A preset keeps tests and their settings, not the code or the runner."), true);
-	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 12)
+	Line(TEXT("A preset keeps tests and their settings, not the code or the runner. Save one from the cart on Launch."), true);
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 12).HAlign(HAlign_Left)
 	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0) [ SNew(SBox).WidthOverride(260.f) [ Input.ToSharedRef() ] ]
-		+ SHorizontalBox::Slot().AutoWidth()
-		[
-			FSDSUi::Button(LOCTEXT("SaveCart", "Save the Launch cart"), FSDSUi::EKind::Go, [this]() { SaveCart(); })
-		]
+		SNew(SBox).WidthOverride(320.f) [ Input.ToSharedRef() ]
 	];
 	const bool bAdmin = WebUi::Flag(Data, TEXT("admin"));
 	for (const bool bMine : { true, false })
