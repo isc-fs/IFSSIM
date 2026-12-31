@@ -678,8 +678,8 @@ class Stack:
         self.reach_sim()  # before anything is stopped or started
         for name in others:
             log(f"stopping {name} for the benchmark (started again at the end)")
+            self.stopped.append(name)  # first: a cancel during the stop must start it again
             docker("stop", name, timeout=120)
-            self.stopped.append(name)
         docker("rm", "-f", CONTAINER)
         run = [
             "run",

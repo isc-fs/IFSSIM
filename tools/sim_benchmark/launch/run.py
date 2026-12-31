@@ -373,6 +373,11 @@ def _run_jobs(
             "trigger": trigger,
             **origin,
         }
+        # As a runner's job: stop the sim's own stack (left up by a drive or a replay) and start it
+        # again after. Safe here: the worker holds the session lock, so no team job or other
+        # benchmark is using it. A spec that says replace_stack wins.
+        if "replace_stack" in m.benchmarks[job.benchmark].settings:
+            rec["settings"] = {"replace_stack": True, **(rec.get("settings") or {})}
         progress = d / f"progress_{i}.json"
         lq.set_state(m.results, jid, current=job.label(), index=i, progress=None)
 

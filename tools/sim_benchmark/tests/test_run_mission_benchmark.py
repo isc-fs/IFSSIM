@@ -723,6 +723,23 @@ def test_another_stack_is_refused_or_replaced_and_started_again(
     assert kinds[-1] == ["start", "ifssim-dv_pipeline_stack-1"]
 
 
+@pytest.mark.parametrize("during", ["stop", "run"])  # stopping the sim's stack, starting ours
+def test_a_cancel_starts_the_replaced_stack_again(tmp_path, world, monkeypatch, during):
+    fake = FakeDocker()
+    fake.others = ["ifssim-dv_pipeline_stack-1"]
+
+    def cancel(*args, **kw):
+        r = fake(*args, **kw)
+        if args[0] == during and "--rm" not in args:
+            raise KeyboardInterrupt
+        return r
+
+    monkeypatch.setattr(rmb, "docker", cancel)
+    with pytest.raises(KeyboardInterrupt):
+        _run(tmp_path, world, replace_stack=True)
+    assert ["start", "ifssim-dv_pipeline_stack-1"] in [list(c[:2]) for c in fake.calls]
+
+
 def test_a_sim_the_stack_cant_reach_stops_it_before_anything_changes(
     tmp_path, world, docker
 ):
