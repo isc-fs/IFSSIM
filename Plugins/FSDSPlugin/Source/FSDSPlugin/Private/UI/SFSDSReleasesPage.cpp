@@ -185,7 +185,7 @@ void SFSDSReleasesPage::FetchMissing()
 					FString State, On;
 					(*Busy)->TryGetStringField(TEXT("state"), State);
 					(*Busy)->TryGetStringField(TEXT("runner"), On);
-					M.Building = FString::Printf(TEXT("%s on %s: see Jobs."), *State, *On);
+					M.Building = FString::Printf(TEXT("%s on %s: see Jobs on the benchweb."), *State, *On);
 				}
 				if (bCan && Runners->Num() > 0)
 				{
@@ -216,7 +216,7 @@ void SFSDSReleasesPage::Build(const FMissing& M)
 	{
 		TSharedPtr<SFSDSReleasesPage> Self = Weak.Pin();
 		if (!Self.IsValid()) return;
-		Self->BuildNote = Reply.Ok() ? FString::Printf(TEXT("Queued: %s is being built. Follow it in Jobs."), *Tag) : Reply.Error;
+		Self->BuildNote = Reply.Ok() ? FString::Printf(TEXT("Queued: %s is being built. Follow it in Jobs on the benchweb."), *Tag) : Reply.Error;
 		Self->MissingAt = 0.0;
 		Self->Rebuild();
 	});
@@ -378,8 +378,9 @@ void SFSDSReleasesPage::Rebuild()
 	}
 
 	Body->AddSlot().AutoHeight().Padding(0, 14, 0, 6) [ FSDSUi::Text(LOCTEXT("Missing", "Build a missing zip"), 13, FSlateColor(FLinearColor::White), TEXT("Title")) ];
-	Body->AddSlot().AutoHeight() [ FSDSUi::Muted(LOCTEXT("Needs", "Building needs a runner with Unreal Engine 5.8 that is online and has Release builds on (Settings, Benchweb and runner). "
-		"It publishes the zip for the whole team, and downloads the sim's assets only the first time.")) ];
+	Body->AddSlot().AutoHeight() [ FSDSUi::Muted(FText::Format(LOCTEXT("Needs", "Building needs a runner with Unreal Engine 5.8 that is online and has Release builds on ({0}). "
+		"It publishes the zip for the whole team, and downloads the sim's assets only the first time."),
+		PLATFORM_WINDOWS ? LOCTEXT("NeedsHere", "Settings, Benchweb and runner") : LOCTEXT("NeedsThere", "Runners, on the benchweb"))) ];
 	if (!BuildNote.IsEmpty()) Body->AddSlot().AutoHeight().Padding(0, 4) [ FSDSUi::Text(FText::FromString(BuildNote)) ];
 	if (!MissingNote.IsEmpty()) Body->AddSlot().AutoHeight().Padding(0, 4) [ FSDSUi::Muted(FText::FromString(MissingNote)) ];
 	if (bMissingRead && MissingNote.IsEmpty() && !Missing.ContainsByPredicate([](const FMissing& M) { return M.Note.IsEmpty(); }))
@@ -429,7 +430,9 @@ void SFSDSReleasesPage::Rebuild()
 				+ SHorizontalBox::Slot().FillWidth(1.f) [ Cells ]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0) [ SNew(SBox).WidthOverride(120.f) [ Pick ] ];
 		};
+#if PLATFORM_WINDOWS
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 4) [ FSDSUi::Muted(LOCTEXT("Pick", "Pick a release, then use the green button above.")) ];
+#endif
 		Body->AddSlot().AutoHeight()
 		[
 			WithPick(ReleasesUi::Row({ { TEXT("RELEASE"), W }, { TEXT("DATE"), W }, { TEXT("LINUX"), W }, { TEXT("WINDOWS"), W }, { TEXT("MACOS"), W } }, FSDSTheme::Green),
