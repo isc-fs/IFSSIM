@@ -27,6 +27,7 @@
 
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBorder.h"
@@ -292,6 +293,46 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 	{
 		return FSDSUi::LinkButton(Label, MoveTemp(OnClick), 11, false);
 	};
+	// the signed-in name opens what can be done with it
+	const TSharedRef<SMenuAnchor> NameAnchor = SNew(SMenuAnchor)
+		.Placement(MenuPlacement_BelowRightAnchor)
+		.OnGetMenuContent_Lambda([this]() -> TSharedRef<SWidget>
+		{
+			return SNew(SBorder).BorderImage(MenuUi::White()).BorderBackgroundColor(FSDSTheme::Green).Padding(FMargin(16.f, 10.f))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
+				[
+					FSDSUi::LinkButton(LOCTEXT("NameSignOut", "Sign out"),
+						[this]() { FSlateApplication::Get().DismissAllMenus(); if (BenchPage.IsValid()) BenchPage->SignOut(); }, 11, false)
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					FSDSUi::LinkButton(LOCTEXT("NameSettings", "Account and runner settings"),
+						[this]() { FSlateApplication::Get().DismissAllMenus(); Go(EPage::Settings); }, 11, false)
+				]
+			];
+		});
+	const TWeakPtr<SMenuAnchor> WeakName = NameAnchor;
+	NameAnchor->SetContent(
+					Link(TAttribute<FText>::CreateLambda([this]()
+			{
+				if (BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty()) return FText::FromString(BenchPage->BenchwebLogin());
+				if (BenchPage.IsValid() && !BenchPage->SignInCode().IsEmpty())
+					return FText::Format(LOCTEXT("SignInType", "Type {0} on GitHub"), FText::FromString(BenchPage->SignInCode()));
+				if (BenchPage.IsValid() && BenchPage->IsSignInWaiting()) return LOCTEXT("SignInWaiting", "Starting the backend...");
+				if (BenchPage.IsValid() && !BenchPage->SignInError().IsEmpty()) return LOCTEXT("SignInRetry", "Sign-in failed: retry");
+				return LOCTEXT("SignIn", "Sign in with GitHub");
+			}), [this, WeakName]()
+			{
+				if (!BenchPage.IsValid()) return;
+				if (!BenchPage->BenchwebLogin().IsEmpty())
+				{
+					if (const TSharedPtr<SMenuAnchor> M = WeakName.Pin()) M->SetIsOpen(!M->IsOpen(), false);
+					return;
+				}
+				BenchPage->SignInNow();
+			}));
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
@@ -322,20 +363,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 20, 0)
 				[
-					Link(TAttribute<FText>::CreateLambda([this]()
-						{
-							if (BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty()) return FText::FromString(BenchPage->BenchwebLogin());
-							if (BenchPage.IsValid() && !BenchPage->SignInCode().IsEmpty())
-								return FText::Format(LOCTEXT("SignInType", "Type {0} on GitHub"), FText::FromString(BenchPage->SignInCode()));
-							if (BenchPage.IsValid() && BenchPage->IsSignInWaiting()) return LOCTEXT("SignInWaiting", "Starting the backend...");
-							if (BenchPage.IsValid() && !BenchPage->SignInError().IsEmpty()) return LOCTEXT("SignInRetry", "Sign-in failed: retry");
-							return LOCTEXT("SignIn", "Sign in with GitHub");
-						}), [this]()
-						{
-							if (!BenchPage.IsValid()) return;
-							if (!BenchPage->BenchwebLogin().IsEmpty()) { Go(EPage::Settings); return; }
-							BenchPage->SignInNow();
-						})
+					NameAnchor
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
@@ -1252,7 +1280,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 							? LOCTEXT("SettingsWaiting", "Waiting for the backend to start: the GitHub code appears here.")
 							: BenchPage.IsValid() && !BenchPage->SignInError().IsEmpty()
 							? FText::Format(LOCTEXT("SettingsSignInFailed", "Sign-in failed: {0}"), FText::FromString(BenchPage->SignInError()))
-							: LOCTEXT("NotSignedIn", "Not signed in. Sign in to make this PC a runner.");
+							: LOCTEXT("NotSignedIn", "Not signed in.");
 					}), 11)
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
@@ -1271,6 +1299,17 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			]
 		]
 #if PLATFORM_WINDOWS
+		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Runner", "RUNNER")) ]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			FSDSUi::Text(TAttribute<FText>::CreateLambda([this]()
+				{
+					if (BenchPage.IsValid() && BenchPage->BenchwebLogin().IsEmpty())
+						return LOCTEXT("RunnerSignIn", "A runner takes jobs from the benchweb. Sign in with GitHub above to make this PC one.");
+					return FFSDSRunnerSetup::IsRunner() ? LOCTEXT("RunnerIs", "This PC is a runner: it takes jobs from the benchweb.")
+						: LOCTEXT("RunnerIsNot", "A runner takes jobs from the benchweb. This PC isn't one yet.");
+				}), 11)
+		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
 		[
 			SNew(SHorizontalBox)
