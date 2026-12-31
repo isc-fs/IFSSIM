@@ -776,9 +776,34 @@ void FFSDSMenu::StartBackend()
 {
 	const FString Dir = FFSDSStackStarter::FindComposeDir();
 	// a Start or a Rebuild under way brings it up itself
-	if (Dir.IsEmpty() || StackUp != EStackUp::Idle || IsRebuilding() || !FFSDSStackStarter::HasTool(TEXT("docker")))
+	if (StackUp != EStackUp::Idle || IsRebuilding())
 	{
 		WarmSince = 0.0;
+		return;
+	}
+	if (!FFSDSStackStarter::HasTool(TEXT("docker")))
+	{
+		if (Widget) Widget->SetMessage(TEXT("Install Docker Desktop to use the benchweb, jobs and autonomous driving: "
+			"docker.com/products/docker-desktop."), true);
+		WarmSince = 0.0;
+		return;
+	}
+	if (Dir.IsEmpty())
+	{
+		WarmSince = 0.0;
+#if PLATFORM_WINDOWS
+		// offered once a launch, as Start would
+		if (!bCodeOffered && Widget)
+		{
+			bCodeOffered = true;
+			if (!StackStarter.IsValid()) StackStarter = MakeShared<FFSDSStackStarter>();
+			StackUpRequest.Reset();
+			DockerOpenedAt = 0.0;
+			bStackProbe = false;
+			StackUp = EStackUp::NeedRepo;
+			ShowRepoPrompt();
+		}
+#endif
 		return;
 	}
 	if (!Warmer.IsValid()) Warmer = MakeShared<FFSDSStackStarter>();

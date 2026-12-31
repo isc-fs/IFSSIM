@@ -1048,6 +1048,7 @@ bool SFSDSBenchPage::LaunchWorker(FString& Error)
 void SFSDSBenchPage::SignInNow()
 {
 	if (bBwSigning) { FPlatformProcess::LaunchURL(*BwUri, nullptr, nullptr); return; }
+	if (SignInWaitUntil > 0.0) return;
 	bBwOpen = true;   // Launch shows the address and any error too
 	StartSignIn();
 }
@@ -2565,6 +2566,7 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 	if (T >= NextQueue) FetchQueue();
 	if (T >= NextBw) FetchBenchweb();
 	if (bBwSignedIn && T >= NextRunners) FetchRunners();
+	if (SignInWaitUntil > 0.0 && T >= SignInRetryAt) { SignInRetryAt = T + 30.0; StartSignIn(); }
 	if (bBwSigning && T >= NextSignInPoll) PollSignIn();
 	if (T >= NextRig && !bRunner) FetchRig();
 	if (CheckDueAt > 0.0 && T >= CheckDueAt) Check();
@@ -3102,6 +3104,7 @@ void SFSDSBenchPage::PollSignInShown()
 {
 	const double T = FPlatformTime::Seconds();
 	if (IsActive.Get(true)) return;
+	if (SignInWaitUntil > 0.0 && T >= SignInRetryAt) { SignInRetryAt = T + 30.0; StartSignIn(); }
 	if (bBwSigning && T >= NextSignInPoll) PollSignIn();
 	if (T < NextBw) return;
 	FetchBenchweb();
@@ -3213,10 +3216,20 @@ void SFSDSBenchPage::StartSignIn()
 		const TSharedPtr<FJsonObject> O = R.Object();
 		if (!R.Ok() || !O.IsValid())
 		{
-			Self->BwError = R.Reached() ? R.Error : TEXT("the backend isn't running");
+			const double Now = FPlatformTime::Seconds();
+			if (!R.Reached() && (Self->SignInWaitUntil == 0.0 || Now < Self->SignInWaitUntil))
+			{
+				// the sim is starting it: ask again shortly
+				if (Self->SignInWaitUntil == 0.0) Self->SignInWaitUntil = Now + 240.0;
+				Self->SignInRetryAt = Now + 3.0;
+				return;
+			}
+			Self->SignInWaitUntil = 0.0;
+			Self->BwError = R.Reached() ? R.Error : TEXT("the backend didn't start: open Docker Desktop, then try again");
 			Self->RebuildTarget();
 			return;
 		}
+		Self->SignInWaitUntil = 0.0;
 		O->TryGetStringField(TEXT("user_code"), Self->BwUserCode);
 		O->TryGetStringField(TEXT("verification_uri"), Self->BwUri);
 		Self->bBwSigning = true;

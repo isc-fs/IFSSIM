@@ -300,7 +300,7 @@ private:
 	TSharedPtr<FFSDSStackStarter> Warmer;
 	/** 0: not starting the backend. */
 	double WarmSince = 0.0, WarmRetryAt = 0.0;
-	bool bWarmRunning = false, bWarmOpenedDocker = false;
+	bool bWarmRunning = false, bWarmOpenedDocker = false, bCodeOffered = false;
 	FString RebuildStatus;
 	bool bRebuildFailed = false;
 	/** Gone with the menu (Shutdown): the backend's replies check it before touching anything. */

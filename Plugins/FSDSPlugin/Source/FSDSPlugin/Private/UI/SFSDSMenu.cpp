@@ -324,6 +324,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 							if (BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty()) return FText::FromString(BenchPage->BenchwebLogin());
 							if (BenchPage.IsValid() && !BenchPage->SignInCode().IsEmpty())
 								return FText::Format(LOCTEXT("SignInType", "Type {0} on GitHub"), FText::FromString(BenchPage->SignInCode()));
+							if (BenchPage.IsValid() && BenchPage->IsSignInWaiting()) return LOCTEXT("SignInWaiting", "Starting the backend...");
 							if (BenchPage.IsValid() && !BenchPage->SignInError().IsEmpty()) return LOCTEXT("SignInRetry", "Sign-in failed: retry");
 							return LOCTEXT("SignIn", "Sign in with GitHub");
 						}), [this]()
@@ -1244,6 +1245,8 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 							? FText::Format(LOCTEXT("SignedInAs", "Signed in as {0}"), FText::FromString(BenchPage->BenchwebLogin()))
 							: BenchPage.IsValid() && !BenchPage->SignInCode().IsEmpty()
 							? FText::Format(LOCTEXT("SettingsCode", "Type {0} on GitHub, which opened in your browser."), FText::FromString(BenchPage->SignInCode()))
+							: BenchPage.IsValid() && BenchPage->IsSignInWaiting()
+							? LOCTEXT("SettingsWaiting", "Waiting for the backend to start: the GitHub code appears here.")
 							: BenchPage.IsValid() && !BenchPage->SignInError().IsEmpty()
 							? FText::Format(LOCTEXT("SettingsSignInFailed", "Sign-in failed: {0}"), FText::FromString(BenchPage->SignInError()))
 							: LOCTEXT("NotSignedIn", "Not signed in. Sign in to make this PC a runner.");
