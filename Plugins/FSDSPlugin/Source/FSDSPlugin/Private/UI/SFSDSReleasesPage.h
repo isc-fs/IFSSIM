@@ -44,7 +44,7 @@ private:
 	/** A release without a zip for some system, and the runner that could add it. */
 	struct FMissing
 	{
-		FString Tag, Os, Runner, Building;
+		FString Tag, Os, Runner, Building, Note;
 		int32 RunnerId = 0;
 		bool bOld = false;
 	};
@@ -54,6 +54,7 @@ private:
 	TArray<FMissing> Missing;
 	FString MissingNote, BuildNote;
 	double MissingAt = 0.0;
+	bool bMissingRead = false;
 
 	TAttribute<bool> IsActive;
 	TSharedPtr<SVerticalBox> Body;

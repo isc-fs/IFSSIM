@@ -168,10 +168,16 @@ void SFSDSReleasesPage::FetchMissing()
 			{
 				const TSharedPtr<FJsonObject> C = V->AsObject();
 				const TArray<TSharedPtr<FJsonValue>>* Runners = nullptr;
-				if (!C.IsValid() || !C->TryGetArrayField(TEXT("runners"), Runners)) continue;   // has it, or can't be added
+				if (!C.IsValid()) continue;
+				// this system's alone: the others' are on the benchweb
+				FString Label, Why;
+				if (!C->TryGetStringField(TEXT("label"), Label) || Label != FFSDSUpdater::PlatformName()) continue;
+				const bool bCan = C->TryGetArrayField(TEXT("runners"), Runners);
+				if (!bCan && !C->TryGetStringField(TEXT("note"), Why)) continue;   // it has its zip
 				FMissing M;
 				M.Tag = Tag;
-				C->TryGetStringField(TEXT("label"), M.Os);
+				M.Os = Label;
+				M.Note = Why;
 				C->TryGetBoolField(TEXT("old"), M.bOld);
 				const TSharedPtr<FJsonObject>* Busy = nullptr;
 				if (C->TryGetObjectField(TEXT("building"), Busy))
@@ -181,7 +187,7 @@ void SFSDSReleasesPage::FetchMissing()
 					(*Busy)->TryGetStringField(TEXT("runner"), On);
 					M.Building = FString::Printf(TEXT("%s on %s: see Jobs."), *State, *On);
 				}
-				if (Runners->Num() > 0)
+				if (bCan && Runners->Num() > 0)
 				{
 					const TSharedPtr<FJsonObject> First = (*Runners)[0]->AsObject();
 					First->TryGetStringField(TEXT("name"), M.Runner);
@@ -195,6 +201,7 @@ void SFSDSReleasesPage::FetchMissing()
 		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
 		if (O->TryGetArrayField(TEXT("releases"), List))
 			for (const TSharedPtr<FJsonValue>& V : *List) Read(V->AsObject());
+		Self->bMissingRead = true;
 		Self->Rebuild();
 	});
 }
@@ -375,11 +382,18 @@ void SFSDSReleasesPage::Rebuild()
 		"It publishes the zip for the whole team, and downloads the sim's assets only the first time.")) ];
 	if (!BuildNote.IsEmpty()) Body->AddSlot().AutoHeight().Padding(0, 4) [ FSDSUi::Text(FText::FromString(BuildNote)) ];
 	if (!MissingNote.IsEmpty()) Body->AddSlot().AutoHeight().Padding(0, 4) [ FSDSUi::Muted(FText::FromString(MissingNote)) ];
+	if (bMissingRead && MissingNote.IsEmpty() && !Missing.ContainsByPredicate([](const FMissing& M) { return M.Note.IsEmpty(); }))
+	{
+		Body->AddSlot().AutoHeight().Padding(0, 4) [ FSDSUi::Text(FText::Format(LOCTEXT("NothingMissing",
+			"Nothing to build for {0}: the dev build matches dev, and every release that can be built has its zip."),
+			FText::FromString(FFSDSUpdater::PlatformName()))) ];
+	}
 	for (const FMissing& M : Missing)
 	{
 		const FString What = FString::Printf(TEXT("%s · %s: %s"), *M.Tag, *M.Os, M.bOld ? TEXT("older than dev") : TEXT("no zip yet"));
 		TSharedRef<SWidget> Action = SNullWidget::NullWidget;
-		if (!M.Building.IsEmpty()) Action = FSDSUi::Muted(FText::FromString(M.Building));
+		if (!M.Note.IsEmpty()) Action = FSDSUi::Muted(LOCTEXT("TooOld", "from before the build script: it can't be built this way"));
+		else if (!M.Building.IsEmpty()) Action = FSDSUi::Muted(FText::FromString(M.Building));
 		else if (M.RunnerId <= 0) Action = FSDSUi::Muted(LOCTEXT("NoRunner", "No runner can build it now."));
 		else
 		{
