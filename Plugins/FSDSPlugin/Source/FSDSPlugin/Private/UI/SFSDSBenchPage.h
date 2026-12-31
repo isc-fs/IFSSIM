@@ -61,6 +61,14 @@ public:
 	const FString& BenchwebLogin() const { return BwLogin; }
 	const FString& BenchwebUrl() const { return BwUrl; }
 	void OpenSignIn();
+	/** Starts GitHub's sign-in from wherever the button is; while one waits,
+	 *  opens GitHub again. */
+	void SignInNow();
+	/** The code to type on GitHub; empty when no sign-in waits. */
+	FString SignInCode() const { return bBwSigning ? BwUserCode : FString(); }
+	const FString& SignInError() const { return BwError; }
+	/** A sign-in asked for before the backend was up: it goes on by itself. */
+	bool IsSignInWaiting() const { return SignInWaitUntil > 0.0; }
 	void SignOut();
 	/** Keeps the sign-in current while another page shows: Slate runs no timer of a page that isn't drawn. */
 	void PollSignInShown();
@@ -309,6 +317,7 @@ private:
 
 	// the benchweb: sign-in, runners
 	bool bBwKnown = false, bBwSignedIn = false, bBwSigning = false, bBwOpen = false;
+	double SignInWaitUntil = 0.0, SignInRetryAt = 0.0;
 	FString BwUrl, BwLogin, BwError, BwUserCode, BwUri;
 	static constexpr const TCHAR* TeamBenchweb = TEXT("https://benchweb.iscracingteam.com");
 	FString BwUrlText = TeamBenchweb;

@@ -1045,6 +1045,14 @@ bool SFSDSBenchPage::LaunchWorker(FString& Error)
 	return true;
 }
 
+void SFSDSBenchPage::SignInNow()
+{
+	if (bBwSigning) { FPlatformProcess::LaunchURL(*BwUri, nullptr, nullptr); return; }
+	if (SignInWaitUntil > 0.0) return;
+	bBwOpen = true;   // Launch shows the address and any error too
+	StartSignIn();
+}
+
 void SFSDSBenchPage::OpenSignIn()
 {
 	Tab = 0;
@@ -2558,6 +2566,7 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 	if (T >= NextQueue) FetchQueue();
 	if (T >= NextBw) FetchBenchweb();
 	if (bBwSignedIn && T >= NextRunners) FetchRunners();
+	if (SignInWaitUntil > 0.0 && T >= SignInRetryAt) { SignInRetryAt = T + 30.0; StartSignIn(); }
 	if (bBwSigning && T >= NextSignInPoll) PollSignIn();
 	if (T >= NextRig && !bRunner) FetchRig();
 	if (CheckDueAt > 0.0 && T >= CheckDueAt) Check();
@@ -2568,7 +2577,7 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 FString SFSDSBenchPage::Unreachable(const FString& What, const FFSDSMcReply& R) const
 {
 	return R.Reached() ? FString::Printf(TEXT("%s: %s"), *What, *R.Error)
-		: TEXT("Mission Control's backend isn't running: Settings, Rebuild pipeline, starts it.");
+		: TEXT("Mission Control's backend isn't up yet. The sim starts it by itself, which needs Docker Desktop and the team's code.");
 }
 
 void SFSDSBenchPage::FetchPresets()
@@ -3094,7 +3103,10 @@ void SFSDSBenchPage::PickTarget(int32 Id)
 void SFSDSBenchPage::PollSignInShown()
 {
 	const double T = FPlatformTime::Seconds();
-	if (IsActive.Get(true) || T < NextBw) return;
+	if (IsActive.Get(true)) return;
+	if (SignInWaitUntil > 0.0 && T >= SignInRetryAt) { SignInRetryAt = T + 30.0; StartSignIn(); }
+	if (bBwSigning && T >= NextSignInPoll) PollSignIn();
+	if (T < NextBw) return;
 	FetchBenchweb();
 	NextBw = T + 30.0;
 }
@@ -3204,10 +3216,20 @@ void SFSDSBenchPage::StartSignIn()
 		const TSharedPtr<FJsonObject> O = R.Object();
 		if (!R.Ok() || !O.IsValid())
 		{
-			Self->BwError = R.Reached() ? R.Error : TEXT("the backend isn't running");
+			const double Now = FPlatformTime::Seconds();
+			if (!R.Reached() && (Self->SignInWaitUntil == 0.0 || Now < Self->SignInWaitUntil))
+			{
+				// the sim is starting it: ask again shortly
+				if (Self->SignInWaitUntil == 0.0) Self->SignInWaitUntil = Now + 240.0;
+				Self->SignInRetryAt = Now + 3.0;
+				return;
+			}
+			Self->SignInWaitUntil = 0.0;
+			Self->BwError = R.Reached() ? R.Error : TEXT("the backend didn't start: open Docker Desktop, then try again");
 			Self->RebuildTarget();
 			return;
 		}
+		Self->SignInWaitUntil = 0.0;
 		O->TryGetStringField(TEXT("user_code"), Self->BwUserCode);
 		O->TryGetStringField(TEXT("verification_uri"), Self->BwUri);
 		Self->bBwSigning = true;

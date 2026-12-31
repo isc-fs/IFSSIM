@@ -128,6 +128,8 @@ private:
 
 	EScreen Screen = EScreen::Main;
 	EPage Page = EPage::Launch;
+	/** Settings: 0 the sim, 1 the benchweb and runner. */
+	int32 SettingsTab = 0;
 
 	TArray<FFSDSMenuTrack> Tracks;
 	TArray<FSDSVenue::FVenueRef> Venues;

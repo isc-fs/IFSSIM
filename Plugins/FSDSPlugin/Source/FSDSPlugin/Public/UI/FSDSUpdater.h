@@ -48,6 +48,8 @@ public:
 	void Check(bool bInteractive);
 	/** Download the newer build, then hand over to the helper and quit. */
 	void Update();
+	/** Download and install that release, whether newer than this one or not. */
+	void Install(const FString& Tag);
 	bool CanRollBack() const;
 
 	// --- the stack in step with the sim ---------------------------------
@@ -75,6 +77,10 @@ public:
 
 	EState GetState() const { return State; }
 	bool HasUpdate() const { return State == EState::Available; }
+	/** The channel's newest build is another one, though not newer than this:
+	 *  Update() installs it too. */
+	bool CanSwitch() const { return State == EState::UpToDate && bOtherBuild; }
+	FString FoundTag() const { return Found.Tag; }
 	/** This build, as shown in Settings. */
 	FString CurrentText() const;
 	/** What the updater is doing or found. */
@@ -137,6 +143,7 @@ private:
 	FString ZipPath;
 	/** How the last update or rollback went, shown with the first check. */
 	FString Note;
+	bool bOtherBuild = false;
 
 	/** The git helper (stack.ps1): Mode check prints JSON, apply moves the code. */
 	bool RunStackHelper(const FString& Mode, bool bFetch, bool bPipeline);

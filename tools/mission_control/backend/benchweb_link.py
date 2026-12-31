@@ -328,6 +328,48 @@ def remove_runner(rid: int) -> dict[str, bool]:
     return {"removed": True}
 
 
+def runner_settings(rid: int) -> dict[str, Any]:
+    """Who may use a runner, what it takes, and which of those it is ready for."""
+    c = client()
+    try:
+        rs = _call(c.get, "/api/web/runners")
+    finally:
+        c.close()
+    for r in rs:
+        if r.get("id") == rid:
+            return {"access": r.get("access"), "offers": list(r.get("offers") or []), "job_types": r.get("job_types") or {}}
+    raise LinkError("the benchweb doesn't list this runner", 404)
+
+
+def set_runner_settings(rid: int, access: str, job_types: list[str]) -> dict[str, Any]:
+    c = client()
+    try:
+        _call(c.request, "PATCH", f"/api/runners/{rid}", json={"access": access, "job_types": job_types})
+    finally:
+        c.close()
+    return {"access": access, "offers": job_types}
+
+
+def releases_page() -> dict[str, Any]:
+    """The benchweb's Releases page: every release's zips, and the runners that could add one."""
+    c = client()
+    try:
+        return _call(c.get, "/api/web/releases")
+    finally:
+        c.close()
+
+
+def build_release(tag: str, rid: int) -> dict[str, Any]:
+    """A release_build job: the runner builds the tag and publishes its OS's zip."""
+    c = client()
+    try:
+        job = _call(c.post, "/api/jobs",
+                    {"type": "release_build", "runner_id": rid, "spec": {"tag": tag}, "code": {}, "label": ""})
+    finally:
+        c.close()
+    return {"id": job["id"]}
+
+
 # ------------------------------------------------------------------ runners
 def runner_view(r: dict[str, Any], now: float | None = None) -> dict[str, Any]:
     """A runner as the page draws its target: what ``/api/web/runners`` says, with ``known`` and
@@ -352,6 +394,7 @@ def runner_view(r: dict[str, Any], now: float | None = None) -> dict[str, Any]:
         "online": bool(r.get("online")),
         "paused": bool(r.get("paused")),
         "may_launch": bool(r.get("may_launch", True)),
+        "access": r.get("access"),
         "offers": list(r.get("offers") or []),
         "busy": r.get("busy"),
         "queued": r.get("queued", 0),

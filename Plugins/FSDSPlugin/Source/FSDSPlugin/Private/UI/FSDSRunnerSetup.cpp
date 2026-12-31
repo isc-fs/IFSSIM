@@ -52,6 +52,7 @@ bool FFSDSRunnerSetup::IsRunner()
 void FFSDSRunnerSetup::Install(const TSharedPtr<FFSDSMissionControlClient>& Client)
 {
 	if (bBusy || !Client.IsValid()) return;
+	ApplyWith = Client;
 	bBusy = true;
 	bFailed = bRemoving = bOpenedGitHub = false;
 	Note = TEXT("Asking the benchweb for an install line...");
@@ -69,7 +70,14 @@ void FFSDSRunnerSetup::Install(const TSharedPtr<FFSDSMissionControlClient>& Clie
 		const FString Url = RunnerSetup::Match(TEXT("'(https?://[^']+)'"), Line);
 		if (Url.IsEmpty()) { Done(TEXT("The benchweb's install line isn't one this sim knows."), true); return; }
 		FPlatformMisc::SetEnvironmentVar(TEXT("IFS_INSTALL_URL"), *Url);
-		Run(TEXT("powershell -NoProfile -NonInteractive -Command \"irm $env:IFS_INSTALL_URL | iex\""));
+		// Then the agent's logon task runs without a console window: one that
+		// stays open reads as unfinished, and closing it stops the runner.
+		Run(TEXT("powershell -NoProfile -NonInteractive -Command \"irm $env:IFS_INSTALL_URL | iex; try { "
+			"$e = Join-Path $HOME '.local\\bin\\ifs-runner.exe'; "
+			"Set-ScheduledTask -TaskName ifs-runner -Action (New-ScheduledTaskAction -Execute conhost.exe "
+			"-Argument ('--headless ' + [char]34 + $e + [char]34 + ' run')) | Out-Null; "
+			"Stop-ScheduledTask -TaskName ifs-runner; taskkill /IM ifs-runner.exe /T /F | Out-Null; "
+			"Start-ScheduledTask -TaskName ifs-runner } catch { Write-Output $_ }\""));
 		FPlatformMisc::SetEnvironmentVar(TEXT("IFS_INSTALL_URL"), TEXT(""));
 	});
 }
@@ -92,6 +100,76 @@ void FFSDSRunnerSetup::Remove(const TSharedPtr<FFSDSMissionControlClient>& Clien
 	{
 		if (!R.Ok()) { Done(R.Reached() ? R.Error : FString(TEXT("Mission Control's backend isn't running")), true); return; }
 		Uninstall();
+	});
+}
+
+namespace RunnerSetup
+{
+	static const TCHAR* const Jobs[FFSDSRunnerSetup::NumJobs] = { TEXT("benchmark"), TEXT("vhil_suite"), TEXT("release_build") };
+}
+
+void FFSDSRunnerSetup::SetForTeam(const TSharedPtr<FFSDSMissionControlClient>& Client, bool bInTeam)
+{
+	bTeam = bInTeam;
+	Apply(Client);
+}
+
+void FFSDSRunnerSetup::SetTakes(const TSharedPtr<FFSDSMissionControlClient>& Client, int32 Job, bool bTake)
+{
+	bTakes[Job] = bTake;
+	Apply(Client);
+}
+
+void FFSDSRunnerSetup::Apply(const TSharedPtr<FFSDSMissionControlClient>& Client)
+{
+	const int32 Id = RunnerSetup::RunnerId();
+	if (Id <= 0 || !Client.IsValid()) return;   // applied once registered
+	const TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("access"), bTeam ? TEXT("team") : TEXT("owner"));
+	TArray<TSharedPtr<FJsonValue>> Types;
+	for (int32 i = 0; i < NumJobs; ++i)
+		if (bTakes[i]) Types.Add(MakeShared<FJsonValueString>(RunnerSetup::Jobs[i]));
+	Body->SetArrayField(TEXT("job_types"), Types);
+	Client->Post(FString::Printf(TEXT("/api/bench/benchweb/runners/%d/settings"), Id), Body, [this, Client](const FFSDSMcReply& R)
+	{
+		if (R.Ok())
+		{
+			bFailed = false;
+			Refresh(Client);
+			return;
+		}
+		Note = R.Reached() ? R.Error : FString(TEXT("Mission Control's backend isn't running"));
+		bFailed = true;
+		Refresh(Client);   // back to what the benchweb has
+	});
+}
+
+void FFSDSRunnerSetup::Refresh(const TSharedPtr<FFSDSMissionControlClient>& Client)
+{
+	const int32 Id = RunnerSetup::RunnerId();
+	if (Id <= 0 || bBusy || !Client.IsValid()) return;
+	Client->Get(FString::Printf(TEXT("/api/bench/benchweb/runners/%d/settings"), Id), [this](const FFSDSMcReply& R)
+	{
+		const TSharedPtr<FJsonObject> O = R.Object();
+		FString Access;
+		const TArray<TSharedPtr<FJsonValue>>* Offers = nullptr;
+		if (!R.Ok() || !O.IsValid() || !O->TryGetStringField(TEXT("access"), Access) || !O->TryGetArrayField(TEXT("offers"), Offers)) return;
+		bTeam = Access == TEXT("team");
+		for (int32 i = 0; i < NumJobs; ++i)
+			bTakes[i] = Offers->ContainsByPredicate([i](const TSharedPtr<FJsonValue>& V) { return V->AsString() == RunnerSetup::Jobs[i]; });
+		Missing.Reset();
+		const TSharedPtr<FJsonObject>* Ready = nullptr;
+		if (!O->TryGetObjectField(TEXT("job_types"), Ready)) return;
+		for (int32 i = 0; i < NumJobs; ++i)
+		{
+			const TSharedPtr<FJsonObject>* One = nullptr;
+			FString Status, Reason;
+			if (!bTakes[i] || !(*Ready)->TryGetObjectField(RunnerSetup::Jobs[i], One)) continue;
+			(*One)->TryGetStringField(TEXT("status"), Status);
+			(*One)->TryGetStringField(TEXT("reason"), Reason);
+			if (Status != TEXT("ready") && !Reason.IsEmpty())
+				Missing += FString::Printf(TEXT("%s%s can't run here yet: %s"), Missing.IsEmpty() ? TEXT("") : TEXT("\n"), RunnerSetup::Jobs[i], *Reason);
+		}
 	});
 }
 
@@ -125,7 +203,9 @@ bool FFSDSRunnerSetup::Tick(float)
 	{
 		if (bRemoving) IFileManager::Get().Delete(*RunnerSetup::ConfigFile());
 		Done(bRemoving ? TEXT("This PC is no longer a runner.")
-			: TEXT("This PC is now a runner that only you can send jobs to."), false);
+			: TEXT("Ready: this PC is a runner that only you can send jobs to. It runs in the background, with nothing to keep open."), false);
+		// the installer registers it for its owner alone
+		if (!bRemoving && (bTeam || !bTakes[0] || bTakes[1] || bTakes[2])) Apply(ApplyWith);
 		return false;
 	}
 	// The script says why as "stopped: ..." (Python or Git missing, already a runner).

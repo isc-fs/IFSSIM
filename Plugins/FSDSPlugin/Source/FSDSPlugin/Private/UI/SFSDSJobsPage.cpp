@@ -168,7 +168,7 @@ void SFSDSJobsPage::FetchQueue()
 			{
 				Self->Note = FFSDSStackStarter::FindComposeDir().IsEmpty()
 					? TEXT("Mission Control's backend isn't running, and the team's code isn't on this PC: Start with Autonomous offers to get it.")
-					: TEXT("Mission Control's backend isn't running: Settings, Rebuild pipeline starts it.");
+					: TEXT("Mission Control's backend isn't up yet: the sim is starting it.");
 				Self->bNoteError = true;
 				Self->Rebuild();
 			}

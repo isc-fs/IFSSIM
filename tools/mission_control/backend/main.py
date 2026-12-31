@@ -1841,6 +1841,28 @@ def benchweb_runner_remove(rid: int):
     return _benchweb_call(_benchweb.remove_runner, rid)
 
 
+@app.get("/api/bench/benchweb/runners/{rid}/settings")
+def benchweb_runner_settings(rid: int):
+    return _benchweb_call(_benchweb.runner_settings, rid)
+
+
+@app.post("/api/bench/benchweb/runners/{rid}/settings", dependencies=[Depends(require_api_key)])
+def benchweb_runner_set_settings(rid: int, body: dict):
+    access = "team" if body.get("access") == "team" else "owner"
+    jobs = [j for j in ("benchmark", "vhil_suite", "release_build") if j in (body.get("job_types") or [])]
+    return _benchweb_call(_benchweb.set_runner_settings, rid, access, jobs)
+
+
+@app.get("/api/bench/benchweb/releases")
+def benchweb_releases():
+    return _benchweb_call(_benchweb.releases_page)
+
+
+@app.post("/api/bench/benchweb/releases/build", dependencies=[Depends(require_api_key)])
+def benchweb_release_build(body: dict):
+    return _benchweb_call(_benchweb.build_release, str(body.get("tag") or ""), int(body.get("runner_id") or 0))
+
+
 @app.get("/api/bench/benchweb/runners")
 def benchweb_runners():
     """The benchweb's runners with their capabilities as rig parts, for the Target choice."""

@@ -27,6 +27,7 @@
 
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBorder.h"
@@ -206,6 +207,9 @@ void SFSDSMenu::Go(EPage InPage)
 	Page = InPage;
 	// The code may have been fetched since Settings was built.
 	if (InPage == EPage::Settings) RepoShown = FFSDSStackStarter::FindComposeDir();
+#if PLATFORM_WINDOWS
+	if (InPage == EPage::Settings) FFSDSRunnerSetup::Get().Refresh(Client);
+#endif
 	// Tracks may have come or gone outside the menu (Mission Control,
 	// envgen, a file manager): read the folders again.
 	if (InPage == EPage::Drive || InPage == EPage::Editor) OnTracksChanged.ExecuteIfBound();
@@ -289,6 +293,46 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 	{
 		return FSDSUi::LinkButton(Label, MoveTemp(OnClick), 11, false);
 	};
+	// the signed-in name opens what can be done with it
+	const TSharedRef<SMenuAnchor> NameAnchor = SNew(SMenuAnchor)
+		.Placement(MenuPlacement_BelowRightAnchor)
+		.OnGetMenuContent_Lambda([this]() -> TSharedRef<SWidget>
+		{
+			return SNew(SBorder).BorderImage(MenuUi::White()).BorderBackgroundColor(FSDSTheme::Green).Padding(FMargin(16.f, 10.f))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
+				[
+					FSDSUi::LinkButton(LOCTEXT("NameSignOut", "Sign out"),
+						[this]() { FSlateApplication::Get().DismissAllMenus(); if (BenchPage.IsValid()) BenchPage->SignOut(); }, 11, false)
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					FSDSUi::LinkButton(LOCTEXT("NameSettings", "Account and runner settings"),
+						[this]() { FSlateApplication::Get().DismissAllMenus(); SettingsTab = 1; Go(EPage::Settings); }, 11, false)
+				]
+			];
+		});
+	const TWeakPtr<SMenuAnchor> WeakName = NameAnchor;
+	NameAnchor->SetContent(
+					Link(TAttribute<FText>::CreateLambda([this]()
+			{
+				if (BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty()) return FText::FromString(BenchPage->BenchwebLogin());
+				if (BenchPage.IsValid() && !BenchPage->SignInCode().IsEmpty())
+					return FText::Format(LOCTEXT("SignInType", "Type {0} on GitHub"), FText::FromString(BenchPage->SignInCode()));
+				if (BenchPage.IsValid() && BenchPage->IsSignInWaiting()) return LOCTEXT("SignInWaiting", "Starting the backend...");
+				if (BenchPage.IsValid() && !BenchPage->SignInError().IsEmpty()) return LOCTEXT("SignInRetry", "Sign-in failed: retry");
+				return LOCTEXT("SignIn", "Sign in with GitHub");
+			}), [this, WeakName]()
+			{
+				if (!BenchPage.IsValid()) return;
+				if (!BenchPage->BenchwebLogin().IsEmpty())
+				{
+					if (const TSharedPtr<SMenuAnchor> M = WeakName.Pin()) M->SetIsOpen(!M->IsOpen(), true);
+					return;
+				}
+				BenchPage->SignInNow();
+			}));
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
@@ -319,17 +363,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 20, 0)
 				[
-					Link(TAttribute<FText>::CreateLambda([this]()
-						{
-							return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty()
-								? FText::FromString(BenchPage->BenchwebLogin()) : LOCTEXT("SignIn", "Sign in");
-						}), [this]()
-						{
-							if (!BenchPage.IsValid()) return;
-							if (!BenchPage->BenchwebLogin().IsEmpty()) { Go(EPage::Settings); return; }
-							Go(EPage::Launch);
-							BenchPage->OpenSignIn();
-						})
+					NameAnchor
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
@@ -468,6 +502,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 			+ SWidgetSwitcher::Slot()
 			[
 				SNew(SFSDSReleasesPage)
+				.Client(Client)
 				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Releases; })
 			]
 			+ SWidgetSwitcher::Slot() [ BuildSettingsPage() ]
@@ -1230,6 +1265,8 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 				"builds the pipeline and the backend from your code (seconds to minutes) and restarts them."))
 			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
 		]
+		;
+	TSharedRef<SVerticalBox> Account = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Benchweb", "BENCHWEB")) ]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
@@ -1240,8 +1277,21 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 					{
 						return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty()
 							? FText::Format(LOCTEXT("SignedInAs", "Signed in as {0}"), FText::FromString(BenchPage->BenchwebLogin()))
-							: LOCTEXT("NotSignedIn", "Not signed in: sign in from the top bar.");
+							: BenchPage.IsValid() && !BenchPage->SignInCode().IsEmpty()
+							? FText::Format(LOCTEXT("SettingsCode", "Type {0} on GitHub, which opened in your browser."), FText::FromString(BenchPage->SignInCode()))
+							: BenchPage.IsValid() && BenchPage->IsSignInWaiting()
+							? LOCTEXT("SettingsWaiting", "Waiting for the backend to start: the GitHub code appears here.")
+							: BenchPage.IsValid() && !BenchPage->SignInError().IsEmpty()
+							? FText::Format(LOCTEXT("SettingsSignInFailed", "Sign-in failed: {0}"), FText::FromString(BenchPage->SignInError()))
+							: LOCTEXT("NotSignedIn", "Not signed in.");
 					}), 11)
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SBox).Visibility_Lambda([this]() { return BenchPage.IsValid() && BenchPage->BenchwebLogin().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+				[
+					FSDSUi::Button(LOCTEXT("SettingsSignIn", "Sign in with GitHub"), FSDSUi::EKind::Plain, [this]() { if (BenchPage.IsValid()) BenchPage->SignInNow(); })
+				]
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
@@ -1252,6 +1302,66 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			]
 		]
 #if PLATFORM_WINDOWS
+		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Runner", "RUNNER")) ]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			FSDSUi::Text(TAttribute<FText>::CreateLambda([this]()
+				{
+					if (BenchPage.IsValid() && BenchPage->BenchwebLogin().IsEmpty())
+						return LOCTEXT("RunnerSignIn", "A runner takes jobs from the benchweb. Sign in with GitHub above to make this PC one.");
+					return FFSDSRunnerSetup::IsRunner() ? LOCTEXT("RunnerIs", "This PC is a runner: it takes jobs from the benchweb.")
+						: LOCTEXT("RunnerIsNot", "A runner takes jobs from the benchweb. This PC isn't one yet.");
+				}), 11)
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			.Visibility_Lambda([this]() { return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)
+			[
+				FSDSUi::Text(LOCTEXT("RunnerWho", "Who can send jobs to this PC as a runner:"), 11)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+			[
+				MakeChoice(LOCTEXT("RunnerOwner", "Only me"), []() { return !FFSDSRunnerSetup::Get().ForTeam(); },
+					[this]() { FFSDSRunnerSetup::Get().SetForTeam(Client, false); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				MakeChoice(LOCTEXT("RunnerTeam", "The whole team"), []() { return FFSDSRunnerSetup::Get().ForTeam(); },
+					[this]() { FFSDSRunnerSetup::Get().SetForTeam(Client, true); })
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			.Visibility_Lambda([this]() { return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)
+			[
+				FSDSUi::Text(LOCTEXT("RunnerWhat", "What it does (click to turn on or off):"), 11)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+			[
+				MakeChoice(LOCTEXT("JobBench", "Benchmarks"), []() { return FFSDSRunnerSetup::Get().Takes(0); },
+					[this]() { FFSDSRunnerSetup::Get().SetTakes(Client, 0, !FFSDSRunnerSetup::Get().Takes(0)); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+			[
+				MakeChoice(LOCTEXT("JobVhil", "VHIL suite"), []() { return FFSDSRunnerSetup::Get().Takes(1); },
+					[this]() { FFSDSRunnerSetup::Get().SetTakes(Client, 1, !FFSDSRunnerSetup::Get().Takes(1)); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				MakeChoice(LOCTEXT("JobRelease", "Release builds"), []() { return FFSDSRunnerSetup::Get().Takes(2); },
+					[this]() { FFSDSRunnerSetup::Get().SetTakes(Client, 2, !FFSDSRunnerSetup::Get().Takes(2)); })
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+		[
+			SNew(STextBlock)
+			.Text_Lambda([]() { return FText::FromString(FFSDSRunnerSetup::IsRunner() ? FFSDSRunnerSetup::Get().NotReady() : FString()); })
+			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
+		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
 		[
 			SNew(SHorizontalBox)
@@ -1278,6 +1388,8 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			]
 		]
 #endif
+		;
+	TSharedRef<SVerticalBox> Rest = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Controls", "CONTROLS")) ]
 		+ SVerticalBox::Slot().AutoHeight() [ Keys ]
 		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Config", "CONFIGURATION")) ]
@@ -1292,14 +1404,42 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 	// Taller than a 900-pixel window: without the scroll the last sections are out of reach.
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight() [ FSDSUi::Title(LOCTEXT("SettingsTitle", "Settings")) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+			[
+				MakeChoice(LOCTEXT("TabSim", "Sim"), [this]() { return SettingsTab == 0; }, [this]() { SettingsTab = 0; })
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				MakeChoice(LOCTEXT("TabAccount", "Benchweb and runner"), [this]() { return SettingsTab == 1; }, [this]() { SettingsTab = 1; })
+			]
+		]
 		+ SVerticalBox::Slot().FillHeight(1.f)
 		[
 			SNew(SScrollBox)
 			+ SScrollBox::Slot()
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 36, 0) [ Left ]
-				+ SHorizontalBox::Slot().FillWidth(1.f) [ Right ]
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					.Visibility_Lambda([this]() { return SettingsTab == 0 ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 36, 0) [ Left ]
+					+ SHorizontalBox::Slot().FillWidth(1.f)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight() [ Right ]
+						+ SVerticalBox::Slot().AutoHeight() [ Rest ]
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SBox)
+					.Visibility_Lambda([this]() { return SettingsTab == 1 ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+					[ Account ]
+				]
 			]
 		];
 }

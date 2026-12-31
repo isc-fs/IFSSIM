@@ -85,6 +85,10 @@ FString FFSDSStackStarter::FindComposeDir()
 	const FString Saved = SavedRepoDir();
 	if (HasCompose(Saved)) return Saved;
 
+	// where Get the team's code puts it, when the saved setting is gone
+	const FString Suggested = SuggestedRepoDir();
+	if (HasCompose(Suggested)) return Suggested;
+
 	for (const FString& From : { FPaths::ProjectDir(), FPaths::GetPath(S.LoadedFromPath),
 		FPaths::LaunchDir(), FString(FPlatformProcess::BaseDir()) })
 	{
