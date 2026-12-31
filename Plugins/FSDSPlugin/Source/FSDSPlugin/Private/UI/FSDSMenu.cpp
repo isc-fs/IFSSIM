@@ -605,7 +605,8 @@ void FFSDSMenu::StartPipelineContainer(TFunction<void()> Then)
 {
 	if (!StackStarter.IsValid()) StackStarter = MakeShared<FFSDSStackStarter>();
 	FString Error;
-	if (!FFSDSStackStarter::HasTool(TEXT("docker"))
+	// a warm-up already has a compose running, and two at once trip over each other
+	if (WarmSince > 0.0 || !FFSDSStackStarter::HasTool(TEXT("docker"))
 		|| !StackStarter->Run(ComposeDir, TEXT("docker compose up -d --no-recreate dv_pipeline_stack"), Error))
 	{
 		Then();
