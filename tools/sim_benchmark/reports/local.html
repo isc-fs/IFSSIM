@@ -45,9 +45,12 @@ function map(d) {
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const ext = Math.max(x1 - x0, y1 - y0, 10), pad = ext * 0.06, r = ext * 0.007;
   const svg = s("svg", { viewBox: `${x0 - pad} ${-(y1 + pad)} ${x1 - x0 + 2 * pad} ${y1 - y0 + 2 * pad}`, class: "map", role: "img", "aria-label": "track map: cones and the driven path" });
-  for (const [x, y, c] of d.cones) svg.append(s("circle", { cx: x, cy: -y, r, fill: CONES[c] || CONES[3] }));
+  // cones at their real size (FS: 228 mm base, large orange 285 mm); the outline, in screen pixels, keeps them visible
+  for (const [x, y, c] of d.cones) svg.append(s("circle", { cx: x, cy: -y, r: c === 2 ? 0.1425 : 0.114, fill: CONES[c] || CONES[3],
+    stroke: CONES[c] || CONES[3], "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }));
   if (d.path.length > 1) {
-    svg.append(s("polyline", { points: d.path.map(([x, y]) => `${x},${-y}`).join(" "), fill: "none", stroke: "currentColor", "stroke-width": r * 0.9 }));
+    svg.append(s("polyline", { points: d.path.map(([x, y]) => `${x},${-y}`).join(" "), fill: "none", stroke: "currentColor", "stroke-width": 1.2,
+      "vector-effect": "non-scaling-stroke", "stroke-linejoin": "round" }));
     const a = d.path[0], b = d.path[d.path.length - 1];
     svg.append(s("circle", { cx: a[0], cy: -a[1], r: r * 2.2, fill: "var(--ok)" }), s("circle", { cx: b[0], cy: -b[1], r: r * 2.2, fill: "var(--bad)" }));
   }

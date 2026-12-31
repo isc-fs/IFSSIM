@@ -1358,3 +1358,12 @@ def test_another_jobs_runs_of_the_same_commit_are_not_overwritten(tmp_path):
     assert rmb._code_folder(tmp_path, "abc1234", {"batch_id": "20260101_000000_1_aaaa"}) == "abc1234"
     assert rmb._code_folder(tmp_path, "abc1234", {"batch_id": "20260102_000000_2_bbbb"}) == "abc1234-bbbb"
     assert rmb._code_folder(tmp_path, "abc1234", {}) == "abc1234"  # a run by hand
+
+
+def test_the_position_is_read_between_the_referee_polls(tmp_path, monkeypatch):
+    monkeypatch.setattr(rmb, "SAMPLE_S", 0.01)
+    monkeypatch.setattr(rmb, "FINE_POLL_S", 0.1)
+    world = FakeWorld(never_finishes=True)
+    _run(tmp_path, world, timeout_s=0.5, poll_s=0.1)
+    reads = [c.split(" ")[1] for c in world.calls if c.startswith("GET /api/")]
+    assert reads.count("/api/vehicle/state") > 2 * reads.count("/api/event/state")

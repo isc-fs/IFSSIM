@@ -14,6 +14,9 @@ shipping pipeline, documentation.
 
 ### Fixed
 
+- **The results' track map no longer shows the path over cones it cleared:** a mission benchmark reads the car's
+  position every 0.1 s (was 1 s after the first minute), the map keeps a point every 0.5 m or so (was 600 per run),
+  and draws cones at their real size with a thin path.
 - **No pause while the pipeline drives:** a paused sim made the pipeline see `/dv/status` stale and latch EBS. "Pause
   the sim" (the box over a run), the Tab panel's Pause and the backend's `/api/sim/pause` now refuse it, and Esc no
   longer pauses a run whose car a session started elsewhere is driving. Resume is always allowed.
