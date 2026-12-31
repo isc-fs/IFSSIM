@@ -670,6 +670,9 @@ void FFSDSUpdater::HandOver(const FString& Sha256)
 
 bool FFSDSUpdater::RunStackHelper(const FString& Mode, bool bFetch, bool bPipeline)
 {
+#if !PLATFORM_WINDOWS
+	return false;   // the helper is PowerShell: elsewhere Settings shows no comparison
+#else
 	static const TCHAR* Script = TEXT(R"PS(param([string]$Mode, [string]$Repo, [string]$Commit, [switch]$Fetch, [switch]$MovePipeline)
 $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $Repo
@@ -722,6 +725,7 @@ Write-Output ('STACK ' + ($r | ConvertTo-Json -Compress))
 	if (!StackProc.IsValid()) StackProc = MakeShared<FFSDSStackStarter>();
 	FString Error;
 	return StackProc->Run(StackRepo, Cmd, Error);
+#endif
 }
 
 void FFSDSUpdater::CheckStack(bool bFetch)
