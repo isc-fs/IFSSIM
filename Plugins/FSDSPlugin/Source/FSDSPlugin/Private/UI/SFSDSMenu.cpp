@@ -9,6 +9,7 @@
 #include "UI/SFSDSLogsPage.h"
 #include "UI/SFSDSJobsPage.h"
 #include "UI/SFSDSReleasesPage.h"
+#include "UI/SFSDSReportsPage.h"
 #include "UI/SFSDSRunnersPage.h"
 #include "UI/FSDSWidgets.h"
 #include "UI/FSDSGraphics.h"
@@ -221,7 +222,7 @@ bool SFSDSMenu::InGroup(EPage Tab) const
 	switch (Tab)
 	{
 	case EPage::Launch: return Page == EPage::Launch || Page == EPage::Drive || Page == EPage::Editor;
-	case EPage::Jobs:   return Page == EPage::Jobs || Page == EPage::Bags || Page == EPage::Logs;
+	case EPage::Jobs:   return Page == EPage::Jobs || Page == EPage::Reports || Page == EPage::Bags || Page == EPage::Logs;
 	default:            return Page == Tab;
 	}
 }
@@ -460,7 +461,8 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(28, 0)
 		[
-			SubRow(EPage::Jobs, { { LOCTEXT("SubJobs", "Jobs"), EPage::Jobs }, { LOCTEXT("SubBags", "Drives and bags"), EPage::Bags },
+			SubRow(EPage::Jobs, { { LOCTEXT("SubJobs", "Jobs"), EPage::Jobs }, { LOCTEXT("SubReports", "Reports"), EPage::Reports },
+				{ LOCTEXT("SubBags", "Drives and bags"), EPage::Bags },
 				{ LOCTEXT("SubLogs", "Stack logs"), EPage::Logs } })
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f).Padding(28, 6, 28, 20)
@@ -514,6 +516,12 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 				.Client(Client)
 				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Runners; })
 				.OnThisPc_Lambda([this]() { SettingsTab = 1; Go(EPage::Settings); })
+			]
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SFSDSReportsPage)
+				.Client(Client)
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Reports; })
 			]
 		]
 	];

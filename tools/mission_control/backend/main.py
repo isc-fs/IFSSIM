@@ -1868,6 +1868,11 @@ def benchweb_runner_edit(rid: int, body: dict):
     return _benchweb_call(_benchweb.edit_runner, rid, fields)
 
 
+@app.get("/api/bench/benchweb/reports")
+def benchweb_reports():
+    return _benchweb_call(_benchweb.reports_page)
+
+
 @app.get("/api/bench/benchweb/releases")
 def benchweb_releases():
     return _benchweb_call(_benchweb.releases_page)

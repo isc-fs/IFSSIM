@@ -369,6 +369,15 @@ def edit_runner(rid: int, fields: dict[str, Any]) -> dict[str, bool]:
     return {"saved": True}
 
 
+def reports_page() -> dict[str, Any]:
+    """The benchweb's Reports page: each report and the latest jobs that made it."""
+    c = client()
+    try:
+        return {"url": status()["url"].rstrip("/"), "reports": _call(c.get, "/api/web/reports")}
+    finally:
+        c.close()
+
+
 def releases_page() -> dict[str, Any]:
     """The benchweb's Releases page: every release's zips, and the runners that could add one."""
     c = client()
