@@ -25,21 +25,29 @@ public:
 
 	void Install(const TSharedPtr<FFSDSMissionControlClient>& Client);
 	void Remove(const TSharedPtr<FFSDSMissionControlClient>& Client);
-	/** Who may send this PC jobs: only its owner unless the whole team is picked,
-	 *  before registering or after. */
+	/** Who may send this PC jobs (only its owner unless the team is picked) and
+	 *  which kinds it takes, chosen before registering or after. */
+	static constexpr int32 NumJobs = 3;
 	bool ForTeam() const { return bTeam; }
+	bool Takes(int32 Job) const { return bTakes[Job]; }
 	void SetForTeam(const TSharedPtr<FFSDSMissionControlClient>& Client, bool bInTeam);
-	/** Reads the choice this PC's runner has on the benchweb. */
+	void SetTakes(const TSharedPtr<FFSDSMissionControlClient>& Client, int32 Job, bool bTake);
+	/** Why a chosen kind can't run here yet; empty when all can. */
+	const FString& NotReady() const { return Missing; }
+	/** Reads what this PC's runner has on the benchweb. */
 	void Refresh(const TSharedPtr<FFSDSMissionControlClient>& Client);
 
 private:
 	bool Tick(float);
 	void Run(const FString& Command);
 	void Done(const FString& Text, bool bError);
+	void Apply(const TSharedPtr<FFSDSMissionControlClient>& Client);
 
 	FFSDSStackStarter Process;
 	FString Note;
 	TSharedPtr<FFSDSMissionControlClient> ApplyWith;
+	FString Missing;
 	bool bTeam = false;
+	bool bTakes[NumJobs] = { true, false, false };
 	bool bBusy = false, bFailed = false, bRemoving = false, bOpenedGitHub = false;
 };

@@ -103,24 +103,44 @@ void FFSDSRunnerSetup::Remove(const TSharedPtr<FFSDSMissionControlClient>& Clien
 	});
 }
 
+namespace RunnerSetup
+{
+	static const TCHAR* const Jobs[FFSDSRunnerSetup::NumJobs] = { TEXT("benchmark"), TEXT("vhil_suite"), TEXT("release_build") };
+}
+
 void FFSDSRunnerSetup::SetForTeam(const TSharedPtr<FFSDSMissionControlClient>& Client, bool bInTeam)
 {
 	bTeam = bInTeam;
+	Apply(Client);
+}
+
+void FFSDSRunnerSetup::SetTakes(const TSharedPtr<FFSDSMissionControlClient>& Client, int32 Job, bool bTake)
+{
+	bTakes[Job] = bTake;
+	Apply(Client);
+}
+
+void FFSDSRunnerSetup::Apply(const TSharedPtr<FFSDSMissionControlClient>& Client)
+{
 	const int32 Id = RunnerSetup::RunnerId();
 	if (Id <= 0 || !Client.IsValid()) return;   // applied once registered
 	const TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
-	Body->SetStringField(TEXT("access"), bInTeam ? TEXT("team") : TEXT("owner"));
-	Client->Post(FString::Printf(TEXT("/api/bench/benchweb/runners/%d/access"), Id), Body, [this, bInTeam](const FFSDSMcReply& R)
+	Body->SetStringField(TEXT("access"), bTeam ? TEXT("team") : TEXT("owner"));
+	TArray<TSharedPtr<FJsonValue>> Types;
+	for (int32 i = 0; i < NumJobs; ++i)
+		if (bTakes[i]) Types.Add(MakeShared<FJsonValueString>(RunnerSetup::Jobs[i]));
+	Body->SetArrayField(TEXT("job_types"), Types);
+	Client->Post(FString::Printf(TEXT("/api/bench/benchweb/runners/%d/settings"), Id), Body, [this, Client](const FFSDSMcReply& R)
 	{
-		if (!R.Ok())
+		if (R.Ok())
 		{
-			bTeam = !bInTeam;
-			Note = R.Reached() ? R.Error : FString(TEXT("Mission Control's backend isn't running"));
-			bFailed = true;
+			bFailed = false;
+			Refresh(Client);
 			return;
 		}
-		Note = bInTeam ? TEXT("The whole team can now send jobs to this PC.") : TEXT("Only you can send jobs to this PC.");
-		bFailed = false;
+		Note = R.Reached() ? R.Error : FString(TEXT("Mission Control's backend isn't running"));
+		bFailed = true;
+		Refresh(Client);   // back to what the benchweb has
 	});
 }
 
@@ -128,18 +148,27 @@ void FFSDSRunnerSetup::Refresh(const TSharedPtr<FFSDSMissionControlClient>& Clie
 {
 	const int32 Id = RunnerSetup::RunnerId();
 	if (Id <= 0 || bBusy || !Client.IsValid()) return;
-	Client->Get(TEXT("/api/bench/benchweb/runners"), [this, Id](const FFSDSMcReply& R)
+	Client->Get(FString::Printf(TEXT("/api/bench/benchweb/runners/%d/settings"), Id), [this](const FFSDSMcReply& R)
 	{
 		const TSharedPtr<FJsonObject> O = R.Object();
-		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
-		if (!R.Ok() || !O.IsValid() || !O->TryGetArrayField(TEXT("runners"), List)) return;
-		for (const TSharedPtr<FJsonValue>& V : *List)
+		FString Access;
+		const TArray<TSharedPtr<FJsonValue>>* Offers = nullptr;
+		if (!R.Ok() || !O.IsValid() || !O->TryGetStringField(TEXT("access"), Access) || !O->TryGetArrayField(TEXT("offers"), Offers)) return;
+		bTeam = Access == TEXT("team");
+		for (int32 i = 0; i < NumJobs; ++i)
+			bTakes[i] = Offers->ContainsByPredicate([i](const TSharedPtr<FJsonValue>& V) { return V->AsString() == RunnerSetup::Jobs[i]; });
+		Missing.Reset();
+		const TSharedPtr<FJsonObject>* Ready = nullptr;
+		if (!O->TryGetObjectField(TEXT("job_types"), Ready)) return;
+		for (int32 i = 0; i < NumJobs; ++i)
 		{
-			const TSharedPtr<FJsonObject>* RO = nullptr;
-			int32 Found = 0;
-			FString Access;
-			if (V.IsValid() && V->TryGetObject(RO) && (*RO)->TryGetNumberField(TEXT("id"), Found) && Found == Id
-				&& (*RO)->TryGetStringField(TEXT("access"), Access)) bTeam = Access == TEXT("team");
+			const TSharedPtr<FJsonObject>* One = nullptr;
+			FString Status, Reason;
+			if (!bTakes[i] || !(*Ready)->TryGetObjectField(RunnerSetup::Jobs[i], One)) continue;
+			(*One)->TryGetStringField(TEXT("status"), Status);
+			(*One)->TryGetStringField(TEXT("reason"), Reason);
+			if (Status != TEXT("ready") && !Reason.IsEmpty())
+				Missing += FString::Printf(TEXT("%s%s can't run here yet: %s"), Missing.IsEmpty() ? TEXT("") : TEXT("\n"), RunnerSetup::Jobs[i], *Reason);
 		}
 	});
 }
@@ -176,7 +205,7 @@ bool FFSDSRunnerSetup::Tick(float)
 		Done(bRemoving ? TEXT("This PC is no longer a runner.")
 			: TEXT("Ready: this PC is a runner that only you can send jobs to. It runs in the background, with nothing to keep open."), false);
 		// the installer registers it for its owner alone
-		if (!bRemoving && bTeam) SetForTeam(ApplyWith, true);
+		if (!bRemoving && (bTeam || !bTakes[0] || bTakes[1] || bTakes[2])) Apply(ApplyWith);
 		return false;
 	}
 	// The script says why as "stopped: ..." (Python or Git missing, already a runner).
