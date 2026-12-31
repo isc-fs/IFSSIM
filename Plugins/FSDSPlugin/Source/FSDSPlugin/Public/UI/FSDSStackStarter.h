@@ -63,6 +63,10 @@ public:
 	 *  containers then listen inside Docker's VM, out of the sim's reach). */
 	static bool HostNetworkingOff();
 
+	/** What runs the containers, as this system calls it. */
+	static const TCHAR* DockerApp() { return PLATFORM_LINUX ? TEXT("Docker") : TEXT("Docker Desktop"); }
+	/** What to do when the team's code isn't on this PC: Start fetches it on Windows alone. */
+	static FString NoCodeHint();
 	/** Whether docker's output says its engine isn't running (Docker Desktop closed). */
 	static bool SaysDockerIsDown(const FString& Output);
 	/** Open Docker Desktop (Windows, macOS); on Linux the service is the user's to start. */
