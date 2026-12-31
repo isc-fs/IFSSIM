@@ -206,6 +206,9 @@ void SFSDSMenu::Go(EPage InPage)
 	Page = InPage;
 	// The code may have been fetched since Settings was built.
 	if (InPage == EPage::Settings) RepoShown = FFSDSStackStarter::FindComposeDir();
+#if PLATFORM_WINDOWS
+	if (InPage == EPage::Settings) FFSDSRunnerSetup::Get().Refresh(Client);
+#endif
 	// Tracks may have come or gone outside the menu (Mission Control,
 	// envgen, a file manager): read the folders again.
 	if (InPage == EPage::Drive || InPage == EPage::Editor) OnTracksChanged.ExecuteIfBound();
@@ -1268,6 +1271,25 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			]
 		]
 #if PLATFORM_WINDOWS
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			.Visibility_Lambda([this]() { return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)
+			[
+				FSDSUi::Text(LOCTEXT("RunnerWho", "Who can send jobs to this PC as a runner:"), 11)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+			[
+				MakeChoice(LOCTEXT("RunnerOwner", "Only me"), []() { return !FFSDSRunnerSetup::Get().ForTeam(); },
+					[this]() { FFSDSRunnerSetup::Get().SetForTeam(Client, false); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				MakeChoice(LOCTEXT("RunnerTeam", "The whole team"), []() { return FFSDSRunnerSetup::Get().ForTeam(); },
+					[this]() { FFSDSRunnerSetup::Get().SetForTeam(Client, true); })
+			]
+		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
 		[
 			SNew(SHorizontalBox)

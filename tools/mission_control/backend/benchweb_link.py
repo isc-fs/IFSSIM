@@ -328,6 +328,16 @@ def remove_runner(rid: int) -> dict[str, bool]:
     return {"removed": True}
 
 
+def set_runner_access(rid: int, access: str) -> dict[str, str]:
+    """Who may send a runner jobs: "owner" (only you) or "team"."""
+    c = client()
+    try:
+        _call(c.request, "PATCH", f"/api/runners/{rid}", json={"access": access})
+    finally:
+        c.close()
+    return {"access": access}
+
+
 # ------------------------------------------------------------------ runners
 def runner_view(r: dict[str, Any], now: float | None = None) -> dict[str, Any]:
     """A runner as the page draws its target: what ``/api/web/runners`` says, with ``known`` and
@@ -352,6 +362,7 @@ def runner_view(r: dict[str, Any], now: float | None = None) -> dict[str, Any]:
         "online": bool(r.get("online")),
         "paused": bool(r.get("paused")),
         "may_launch": bool(r.get("may_launch", True)),
+        "access": r.get("access"),
         "offers": list(r.get("offers") or []),
         "busy": r.get("busy"),
         "queued": r.get("queued", 0),

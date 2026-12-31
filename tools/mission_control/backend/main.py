@@ -1841,6 +1841,12 @@ def benchweb_runner_remove(rid: int):
     return _benchweb_call(_benchweb.remove_runner, rid)
 
 
+@app.post("/api/bench/benchweb/runners/{rid}/access", dependencies=[Depends(require_api_key)])
+def benchweb_runner_access(rid: int, body: dict):
+    access = "team" if body.get("access") == "team" else "owner"
+    return _benchweb_call(_benchweb.set_runner_access, rid, access)
+
+
 @app.get("/api/bench/benchweb/runners")
 def benchweb_runners():
     """The benchweb's runners with their capabilities as rig parts, for the Target choice."""

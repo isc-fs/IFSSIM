@@ -25,6 +25,12 @@ public:
 
 	void Install(const TSharedPtr<FFSDSMissionControlClient>& Client);
 	void Remove(const TSharedPtr<FFSDSMissionControlClient>& Client);
+	/** Who may send this PC jobs: only its owner unless the whole team is picked,
+	 *  before registering or after. */
+	bool ForTeam() const { return bTeam; }
+	void SetForTeam(const TSharedPtr<FFSDSMissionControlClient>& Client, bool bInTeam);
+	/** Reads the choice this PC's runner has on the benchweb. */
+	void Refresh(const TSharedPtr<FFSDSMissionControlClient>& Client);
 
 private:
 	bool Tick(float);
@@ -33,5 +39,7 @@ private:
 
 	FFSDSStackStarter Process;
 	FString Note;
+	TSharedPtr<FFSDSMissionControlClient> ApplyWith;
+	bool bTeam = false;
 	bool bBusy = false, bFailed = false, bRemoving = false, bOpenedGitHub = false;
 };
