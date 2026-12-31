@@ -350,6 +350,25 @@ def set_runner_settings(rid: int, access: str, job_types: list[str]) -> dict[str
     return {"access": access, "offers": job_types}
 
 
+def runner_list() -> dict[str, Any]:
+    """Every runner as the benchweb's Runners page has them, and who is asking."""
+    c = client()
+    try:
+        return {"me": _call(c.get, "/api/me")["id"], "runners": _call(c.get, "/api/web/runners")}
+    finally:
+        c.close()
+
+
+def edit_runner(rid: int, fields: dict[str, Any]) -> dict[str, bool]:
+    """Pause or rename a runner."""
+    c = client()
+    try:
+        _call(c.request, "PATCH", f"/api/runners/{rid}", json=fields)
+    finally:
+        c.close()
+    return {"saved": True}
+
+
 def releases_page() -> dict[str, Any]:
     """The benchweb's Releases page: every release's zips, and the runners that could add one."""
     c = client()

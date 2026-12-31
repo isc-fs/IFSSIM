@@ -1853,6 +1853,21 @@ def benchweb_runner_set_settings(rid: int, body: dict):
     return _benchweb_call(_benchweb.set_runner_settings, rid, access, jobs)
 
 
+@app.get("/api/bench/benchweb/runner-list")
+def benchweb_runner_list():
+    return _benchweb_call(_benchweb.runner_list)
+
+
+@app.post("/api/bench/benchweb/runners/{rid}", dependencies=[Depends(require_api_key)])
+def benchweb_runner_edit(rid: int, body: dict):
+    fields = {}
+    if isinstance(body.get("paused"), bool):
+        fields["paused"] = body["paused"]
+    if isinstance(body.get("name"), str) and body["name"].strip():
+        fields["name"] = body["name"].strip()
+    return _benchweb_call(_benchweb.edit_runner, rid, fields)
+
+
 @app.get("/api/bench/benchweb/releases")
 def benchweb_releases():
     return _benchweb_call(_benchweb.releases_page)

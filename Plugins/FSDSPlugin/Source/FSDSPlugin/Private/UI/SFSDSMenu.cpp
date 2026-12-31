@@ -9,6 +9,7 @@
 #include "UI/SFSDSLogsPage.h"
 #include "UI/SFSDSJobsPage.h"
 #include "UI/SFSDSReleasesPage.h"
+#include "UI/SFSDSRunnersPage.h"
 #include "UI/FSDSWidgets.h"
 #include "UI/FSDSGraphics.h"
 #include "UI/FSDSHud.h"
@@ -345,6 +346,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavLaunch", "Launch"), EPage::Launch) ]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavJobs", "Jobs"), EPage::Jobs) ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavRunners", "Runners"), EPage::Runners) ]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavReleases", "Releases"), EPage::Releases) ]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center) [ NavTab(LOCTEXT("NavSettings", "Settings"), EPage::Settings) ]
 				+ SHorizontalBox::Slot().FillWidth(1.f) [ SNew(SSpacer) ]
@@ -506,6 +508,13 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Releases; })
 			]
 			+ SWidgetSwitcher::Slot() [ BuildSettingsPage() ]
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SFSDSRunnersPage)
+				.Client(Client)
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Runners; })
+				.OnThisPc_Lambda([this]() { SettingsTab = 1; Go(EPage::Settings); })
+			]
 		]
 	];
 }
