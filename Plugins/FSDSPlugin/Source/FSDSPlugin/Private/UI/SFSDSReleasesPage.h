@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FFSDSMissionControlClient;
 class SVerticalBox;
 
 /**
@@ -16,6 +17,7 @@ class SFSDSReleasesPage : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SFSDSReleasesPage) {}
 		SLATE_ATTRIBUTE(bool, IsActive)
+		SLATE_ARGUMENT(TSharedPtr<FFSDSMissionControlClient>, Client)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -33,6 +35,26 @@ private:
 	void Rebuild();
 	/** The newest release of the chosen channel, or null. */
 	const FRelease* Newest() const;
+	/** The release picked in the list; the channel's newest until one is. */
+	const FRelease* Picked() const;
+	/** Whether this sim already is that release. */
+	static bool IsThisSim(const FRelease& R);
+	FString Chosen;   // its tag, empty for the newest
+
+	/** A release without a zip for some system, and the runner that could add it. */
+	struct FMissing
+	{
+		FString Tag, Os, Runner, Building, Note;
+		int32 RunnerId = 0;
+		bool bOld = false;
+	};
+	void FetchMissing();
+	void Build(const FMissing& M);
+	TSharedPtr<FFSDSMissionControlClient> Client;
+	TArray<FMissing> Missing;
+	FString MissingNote, BuildNote;
+	double MissingAt = 0.0;
+	bool bMissingRead = false;
 
 	TAttribute<bool> IsActive;
 	TSharedPtr<SVerticalBox> Body;

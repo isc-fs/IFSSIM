@@ -310,6 +310,7 @@ bool FFSDSUpdater::Tick(float)
 void FFSDSUpdater::FetchRelease()
 {
 	State = EState::Checking;
+	bOtherBuild = false;
 	Status = TEXT("Checking...");
 	// Stable: the recent releases, to take the newest version with this OS's zip.
 	const FString Url = Channel == EChannel::Latest
@@ -449,8 +450,10 @@ void FFSDSUpdater::OnRelease(const FString& Body, int32 Code)
 	else
 	{
 		State = EState::UpToDate;
-		Status = FString::Printf(TEXT("Up to date (the newest %s build: %s, %s)."),
-			Channel == EChannel::Latest ? TEXT("Latest") : TEXT("Stable"), *R.Tag, *UpdaterUi::Date(R.Published));
+		bOtherBuild = !bSame && !R.AssetUrl.IsEmpty();
+		const TCHAR* Which = Channel == EChannel::Latest ? TEXT("Latest") : TEXT("Stable");
+		Status = bSame ? FString::Printf(TEXT("You have the newest %s build (%s, %s)."), Which, *R.Tag, *UpdaterUi::Date(R.Published))
+			: FString::Printf(TEXT("Yours is newer than the newest %s build (%s, %s)."), Which, *R.Tag, *UpdaterUi::Date(R.Published));
 	}
 	if (!Note.IsEmpty())
 	{
@@ -466,7 +469,7 @@ void FFSDSUpdater::OnRelease(const FString& Body, int32 Code)
 void FFSDSUpdater::Update()
 {
 #if PLATFORM_WINDOWS
-	if (State != EState::Available) return;
+	if (State != EState::Available && !CanSwitch()) return;
 	const FString Work = SimDir() + TEXT("-update");
 	IFileManager::Get().MakeDirectory(*Work, true);
 	ZipPath = FPaths::Combine(Work, Found.AssetName);
@@ -476,6 +479,28 @@ void FFSDSUpdater::Update()
 #else
 	Fail(TEXT("Updates install themselves on Windows only: download the build from the repo's Releases."));
 #endif
+}
+
+void FFSDSUpdater::Install(const FString& Tag)
+{
+	if (State == EState::NoBuildInfo || State == EState::SigningIn || State == EState::Checking || State == EState::Downloading) return;
+	State = EState::Checking;
+	Status = FString::Printf(TEXT("Getting %s..."), *Tag);
+	UpdaterUi::GetText(FString::Printf(TEXT("%s/releases/tags/%s"), UpdaterUi::Api, *Tag), Token, TEXT("application/vnd.github+json"), Alive,
+		[this, Tag](int32 Code, const FString& Body)
+		{
+			TSharedPtr<FJsonObject> Obj;
+			if (Code != 200 || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), Obj) || !Obj.IsValid())
+			{
+				Fail(Code == 0 ? FString(TEXT("Couldn't reach GitHub.")) : FString::Printf(TEXT("GitHub answered %d."), Code));
+				return;
+			}
+			const FRelease Picked = ReadRelease(*Obj);
+			if (Picked.AssetName.IsEmpty()) { Fail(FString::Printf(TEXT("%s has no zip for this system."), *Tag)); return; }
+			Found = Picked;
+			State = EState::Available;
+			Update();
+		});
 }
 
 void FFSDSUpdater::Download(const FString& Url, bool bWithAuth)
@@ -649,6 +674,12 @@ bool FFSDSUpdater::RunStackHelper(const FString& Mode, bool bFetch, bool bPipeli
 $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $Repo
 if ($Mode -eq 'apply') {
+  # A git that died leaves index.lock, and every later move is refused.
+  $lock = (git rev-parse --git-path index.lock)
+  if ((Test-Path -LiteralPath $lock) -and -not (Get-Process git -ErrorAction SilentlyContinue) -and
+      ((Get-Date) - (Get-Item -Force -LiteralPath $lock).LastWriteTime).TotalSeconds -gt 60) {
+    Remove-Item -Force -LiteralPath $lock
+  }
   # Only what the sim offered: dev fast-forwards, no branch moves to the commit.
   $branch = (git rev-parse --abbrev-ref HEAD).Trim()
   if ($branch -eq 'HEAD') { git checkout --quiet --detach $Commit } else { git merge --quiet --ff-only $Commit }
@@ -664,7 +695,7 @@ $r = [ordered]@{}
 if ($Fetch) { git fetch --quiet origin 2>$null; $r.fetched = ($LASTEXITCODE -eq 0) }
 $r.head = (git rev-parse --short HEAD).Trim()
 $r.branch = (git rev-parse --abbrev-ref HEAD).Trim()
-$r.dirty = [bool](git status --porcelain --untracked-files=no --ignore-submodules=all)
+$r.dirty = [bool](git --no-optional-locks status --porcelain --untracked-files=no --ignore-submodules=all)
 git cat-file -e "$Commit^{commit}" 2>$null
 $r.known = ($LASTEXITCODE -eq 0)
 $r.behind = $false; $r.contains = $false
@@ -674,7 +705,7 @@ if ($r.known) {
 }
 $p = Join-Path $Repo 'pipeline'
 git -C $p symbolic-ref -q HEAD 2>$null | Out-Null; $r.pipelineBranch = ($LASTEXITCODE -eq 0)
-$r.pipelineDirty = [bool](git -C $p status --porcelain --untracked-files=no 2>$null)
+$r.pipelineDirty = [bool](git --no-optional-locks -C $p status --porcelain --untracked-files=no 2>$null)
 $s = [string](git submodule status pipeline 2>$null)
 $r.pipelineMoved = $s.StartsWith('+')
 Write-Output ('STACK ' + ($r | ConvertTo-Json -Compress))

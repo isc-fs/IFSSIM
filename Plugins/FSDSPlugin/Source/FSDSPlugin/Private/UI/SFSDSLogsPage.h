@@ -39,6 +39,8 @@ private:
 	TSharedPtr<SMultiLineEditableTextBox> TextBox;
 
 	ESource Source = ESource::Pipeline;
+	/** The source of the fetch under way. */
+	ESource Asked = ESource::Pipeline;
 	FString Filter;
 	bool bProblemsOnly = false;
 	bool bFollow = true;

@@ -345,6 +345,7 @@ void FFSDSMenu::Show(EMode InMode)
 	if (Mode == EMode::Main)
 	{
 		StartOrbit();
+		EnsureBackend();
 	}
 }
 
@@ -433,6 +434,7 @@ bool FFSDSMenu::Tick(float DeltaTime)
 	TickRunner();
 	TickJobWait();
 	TickRebuild();
+	TickBackend();
 	TickReplay();
 	UpdateFrameCap();
 	ThrottleFrame();
@@ -702,7 +704,8 @@ namespace StackUpUi
 {
 	// Only what Start needs: a plain `up -d` would also build Lichtblick
 	// (minutes) and the web UI. Each is built when its image is missing (a
-	// fresh clone), and left as it is otherwise.
+	// fresh clone) or the code has moved since the sim last built it (cached
+	// layers make that quick when nothing in the image changed).
 	const TCHAR* Services = TEXT("dv_pipeline_stack mission_control_backend");
 	constexpr double DockerTimeoutS = 180.0;   // Docker Desktop's engine, from cold
 	constexpr double BackendTimeoutS = 120.0;  // the backend up and connected to the sim
@@ -734,6 +737,13 @@ bool FFSDSMenu::BringUpStack(const FFSDSDriveRequest& Request)
 	return true;
 }
 
+FString FFSDSMenu::StackArgs()
+{
+	const bool bBuild = FFSDSStackStarter::ImagesMayBeStale(ComposeDir);
+	BuildingKey = bBuild ? FFSDSStackStarter::CodeKey(ComposeDir) : FString();
+	return bBuild ? FString(TEXT("--build ")) + StackUpUi::Services : FString(StackUpUi::Services);
+}
+
 void FFSDSMenu::StartCompose()
 {
 	if (!FFSDSStackStarter::HasTool(TEXT("docker")))
@@ -743,8 +753,15 @@ void FFSDSMenu::StartCompose()
 			"open it once, then Start again."));
 		return;
 	}
+	if (WarmSince > 0.0)
+	{
+		// two composes at once trip over each other
+		StackUp = EStackUp::Docker;
+		StackUpNextTry = FPlatformTime::Seconds();
+		return;
+	}
 	FString Error;
-	if (!StackStarter->Start(ComposeDir, Error, StackUpUi::Services))
+	if (!StackStarter->Start(ComposeDir, Error, StackArgs()))
 	{
 		EndStackUp(FString::Printf(TEXT("Couldn't start the stack: %s"), *Error));
 		return;
@@ -770,6 +787,99 @@ void FFSDSMenu::SyncPipelineSource(TFunction<void()> Then)
 	if (Widget) Widget->SetMessage(TEXT("Copying your pipeline code into the container..."), false);
 }
 
+void FFSDSMenu::EnsureBackend()
+{
+	if (WarmSince > 0.0 || !Client.IsValid()) return;
+	WarmSince = FPlatformTime::Seconds();
+	bWarmOpenedDocker = false;
+	const TWeakPtr<bool> Token = Alive;
+	Client->Get(TEXT("/api/bench/benchweb"), [this, Token](const FFSDSMcReply& R)
+	{
+		if (!Token.IsValid()) return;
+		if (R.Reached()) WarmSince = 0.0;
+		else StartBackend();
+	});
+}
+
+void FFSDSMenu::StartBackend()
+{
+	const FString Dir = FFSDSStackStarter::FindComposeDir();
+	// a Start or a Rebuild under way brings it up itself
+	if (StackUp != EStackUp::Idle || IsRebuilding())
+	{
+		WarmSince = 0.0;
+		return;
+	}
+	if (!FFSDSStackStarter::HasTool(TEXT("docker")))
+	{
+		if (Widget) Widget->SetMessage(TEXT("Install Docker Desktop to use the benchweb, jobs and autonomous driving: "
+			"docker.com/products/docker-desktop."), true);
+		WarmSince = 0.0;
+		return;
+	}
+	if (Dir.IsEmpty())
+	{
+		WarmSince = 0.0;
+#if PLATFORM_WINDOWS
+		// offered once a launch, as Start would
+		if (!bCodeOffered && Widget)
+		{
+			bCodeOffered = true;
+			if (!StackStarter.IsValid()) StackStarter = MakeShared<FFSDSStackStarter>();
+			StackUpRequest.Reset();
+			DockerOpenedAt = 0.0;
+			bStackProbe = false;
+			StackUp = EStackUp::NeedRepo;
+			ShowRepoPrompt();
+		}
+#endif
+		return;
+	}
+	if (!Warmer.IsValid()) Warmer = MakeShared<FFSDSStackStarter>();
+	FString Error;
+	if (!Warmer->Start(Dir, Error, TEXT("mission_control_backend")))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FSDS Menu: couldn't start the backend: %s"), *Error);
+		WarmSince = 0.0;
+		return;
+	}
+	bWarmRunning = true;
+	if (Widget) Widget->SetMessage(TEXT("Starting the backend..."), false);
+}
+
+void FFSDSMenu::TickBackend()
+{
+	const double Now = FPlatformTime::Seconds();
+	if (WarmRetryAt > 0.0)
+	{
+		if (Now < WarmRetryAt) return;
+		WarmRetryAt = 0.0;
+		StartBackend();
+		return;
+	}
+	if (!bWarmRunning || Warmer->Poll()) return;
+	bWarmRunning = false;
+	if (Warmer->ExitCode() != 0 && FFSDSStackStarter::SaysDockerIsDown(Warmer->Output())
+		&& Now - WarmSince < StackUpUi::DockerTimeoutS)
+	{
+		FString Error;
+		if (bWarmOpenedDocker || FFSDSStackStarter::StartDocker(Error))
+		{
+			bWarmOpenedDocker = true;
+			WarmRetryAt = Now + StackUpUi::DockerRetryS;
+			if (Widget && StackUp == EStackUp::Idle) Widget->SetMessage(TEXT("Starting Docker..."), false);
+			return;
+		}
+		if (Widget) Widget->SetMessage(Error, true);
+	}
+	else if (Widget && StackUp == EStackUp::Idle)
+	{
+		Widget->SetMessage(Warmer->ExitCode() == 0 ? FString()
+			: FString::Printf(TEXT("The backend didn't start: %s"), *Warmer->LastLine().Left(160)), Warmer->ExitCode() != 0);
+	}
+	WarmSince = 0.0;
+}
+
 bool FFSDSMenu::IsRebuilding() const
 {
 	return Rebuilder.IsValid() && Rebuilder->IsRunning();
@@ -779,6 +889,12 @@ void FFSDSMenu::RebuildPipeline()
 {
 	if (IsRebuilding()) return;
 	bRebuildFailed = false;
+	if (WarmSince > 0.0)
+	{
+		RebuildStatus = TEXT("The backend is still starting: Rebuild when it's up.");
+		bRebuildFailed = true;
+		return;
+	}
 	if (FFSDSRunnerLink::Get().Using())
 	{
 		RebuildStatus = TEXT("Not while a team job uses this PC.");
@@ -815,6 +931,7 @@ void FFSDSMenu::RebuildPipeline()
 		bRebuildFailed = true;
 		return;
 	}
+	RebuildKey = FFSDSStackStarter::CodeKey(ComposeDir);
 	RebuildStatus = TEXT("Rebuilding the pipeline and the backend...");
 	UE_LOG(LogTemp, Log, TEXT("FSDS Menu: rebuilding the pipeline in %s"), *ComposeDir);
 }
@@ -830,6 +947,7 @@ void FFSDSMenu::TickRebuild()
 	}
 	if (Rebuilder->ExitCode() == 0)
 	{
+		FFSDSStackStarter::SaveBuiltKey(RebuildKey);
 		RebuildStatus = FString::Printf(TEXT("Rebuilt at %s: the next Start runs it."), *FDateTime::Now().ToString(TEXT("%H:%M")));
 		return;
 	}
@@ -1120,6 +1238,7 @@ void FFSDSMenu::TickStackUp()
 		}
 		if (StackStarter->ExitCode() == 0)
 		{
+			FFSDSStackStarter::SaveBuiltKey(BuildingKey);
 			// Up, but out of reach: the containers listen inside Docker's VM.
 			if (FFSDSStackStarter::HostNetworkingOff())
 			{
@@ -1164,10 +1283,11 @@ void FFSDSMenu::TickStackUp()
 	}
 	case EStackUp::Docker:
 	{
-		Say(FString::Printf(TEXT("Starting Docker (%.0f s)..."), Now - DockerOpenedAt));
-		if (Now < StackUpNextTry) return;
+		Say(DockerOpenedAt > 0.0 ? FString::Printf(TEXT("Starting Docker (%.0f s)..."), Now - DockerOpenedAt)
+			: FString(TEXT("Waiting for the backend to start...")));
+		if (Now < StackUpNextTry || WarmSince > 0.0) return;
 		FString Error;
-		if (!StackStarter->Start(ComposeDir, Error, StackUpUi::Services)) { EndStackUp(Error); return; }
+		if (!StackStarter->Start(ComposeDir, Error, StackArgs())) { EndStackUp(Error); return; }
 		StackUp = EStackUp::Compose;
 		return;
 	}

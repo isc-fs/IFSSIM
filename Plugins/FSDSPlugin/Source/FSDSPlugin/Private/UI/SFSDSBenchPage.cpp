@@ -399,7 +399,10 @@ namespace BenchUi
 		}
 		const FString Name = FString(Prefix) + TEXT("windows.sh");
 		const FString Script = FPaths::Combine(Bench, Name);
-		const FString Body = TEXT("cd ../../../.. || exit 1\n") + Command + TEXT("\n");
+		// Git for Windows checks out CRLF; WSL's git, told nothing, calls every such file changed and
+		// records the run as uncommitted code. input rather than true: what WSL checks out stays LF.
+		const FString Body = TEXT("cd ../../../.. || exit 1\n")
+			TEXT("export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=input\n") + Command + TEXT("\n");
 		const FString Args = FString::Printf(TEXT("--cd \"%s\" -e bash -l %s"), *FPaths::ConvertRelativePathToFull(Bench), *Name);
 #else
 		// Through a script, as FFSDSStackStarter::Run does: CreateProc on Linux ignores the
@@ -1040,6 +1043,14 @@ bool SFSDSBenchPage::LaunchWorker(FString& Error)
 	}
 	UE_LOG(LogTemp, Log, TEXT("FSDS Launch: starting the worker in %s (log tools/sim_benchmark/results/.bench/worker.out)"), *Repo);
 	return true;
+}
+
+void SFSDSBenchPage::SignInNow()
+{
+	if (bBwSigning) { FPlatformProcess::LaunchURL(*BwUri, nullptr, nullptr); return; }
+	if (SignInWaitUntil > 0.0) return;
+	bBwOpen = true;   // Launch shows the address and any error too
+	StartSignIn();
 }
 
 void SFSDSBenchPage::OpenSignIn()
@@ -2555,6 +2566,7 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 	if (T >= NextQueue) FetchQueue();
 	if (T >= NextBw) FetchBenchweb();
 	if (bBwSignedIn && T >= NextRunners) FetchRunners();
+	if (SignInWaitUntil > 0.0 && T >= SignInRetryAt) { SignInRetryAt = T + 30.0; StartSignIn(); }
 	if (bBwSigning && T >= NextSignInPoll) PollSignIn();
 	if (T >= NextRig && !bRunner) FetchRig();
 	if (CheckDueAt > 0.0 && T >= CheckDueAt) Check();
@@ -2565,7 +2577,7 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 FString SFSDSBenchPage::Unreachable(const FString& What, const FFSDSMcReply& R) const
 {
 	return R.Reached() ? FString::Printf(TEXT("%s: %s"), *What, *R.Error)
-		: TEXT("Mission Control's backend isn't running: Settings, Rebuild pipeline, starts it.");
+		: TEXT("Mission Control's backend isn't up yet. The sim starts it by itself, which needs Docker Desktop and the team's code.");
 }
 
 void SFSDSBenchPage::FetchPresets()
@@ -3091,7 +3103,10 @@ void SFSDSBenchPage::PickTarget(int32 Id)
 void SFSDSBenchPage::PollSignInShown()
 {
 	const double T = FPlatformTime::Seconds();
-	if (IsActive.Get(true) || T < NextBw) return;
+	if (IsActive.Get(true)) return;
+	if (SignInWaitUntil > 0.0 && T >= SignInRetryAt) { SignInRetryAt = T + 30.0; StartSignIn(); }
+	if (bBwSigning && T >= NextSignInPoll) PollSignIn();
+	if (T < NextBw) return;
 	FetchBenchweb();
 	NextBw = T + 30.0;
 }
@@ -3113,7 +3128,7 @@ void SFSDSBenchPage::FetchBenchweb()
 		Self->BwLogin.Reset();
 		O->TryGetStringField(TEXT("login"), Self->BwLogin);
 		FString Url;
-		if (O->TryGetStringField(TEXT("url"), Url) && !Url.IsEmpty() && Self->BwUrlText.IsEmpty()) Self->BwUrlText = Url;
+		if (O->TryGetStringField(TEXT("url"), Url) && !Url.IsEmpty() && (Self->BwUrlText.IsEmpty() || Self->BwUrlText == TeamBenchweb)) Self->BwUrlText = Url;
 		Self->BwUrl = Url;
 		if (Self->bBwSignedIn != bWas)
 		{
@@ -3201,10 +3216,20 @@ void SFSDSBenchPage::StartSignIn()
 		const TSharedPtr<FJsonObject> O = R.Object();
 		if (!R.Ok() || !O.IsValid())
 		{
-			Self->BwError = R.Reached() ? R.Error : TEXT("the backend isn't running");
+			const double Now = FPlatformTime::Seconds();
+			if (!R.Reached() && (Self->SignInWaitUntil == 0.0 || Now < Self->SignInWaitUntil))
+			{
+				// the sim is starting it: ask again shortly
+				if (Self->SignInWaitUntil == 0.0) Self->SignInWaitUntil = Now + 240.0;
+				Self->SignInRetryAt = Now + 3.0;
+				return;
+			}
+			Self->SignInWaitUntil = 0.0;
+			Self->BwError = R.Reached() ? R.Error : TEXT("the backend didn't start: open Docker Desktop, then try again");
 			Self->RebuildTarget();
 			return;
 		}
+		Self->SignInWaitUntil = 0.0;
 		O->TryGetStringField(TEXT("user_code"), Self->BwUserCode);
 		O->TryGetStringField(TEXT("verification_uri"), Self->BwUri);
 		Self->bBwSigning = true;

@@ -159,6 +159,11 @@ public:
 
 private:
 	void TickRebuild();
+	/** Starts Docker and the backend when nothing answers, so that no page asks
+	 *  for it. Silent with no Docker or no team code: Start offers both. */
+	void EnsureBackend();
+	void StartBackend();
+	void TickBackend();
 	/**
 	 * Start found no backend: bring up the pipeline and the backend
 	 * (docker compose, opening Docker Desktop first if its engine is down),
@@ -167,6 +172,11 @@ private:
 	 */
 	bool BringUpStack(const FFSDSDriveRequest& Request);
 	/** docker compose for the services Start needs (building them the first time). */
+	/** `compose up`'s arguments, with --build when the images may be old. */
+	FString StackArgs();
+	/** The code a build under way is building from; saved once it succeeds. */
+	FString BuildingKey;
+	FString RebuildKey;
 	void StartCompose();
 	/** The answer to Start's question when the team's code isn't on this PC
 	 *  (SFSDSMenu::SetRepoPrompt): 0 get it here, 1 somewhere else, 2 I have
@@ -297,6 +307,10 @@ private:
 	double ReplaySince = 0.0;
 
 	TSharedPtr<FFSDSStackStarter> Rebuilder;
+	TSharedPtr<FFSDSStackStarter> Warmer;
+	/** 0: not starting the backend. */
+	double WarmSince = 0.0, WarmRetryAt = 0.0;
+	bool bWarmRunning = false, bWarmOpenedDocker = false, bCodeOffered = false;
 	FString RebuildStatus;
 	bool bRebuildFailed = false;
 	/** Gone with the menu (Shutdown): the backend's replies check it before touching anything. */
