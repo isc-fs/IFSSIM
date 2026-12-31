@@ -651,8 +651,10 @@ void FFSDSMenu::RunSessionSteps(const FFSDSDriveRequest& Request, bool bStackTri
 		{
 			// Nothing answers: start the stack, then Start again.
 			if (!bStackTried && BringUpStack(Req)) return;
-			Fail(FString::Printf(TEXT("Mission Control's backend isn't reachable at %s: start the Docker stack. (%s)"),
-				*Client->GetBaseUrl(), *Stop.Error));
+			Fail(FFSDSStackStarter::FindComposeDir().IsEmpty()
+				? FString::Printf(TEXT("The team's code isn't on this PC. %s"), *FFSDSStackStarter::NoCodeHint())
+				: FString::Printf(TEXT("Mission Control's backend isn't reachable at %s: start the Docker stack. (%s)"),
+					*Client->GetBaseUrl(), *Stop.Error));
 			return;
 		}
 		Say(FString::Printf(TEXT("Loading %s..."), *Req.Track.Name), false);
@@ -749,9 +751,10 @@ void FFSDSMenu::StartCompose()
 {
 	if (!FFSDSStackStarter::HasTool(TEXT("docker")))
 	{
-		FPlatformProcess::LaunchURL(TEXT("https://www.docker.com/products/docker-desktop/"), nullptr, nullptr);
-		EndStackUp(TEXT("Docker isn't installed: its download page is open in your browser. Install Docker Desktop, "
-			"open it once, then Start again."));
+		FPlatformProcess::LaunchURL(PLATFORM_LINUX ? TEXT("https://docs.docker.com/engine/install/")
+			: TEXT("https://www.docker.com/products/docker-desktop/"), nullptr, nullptr);
+		EndStackUp(FString::Printf(TEXT("Docker isn't installed: its download page is open in your browser. Install %s, "
+			"then Start again."), FFSDSStackStarter::DockerApp()));
 		return;
 	}
 	if (WarmSince > 0.0)
@@ -813,8 +816,8 @@ void FFSDSMenu::StartBackend()
 	}
 	if (!FFSDSStackStarter::HasTool(TEXT("docker")))
 	{
-		if (Widget) Widget->SetMessage(TEXT("Install Docker Desktop to use the benchweb, jobs and autonomous driving: "
-			"docker.com/products/docker-desktop."), true);
+		if (Widget) Widget->SetMessage(FString::Printf(TEXT("Install %s to use the benchweb, jobs and autonomous driving: "
+			"docs.docker.com/get-started/get-docker."), FFSDSStackStarter::DockerApp()), true);
 		WarmSince = 0.0;
 		return;
 	}
@@ -911,7 +914,7 @@ void FFSDSMenu::RebuildPipeline()
 	ComposeDir = FFSDSStackStarter::FindComposeDir();
 	if (ComposeDir.IsEmpty())
 	{
-		RebuildStatus = TEXT("The team's code isn't on this PC: Start with Autonomous offers to get it.");
+		RebuildStatus = FString::Printf(TEXT("The team's code isn't on this PC. %s"), *FFSDSStackStarter::NoCodeHint());
 		bRebuildFailed = true;
 		return;
 	}
@@ -954,7 +957,7 @@ void FFSDSMenu::TickRebuild()
 	}
 	bRebuildFailed = true;
 	RebuildStatus = FFSDSStackStarter::SaysDockerIsDown(Rebuilder->Output())
-		? FString(TEXT("Docker isn't running: open Docker Desktop, then Rebuild again."))
+		? FString::Printf(TEXT("Docker isn't running: start %s, then Rebuild again."), FFSDSStackStarter::DockerApp())
 		: FString::Printf(TEXT("The rebuild failed: %s"), *Rebuilder->LastLine().Left(160));
 }
 

@@ -17,6 +17,11 @@ shipping pipeline, documentation.
 - **Local benchmarks after a drive or a bag replay** no longer fail with "another pipeline stack is running": as a
   runner's job, a queued local benchmark stops the sim's own stack and starts it again after, also when it fails or is
   cancelled. A spec with `replace_stack: false` still refuses.
+- **Sim menu on Linux:** no dead "Change..." button, no failing PowerShell comparison of the team's code in Settings, no
+  "Starting the backend..." when the team's code isn't on the PC (the menu says how to clone it instead), and no texts
+  pointing at Windows-only controls.
+- **Sim menu:** Sign out shows at once; the Launch page fills in once the backend it was waiting for is up; a release
+  build is said to be followed in Jobs on the benchweb, where it is listed.
 - **No pause while the pipeline drives:** a paused sim made the pipeline see `/dv/status` stale and latch EBS. "Pause
   the sim" (the box over a run), the Tab panel's Pause and the backend's `/api/sim/pause` now refuse it, and Esc no
   longer pauses a run whose car a session started elsewhere is driving. Resume is always allowed.
