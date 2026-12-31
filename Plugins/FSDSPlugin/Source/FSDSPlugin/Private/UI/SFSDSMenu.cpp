@@ -1167,6 +1167,9 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
+				// the folder picker is Windows'
+				SNew(SBox).Visibility(PLATFORM_WINDOWS ? EVisibility::Visible : EVisibility::Collapsed)
+				[
 				MakeChoice(LOCTEXT("RepoChange", "Change..."), []() { return false; }, [this]()
 				{
 					FString Picked;
@@ -1183,13 +1186,14 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 						: TEXT("Saved, but settings.json's MissionControl.ComposeDir or IFSSIM_ROOT points elsewhere and wins.");
 					OnTracksChanged.ExecuteIfBound();   // its tracks
 				})
+				]
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(12, 0, 0, 0)
 			[
 				SNew(STextBlock)
 				.Text_Lambda([this]()
 				{
-					if (RepoShown.IsEmpty()) return FText::FromString(TEXT("Not on this PC. Start with Autonomous offers to get it."));
+					if (RepoShown.IsEmpty()) return FText::FromString(TEXT("Not on this PC. ") + FFSDSStackStarter::NoCodeHint());
 					FString Shown = RepoShown;
 					FPaths::MakePlatformFilename(Shown);   // C:\Users\..., as Windows shows it
 					return FText::FromString(Shown);
@@ -1387,6 +1391,13 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 				.ColorAndOpacity_Lambda([]() { return FSlateColor(FFSDSRunnerSetup::Get().Failed() ? MenuUi::Bad : MenuUi::Ink); })
 				.Font(MenuUi::MenuFont(10)).AutoWrapText(true)
 			]
+		]
+#else
+		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Runner", "RUNNER")) ]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			FSDSUi::Text(LOCTEXT("RunnerElsewhere",
+				"To make this PC a runner, or choose what its runner does, use the benchweb (Add a runner, and Runners)."), 11)
 		]
 #endif
 		;

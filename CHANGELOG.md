@@ -17,6 +17,11 @@ shipping pipeline, documentation.
 - **The results' track map no longer shows the path over cones it cleared:** a mission benchmark reads the car's
   position every 0.1 s (was 1 s after the first minute), the map keeps a point every 0.5 m or so (was 600 per run),
   and draws cones at their real size with a thin path.
+- **Sim menu on Linux:** no dead "Change..." button, no failing PowerShell comparison of the team's code in Settings, no
+  "Starting the backend..." when the team's code isn't on the PC (the menu says how to clone it instead), and no texts
+  pointing at Windows-only controls.
+- **Sim menu:** Sign out shows at once; the Launch page fills in once the backend it was waiting for is up; a release
+  build is said to be followed in Jobs on the benchweb, where it is listed.
 - **No pause while the pipeline drives:** a paused sim made the pipeline see `/dv/status` stale and latch EBS. "Pause
   the sim" (the box over a run), the Tab panel's Pause and the backend's `/api/sim/pause` now refuse it, and Esc no
   longer pauses a run whose car a session started elsewhere is driving. Resume is always allowed.

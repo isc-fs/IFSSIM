@@ -187,6 +187,15 @@ FString FFSDSStackStarter::CloneCommand(const FString& Dir)
 		RepoUrl, *Win);
 }
 
+FString FFSDSStackStarter::NoCodeHint()
+{
+#if PLATFORM_WINDOWS
+	return TEXT("Start with Autonomous offers to get it.");
+#else
+	return FString::Printf(TEXT("Get it with: git clone --recursive -b dev %s \"%s\""), RepoUrl, *SuggestedRepoDir());
+#endif
+}
+
 bool FFSDSStackStarter::HasTool(const FString& Exe)
 {
 	AddToolDirsToPath();

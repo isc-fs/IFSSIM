@@ -327,6 +327,8 @@ private:
 	TSharedPtr<SVerticalBox> TargetBox;
 	TSharedPtr<SVerticalBox> BwBox;
 	double NextBw = 0.0, NextRunners = 0.0, NextSignInPoll = 0.0;
+	/** Next retry of the cards and tests the backend didn't give. */
+	double NextCards = 0.0;
 	bool bKeepLocal = false;    // signed in, keep the next local run's results on this PC
 	bool bSnapshotting = false;
 	FString SnapshotId;
