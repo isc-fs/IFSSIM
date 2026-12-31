@@ -378,6 +378,54 @@ def reports_page() -> dict[str, Any]:
         c.close()
 
 
+def web_page(what: str, jobs: str = "") -> dict[str, Any]:
+    """The data of one of the benchweb's smaller pages: presets, season, compare or access."""
+    c = client()
+    try:
+        if what == "presets":
+            me = _call(c.get, "/api/me")
+            return {"admin": "admin" in me.get("roles", []), "presets": _call(c.get, "/api/checks")}
+        path = {"season": "/api/web/season", "access": "/api/web/access", "compare": f"/api/web/compare?jobs={jobs}"}[what]
+        return _call(c.get, path)
+    finally:
+        c.close()
+
+
+def _send(method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, bool]:
+    c = client()
+    try:
+        _call(c.request, method, path, **({} if body is None else {"json": body}))
+    finally:
+        c.close()
+    return {"done": True}
+
+
+def save_preset(name: str, spec: dict[str, Any]) -> dict[str, bool]:
+    return _send("POST", "/api/checks", {"name": name, "spec": spec})
+
+
+def change_preset(cid: int, change: dict[str, Any]) -> dict[str, bool]:
+    """Share, rename, duplicate or delete a preset."""
+    if change.get("action") == "delete":
+        return _send("DELETE", f"/api/checks/{cid}")
+    if change.get("action") == "copy":
+        for p in web_page("presets")["presets"]:
+            if p["id"] == cid:
+                return _send("POST", "/api/checks", {"name": f"{p['name']} (copy)"[:60], "spec": p["spec"],
+                                                     "based_on": p.get("based_on")})
+        raise LinkError("no such preset", 404)
+    return _send("PATCH", f"/api/checks/{cid}", {k: change[k] for k in ("shared", "name") if k in change})
+
+
+def change_season(change: dict[str, Any]) -> dict[str, bool]:
+    return _send("PATCH", "/api/web/season",
+                 {k: change[k] for k in ("runner_id", "day", "hour", "paused") if k in change})
+
+
+def start_season() -> dict[str, bool]:
+    return _send("POST", "/api/web/season/start", {})
+
+
 def releases_page() -> dict[str, Any]:
     """The benchweb's Releases page: every release's zips, and the runners that could add one."""
     c = client()

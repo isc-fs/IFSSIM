@@ -55,6 +55,8 @@ public:
 
 	/** Puts a job's spec in the cart again (the job page's Launch again). */
 	void AddSpec(const TSharedPtr<FJsonObject>& Spec, const FString& Title);
+	/** The cart's tests as specs, to save as a preset. */
+	TArray<TSharedPtr<FJsonObject>> CartSpecs();
 	/** Starts the local queue's worker on the host; false, with why, if it couldn't. */
 	static bool LaunchWorker(FString& Error);
 	/** The benchweb, for the menu's top bar. */

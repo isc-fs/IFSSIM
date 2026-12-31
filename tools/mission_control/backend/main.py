@@ -1873,6 +1873,33 @@ def benchweb_reports():
     return _benchweb_call(_benchweb.reports_page)
 
 
+@app.get("/api/bench/benchweb/page/{what}")
+def benchweb_page(what: str, jobs: str = ""):
+    if what not in ("presets", "season", "compare", "access") or not all(p.isdigit() for p in jobs.split(",") if jobs):
+        raise HTTPException(404, "no such page")
+    return _benchweb_call(_benchweb.web_page, what, jobs)
+
+
+@app.post("/api/bench/benchweb/presets", dependencies=[Depends(require_api_key)])
+def benchweb_preset_save(body: dict):
+    return _benchweb_call(_benchweb.save_preset, str(body.get("name", "")), body.get("spec") or {})
+
+
+@app.post("/api/bench/benchweb/presets/{cid}", dependencies=[Depends(require_api_key)])
+def benchweb_preset_change(cid: int, body: dict):
+    return _benchweb_call(_benchweb.change_preset, cid, body)
+
+
+@app.post("/api/bench/benchweb/season", dependencies=[Depends(require_api_key)])
+def benchweb_season_change(body: dict):
+    return _benchweb_call(_benchweb.change_season, body)
+
+
+@app.post("/api/bench/benchweb/season/start", dependencies=[Depends(require_api_key)])
+def benchweb_season_start():
+    return _benchweb_call(_benchweb.start_season)
+
+
 @app.get("/api/bench/benchweb/releases")
 def benchweb_releases():
     return _benchweb_call(_benchweb.releases_page)

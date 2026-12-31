@@ -77,7 +77,7 @@ public:
 	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) override;
 
 private:
-	enum class EPage : int32 { Launch = 0, Drive, Editor, Jobs, Bags, Logs, Releases, Settings, Runners, Reports };
+	enum class EPage : int32 { Launch = 0, Drive, Editor, Jobs, Bags, Logs, Releases, Settings, Runners, Reports, Presets, Season, Compare, Access };
 
 	TSharedRef<SWidget> BuildMain();
 	TSharedRef<SWidget> BuildRunBox();

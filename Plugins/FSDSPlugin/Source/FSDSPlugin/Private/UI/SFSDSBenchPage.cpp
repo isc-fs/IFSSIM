@@ -878,6 +878,17 @@ void SFSDSBenchPage::AddSpec(const TSharedPtr<FJsonObject>& Spec, const FString&
 	AddToCart(Title, FString(), S, false);
 }
 
+TArray<TSharedPtr<FJsonObject>> SFSDSBenchPage::CartSpecs()
+{
+	SaveOpen();
+	TArray<TSharedPtr<FJsonObject>> Out;
+	for (const FCartItem& Item : Cart)
+	{
+		if (Item.Draft.IsValid()) Out.Add(BuildSpec(Item.Draft, Item.Overrides, Item.Title));
+	}
+	return Out;
+}
+
 void SFSDSBenchPage::RemoveItem(int32 Index)
 {
 	if (!Cart.IsValidIndex(Index)) return;
