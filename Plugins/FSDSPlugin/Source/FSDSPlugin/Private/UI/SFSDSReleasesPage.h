@@ -33,6 +33,11 @@ private:
 	void Rebuild();
 	/** The newest release of the chosen channel, or null. */
 	const FRelease* Newest() const;
+	/** The release picked in the list; the channel's newest until one is. */
+	const FRelease* Picked() const;
+	/** Whether this sim already is that release. */
+	static bool IsThisSim(const FRelease& R);
+	FString Chosen;   // its tag, empty for the newest
 
 	TAttribute<bool> IsActive;
 	TSharedPtr<SVerticalBox> Body;

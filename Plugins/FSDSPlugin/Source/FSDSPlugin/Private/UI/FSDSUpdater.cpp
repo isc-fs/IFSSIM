@@ -481,6 +481,28 @@ void FFSDSUpdater::Update()
 #endif
 }
 
+void FFSDSUpdater::Install(const FString& Tag)
+{
+	if (State == EState::NoBuildInfo || State == EState::SigningIn || State == EState::Checking || State == EState::Downloading) return;
+	State = EState::Checking;
+	Status = FString::Printf(TEXT("Getting %s..."), *Tag);
+	UpdaterUi::GetText(FString::Printf(TEXT("%s/releases/tags/%s"), UpdaterUi::Api, *Tag), Token, TEXT("application/vnd.github+json"), Alive,
+		[this, Tag](int32 Code, const FString& Body)
+		{
+			TSharedPtr<FJsonObject> Obj;
+			if (Code != 200 || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), Obj) || !Obj.IsValid())
+			{
+				Fail(Code == 0 ? FString(TEXT("Couldn't reach GitHub.")) : FString::Printf(TEXT("GitHub answered %d."), Code));
+				return;
+			}
+			const FRelease Picked = ReadRelease(*Obj);
+			if (Picked.AssetName.IsEmpty()) { Fail(FString::Printf(TEXT("%s has no zip for this system."), *Tag)); return; }
+			Found = Picked;
+			State = EState::Available;
+			Update();
+		});
+}
+
 void FFSDSUpdater::Download(const FString& Url, bool bWithAuth)
 {
 	// Straight to disk: the zip is hundreds of MB.

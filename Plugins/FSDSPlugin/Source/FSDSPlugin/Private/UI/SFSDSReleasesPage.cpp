@@ -50,6 +50,7 @@ EActiveTimerReturnType SFSDSReleasesPage::Poll(double, float)
 	if (ShownChannel != (int32)FFSDSUpdater::Get().GetChannel())
 	{
 		ShownChannel = (int32)FFSDSUpdater::Get().GetChannel();
+		Chosen.Reset();
 		ChangesFor.Reset();
 		FetchChanges();
 		Rebuild();
@@ -67,6 +68,20 @@ const SFSDSReleasesPage::FRelease* SFSDSReleasesPage::Newest() const
 		if (!Best || R.Date > Best->Date) Best = &R;
 	}
 	return Best;
+}
+
+const SFSDSReleasesPage::FRelease* SFSDSReleasesPage::Picked() const
+{
+	for (const FRelease& R : Releases) if (R.Tag == Chosen) return &R;
+	return Newest();
+}
+
+bool SFSDSReleasesPage::IsThisSim(const FRelease& R)
+{
+	const FString Mine = FFSDSUpdater::Get().BuildCommit();
+	if (Mine.IsEmpty()) return false;
+	if (R.Tag == TEXT("latest-dev")) return !R.AssetCommit.IsEmpty() && (Mine.StartsWith(R.AssetCommit) || R.AssetCommit.StartsWith(Mine));
+	return R.Tag == TEXT("v") + FFSDSUpdater::Get().BuildVersion();
 }
 
 void SFSDSReleasesPage::FetchReleases()
@@ -216,42 +231,52 @@ void SFSDSReleasesPage::Rebuild()
 		[]() { FFSDSUpdater::Get().SetChannel(FFSDSUpdater::EChannel::Stable); }, LOCTEXT("StableTip", "The tagged releases.")));
 	Add(FSDSUi::Choice(LOCTEXT("Latest", "Latest"), []() { return FFSDSUpdater::Get().GetChannel() == FFSDSUpdater::EChannel::Latest; },
 		[]() { FFSDSUpdater::Get().SetChannel(FFSDSUpdater::EChannel::Latest); }, LOCTEXT("LatestTip", "The last build of dev: newer, less tested.")), 14.f);
-	Add(FSDSUi::Button(LOCTEXT("Check", "Check now"), FSDSUi::EKind::Plain, [this]()
+	// Windows only: the updater swaps the sim's folder. Not under a team job: it restarts the sim.
+	const TAttribute<bool> Free = TAttribute<bool>::CreateLambda([]() { return !FFSDSRunnerLink::Get().Using(); });
+	const TSharedRef<FString> Armed = MakeShared<FString>();
+	const TSharedRef<double> ArmedUntil = MakeShared<double>(0.0);
+	const auto Installable = [this]()
+	{
+		const FRelease* P = Picked();
+		return PLATFORM_WINDOWS && !FFSDSUpdater::Get().BuildCommit().IsEmpty() && P && P->bWindows && !IsThisSim(*P)
+			? EVisibility::Visible : EVisibility::Collapsed;
+	};
+	Add(SNew(SBox).IsEnabled(Free).Visibility_Lambda(Installable)
+		[ FSDSUi::Button(TAttribute<FText>::CreateLambda([this, Armed, ArmedUntil]()
+			{
+				const FRelease* P = Picked();
+				const FString Tag = P ? P->Tag : FString();
+				if (*Armed == Tag && FPlatformTime::Seconds() < *ArmedUntil) return LOCTEXT("SwitchSure", "Click again to install and restart");
+				return FText::Format(LOCTEXT("Switch", "Switch to {0}"), FText::FromString(Tag));
+			}), FSDSUi::EKind::Go, [this, Armed, ArmedUntil]()
+			{
+				const FRelease* P = Picked();
+				if (!P) return;
+				if (*Armed == P->Tag && FPlatformTime::Seconds() < *ArmedUntil) FFSDSUpdater::Get().Install(P->Tag);
+				else
+				{
+					*Armed = P->Tag;
+					*ArmedUntil = FPlatformTime::Seconds() + 5.0;
+				}
+			}) ]);
+	Add(SNew(SBox).IsEnabled(Free).Visibility_Lambda([]() { return FFSDSUpdater::Get().CanRollBack() ? EVisibility::Visible : EVisibility::Collapsed; })
+		[ FSDSUi::Button(LOCTEXT("Back", "Back to the previous build"), FSDSUi::EKind::Plain, []() { FFSDSUpdater::Get().RollBack(); }) ]);
+	Add(FSDSUi::Button(LOCTEXT("Check", "Check for new builds"), FSDSUi::EKind::Plain, [this]()
 	{
 		FFSDSUpdater::Get().Check(/*bInteractive=*/true);
 		FetchedAt = 0.0;
 		ChangesFor.Reset();
 	}));
-	Add(FSDSUi::Button(LOCTEXT("Download", "Open download page"), FSDSUi::EKind::Go, [this]()
+	Add(FSDSUi::Button(LOCTEXT("Download", "View on GitHub"), FSDSUi::EKind::Plain, [this]()
 	{
-		const FRelease* R = Newest();
-		FPlatformProcess::LaunchURL(R && !R->Url.IsEmpty() ? *R->Url : ReleasesUi::Web, nullptr, nullptr);
+		const FRelease* P = Picked();
+		FPlatformProcess::LaunchURL(P && !P->Url.IsEmpty() ? *P->Url : ReleasesUi::Web, nullptr, nullptr);
 	}));
-	// Windows only: the updater swaps the sim's folder.
-	// Not under a team job: updating restarts the sim.
-	const TAttribute<bool> Free = TAttribute<bool>::CreateLambda([]() { return !FFSDSRunnerLink::Get().Using(); });
-	Add(SNew(SBox).IsEnabled(Free).Visibility_Lambda([]() { return PLATFORM_WINDOWS && FFSDSUpdater::Get().HasUpdate() ? EVisibility::Visible : EVisibility::Collapsed; })
-		[ FSDSUi::Button(LOCTEXT("Update", "Update and restart"), FSDSUi::EKind::Go, []() { FFSDSUpdater::Get().Update(); }) ]);
-	Add(SNew(SBox).IsEnabled(Free).Visibility_Lambda([]() { return FFSDSUpdater::Get().CanRollBack() ? EVisibility::Visible : EVisibility::Collapsed; })
-		[ FSDSUi::Button(LOCTEXT("Back", "Back to the previous build"), FSDSUi::EKind::Plain, []() { FFSDSUpdater::Get().RollBack(); }) ]);
-	// an older build of the other channel: asked twice, as it may lack this page
-	const TSharedRef<double> Armed = MakeShared<double>(0.0);
-	const auto Switchable = []() { return PLATFORM_WINDOWS && FFSDSUpdater::Get().CanSwitch() ? EVisibility::Visible : EVisibility::Collapsed; };
-	Add(SNew(SBox).IsEnabled(Free).Visibility_Lambda(Switchable)
-		[ FSDSUi::Button(TAttribute<FText>::CreateLambda([Armed]()
-			{
-				return FPlatformTime::Seconds() < *Armed ? LOCTEXT("SwitchSure", "Click again to switch")
-					: FText::Format(LOCTEXT("Switch", "Switch to {0}"), FText::FromString(FFSDSUpdater::Get().FoundTag()));
-			}), FSDSUi::EKind::Plain, [Armed]()
-			{
-				if (FPlatformTime::Seconds() < *Armed) FFSDSUpdater::Get().Update();
-				else *Armed = FPlatformTime::Seconds() + 5.0;
-			}) ]);
 	Body->AddSlot().AutoHeight().Padding(0, 10) [ Bar ];
 	Body->AddSlot().AutoHeight()
 	[
-		SNew(SBox).Visibility_Lambda(Switchable)
-		[ FSDSUi::Muted(LOCTEXT("SwitchHint", "Switching restarts the sim. An older build may not have this menu: to come back, you would download the newer zip.")) ]
+		SNew(SBox).Visibility_Lambda(Installable)
+		[ FSDSUi::Muted(LOCTEXT("SwitchHint", "Installing restarts the sim. An older build may not have this page: to come back you would download the newer zip from GitHub.")) ]
 	];
 #if !PLATFORM_WINDOWS
 	Body->AddSlot().AutoHeight() [ FSDSUi::Muted(LOCTEXT("Manual", "This system doesn't update itself: download the zip and unzip it over a new folder.")) ];
@@ -272,18 +297,31 @@ void SFSDSReleasesPage::Rebuild()
 	else
 	{
 		const FLinearColor W = FLinearColor::White;
+		auto WithPick = [](TSharedRef<SWidget> Cells, TSharedRef<SWidget> Pick) -> TSharedRef<SWidget>
+		{
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f) [ Cells ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0) [ SNew(SBox).WidthOverride(120.f) [ Pick ] ];
+		};
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 4) [ FSDSUi::Muted(LOCTEXT("Pick", "Pick a release, then use the green button above.")) ];
 		Body->AddSlot().AutoHeight()
 		[
-			ReleasesUi::Row({ { TEXT("RELEASE"), W }, { TEXT("DATE"), W }, { TEXT("LINUX"), W }, { TEXT("WINDOWS"), W }, { TEXT("MACOS"), W } }, FSDSTheme::Green)
+			WithPick(ReleasesUi::Row({ { TEXT("RELEASE"), W }, { TEXT("DATE"), W }, { TEXT("LINUX"), W }, { TEXT("WINDOWS"), W }, { TEXT("MACOS"), W } }, FSDSTheme::Green),
+				SNullWidget::NullWidget)
 		];
 		int32 i = 0;
 		for (const FRelease& R : Releases)
 		{
 			auto Zip = [](bool b) { return TPair<FString, FLinearColor>(b ? TEXT("zip") : TEXT("missing"), b ? FSDSTheme::Good : FSDSTheme::Muted); };
+			TSharedRef<SWidget> Pick = SNullWidget::NullWidget;
+			if (IsThisSim(R)) Pick = FSDSUi::Muted(LOCTEXT("Yours", "yours"));
+			else if (R.bWindows && PLATFORM_WINDOWS)
+				Pick = FSDSUi::Choice(LOCTEXT("Select", "Select"), [this, Tag = R.Tag]() { const FRelease* P = Picked(); return P && P->Tag == Tag; },
+					[this, Tag = R.Tag]() { Chosen = Tag; });
 			Body->AddSlot().AutoHeight()
 			[
-				ReleasesUi::Row({ { R.Tag, FSDSTheme::Ink }, { R.Date, FSDSTheme::Ink }, Zip(R.bLinux), Zip(R.bWindows), Zip(R.bMac) },
-					i++ % 2 ? FSDSTheme::Soft : FSDSTheme::Card)
+				WithPick(ReleasesUi::Row({ { R.Tag, FSDSTheme::Ink }, { R.Date, FSDSTheme::Ink }, Zip(R.bLinux), Zip(R.bWindows), Zip(R.bMac) },
+					i++ % 2 ? FSDSTheme::Soft : FSDSTheme::Card), Pick)
 			];
 		}
 		Body->AddSlot().AutoHeight().Padding(0, 6) [ FSDSUi::Muted(LOCTEXT("Build", "To build a missing one, use Releases on the benchweb.")) ];

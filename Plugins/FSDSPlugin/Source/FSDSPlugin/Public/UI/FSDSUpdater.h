@@ -48,6 +48,8 @@ public:
 	void Check(bool bInteractive);
 	/** Download the newer build, then hand over to the helper and quit. */
 	void Update();
+	/** Download and install that release, whether newer than this one or not. */
+	void Install(const FString& Tag);
 	bool CanRollBack() const;
 
 	// --- the stack in step with the sim ---------------------------------
