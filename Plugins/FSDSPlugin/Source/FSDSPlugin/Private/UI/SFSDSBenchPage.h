@@ -61,6 +61,12 @@ public:
 	const FString& BenchwebLogin() const { return BwLogin; }
 	const FString& BenchwebUrl() const { return BwUrl; }
 	void OpenSignIn();
+	/** Starts GitHub's sign-in from wherever the button is; while one waits,
+	 *  opens GitHub again. */
+	void SignInNow();
+	/** The code to type on GitHub; empty when no sign-in waits. */
+	FString SignInCode() const { return bBwSigning ? BwUserCode : FString(); }
+	const FString& SignInError() const { return BwError; }
 	void SignOut();
 	/** Keeps the sign-in current while another page shows: Slate runs no timer of a page that isn't drawn. */
 	void PollSignInShown();

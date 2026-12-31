@@ -335,6 +335,7 @@ void FFSDSMenu::Show(EMode InMode)
 	if (Mode == EMode::Main)
 	{
 		StartOrbit();
+		EnsureBackend();
 	}
 }
 
@@ -423,6 +424,7 @@ bool FFSDSMenu::Tick(float DeltaTime)
 	TickRunner();
 	TickJobWait();
 	TickRebuild();
+	TickBackend();
 	TickReplay();
 	UpdateFrameCap();
 	ThrottleFrame();
@@ -722,6 +724,13 @@ void FFSDSMenu::StartCompose()
 			"open it once, then Start again."));
 		return;
 	}
+	if (WarmSince > 0.0)
+	{
+		// two composes at once trip over each other
+		StackUp = EStackUp::Docker;
+		StackUpNextTry = FPlatformTime::Seconds();
+		return;
+	}
 	FString Error;
 	if (!StackStarter->Start(ComposeDir, Error, StackArgs()))
 	{
@@ -749,6 +758,74 @@ void FFSDSMenu::SyncPipelineSource(TFunction<void()> Then)
 	if (Widget) Widget->SetMessage(TEXT("Copying your pipeline code into the container..."), false);
 }
 
+void FFSDSMenu::EnsureBackend()
+{
+	if (WarmSince > 0.0 || !Client.IsValid()) return;
+	WarmSince = FPlatformTime::Seconds();
+	bWarmOpenedDocker = false;
+	const TWeakPtr<bool> Token = Alive;
+	Client->Get(TEXT("/api/bench/benchweb"), [this, Token](const FFSDSMcReply& R)
+	{
+		if (!Token.IsValid()) return;
+		if (R.Reached()) WarmSince = 0.0;
+		else StartBackend();
+	});
+}
+
+void FFSDSMenu::StartBackend()
+{
+	const FString Dir = FFSDSStackStarter::FindComposeDir();
+	// a Start or a Rebuild under way brings it up itself
+	if (Dir.IsEmpty() || StackUp != EStackUp::Idle || IsRebuilding() || !FFSDSStackStarter::HasTool(TEXT("docker")))
+	{
+		WarmSince = 0.0;
+		return;
+	}
+	if (!Warmer.IsValid()) Warmer = MakeShared<FFSDSStackStarter>();
+	FString Error;
+	if (!Warmer->Start(Dir, Error, TEXT("mission_control_backend")))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FSDS Menu: couldn't start the backend: %s"), *Error);
+		WarmSince = 0.0;
+		return;
+	}
+	bWarmRunning = true;
+	if (Widget) Widget->SetMessage(TEXT("Starting the backend..."), false);
+}
+
+void FFSDSMenu::TickBackend()
+{
+	const double Now = FPlatformTime::Seconds();
+	if (WarmRetryAt > 0.0)
+	{
+		if (Now < WarmRetryAt) return;
+		WarmRetryAt = 0.0;
+		StartBackend();
+		return;
+	}
+	if (!bWarmRunning || Warmer->Poll()) return;
+	bWarmRunning = false;
+	if (Warmer->ExitCode() != 0 && FFSDSStackStarter::SaysDockerIsDown(Warmer->Output())
+		&& Now - WarmSince < StackUpUi::DockerTimeoutS)
+	{
+		FString Error;
+		if (bWarmOpenedDocker || FFSDSStackStarter::StartDocker(Error))
+		{
+			bWarmOpenedDocker = true;
+			WarmRetryAt = Now + StackUpUi::DockerRetryS;
+			if (Widget && StackUp == EStackUp::Idle) Widget->SetMessage(TEXT("Starting Docker..."), false);
+			return;
+		}
+		if (Widget) Widget->SetMessage(Error, true);
+	}
+	else if (Widget && StackUp == EStackUp::Idle)
+	{
+		Widget->SetMessage(Warmer->ExitCode() == 0 ? FString()
+			: FString::Printf(TEXT("The backend didn't start: %s"), *Warmer->LastLine().Left(160)), Warmer->ExitCode() != 0);
+	}
+	WarmSince = 0.0;
+}
+
 bool FFSDSMenu::IsRebuilding() const
 {
 	return Rebuilder.IsValid() && Rebuilder->IsRunning();
@@ -758,6 +835,12 @@ void FFSDSMenu::RebuildPipeline()
 {
 	if (IsRebuilding()) return;
 	bRebuildFailed = false;
+	if (WarmSince > 0.0)
+	{
+		RebuildStatus = TEXT("The backend is still starting: Rebuild when it's up.");
+		bRebuildFailed = true;
+		return;
+	}
 	if (FFSDSRunnerLink::Get().Using())
 	{
 		RebuildStatus = TEXT("Not while a team job uses this PC.");
@@ -1121,8 +1204,9 @@ void FFSDSMenu::TickStackUp()
 	}
 	case EStackUp::Docker:
 	{
-		Say(FString::Printf(TEXT("Starting Docker (%.0f s)..."), Now - DockerOpenedAt));
-		if (Now < StackUpNextTry) return;
+		Say(DockerOpenedAt > 0.0 ? FString::Printf(TEXT("Starting Docker (%.0f s)..."), Now - DockerOpenedAt)
+			: FString(TEXT("Waiting for the backend to start...")));
+		if (Now < StackUpNextTry || WarmSince > 0.0) return;
 		FString Error;
 		if (!StackStarter->Start(ComposeDir, Error, StackArgs())) { EndStackUp(Error); return; }
 		StackUp = EStackUp::Compose;

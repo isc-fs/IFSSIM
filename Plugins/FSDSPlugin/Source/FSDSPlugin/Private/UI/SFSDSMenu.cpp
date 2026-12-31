@@ -321,14 +321,16 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 				[
 					Link(TAttribute<FText>::CreateLambda([this]()
 						{
-							return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty()
-								? FText::FromString(BenchPage->BenchwebLogin()) : LOCTEXT("SignIn", "Sign in");
+							if (BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty()) return FText::FromString(BenchPage->BenchwebLogin());
+							if (BenchPage.IsValid() && !BenchPage->SignInCode().IsEmpty())
+								return FText::Format(LOCTEXT("SignInType", "Type {0} on GitHub"), FText::FromString(BenchPage->SignInCode()));
+							if (BenchPage.IsValid() && !BenchPage->SignInError().IsEmpty()) return LOCTEXT("SignInRetry", "Sign-in failed: retry");
+							return LOCTEXT("SignIn", "Sign in with GitHub");
 						}), [this]()
 						{
 							if (!BenchPage.IsValid()) return;
 							if (!BenchPage->BenchwebLogin().IsEmpty()) { Go(EPage::Settings); return; }
-							Go(EPage::Launch);
-							BenchPage->OpenSignIn();
+							BenchPage->SignInNow();
 						})
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
@@ -1240,8 +1242,19 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 					{
 						return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty()
 							? FText::Format(LOCTEXT("SignedInAs", "Signed in as {0}"), FText::FromString(BenchPage->BenchwebLogin()))
-							: LOCTEXT("NotSignedIn", "Not signed in: sign in from the top bar.");
+							: BenchPage.IsValid() && !BenchPage->SignInCode().IsEmpty()
+							? FText::Format(LOCTEXT("SettingsCode", "Type {0} on GitHub, which opened in your browser."), FText::FromString(BenchPage->SignInCode()))
+							: BenchPage.IsValid() && !BenchPage->SignInError().IsEmpty()
+							? FText::Format(LOCTEXT("SettingsSignInFailed", "Sign-in failed: {0}"), FText::FromString(BenchPage->SignInError()))
+							: LOCTEXT("NotSignedIn", "Not signed in. Sign in to make this PC a runner.");
 					}), 11)
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SBox).Visibility_Lambda([this]() { return BenchPage.IsValid() && BenchPage->BenchwebLogin().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+				[
+					FSDSUi::Button(LOCTEXT("SettingsSignIn", "Sign in with GitHub"), FSDSUi::EKind::Plain, [this]() { if (BenchPage.IsValid()) BenchPage->SignInNow(); })
+				]
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[

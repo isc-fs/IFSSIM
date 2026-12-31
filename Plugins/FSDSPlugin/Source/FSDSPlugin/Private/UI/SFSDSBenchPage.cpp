@@ -1045,6 +1045,13 @@ bool SFSDSBenchPage::LaunchWorker(FString& Error)
 	return true;
 }
 
+void SFSDSBenchPage::SignInNow()
+{
+	if (bBwSigning) { FPlatformProcess::LaunchURL(*BwUri, nullptr, nullptr); return; }
+	bBwOpen = true;   // Launch shows the address and any error too
+	StartSignIn();
+}
+
 void SFSDSBenchPage::OpenSignIn()
 {
 	Tab = 0;
@@ -2568,7 +2575,7 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 FString SFSDSBenchPage::Unreachable(const FString& What, const FFSDSMcReply& R) const
 {
 	return R.Reached() ? FString::Printf(TEXT("%s: %s"), *What, *R.Error)
-		: TEXT("Mission Control's backend isn't running: Settings, Rebuild pipeline, starts it.");
+		: TEXT("Mission Control's backend isn't up yet. The sim starts it by itself, which needs Docker Desktop and the team's code.");
 }
 
 void SFSDSBenchPage::FetchPresets()
@@ -3094,7 +3101,9 @@ void SFSDSBenchPage::PickTarget(int32 Id)
 void SFSDSBenchPage::PollSignInShown()
 {
 	const double T = FPlatformTime::Seconds();
-	if (IsActive.Get(true) || T < NextBw) return;
+	if (IsActive.Get(true)) return;
+	if (bBwSigning && T >= NextSignInPoll) PollSignIn();
+	if (T < NextBw) return;
 	FetchBenchweb();
 	NextBw = T + 30.0;
 }

@@ -649,6 +649,12 @@ bool FFSDSUpdater::RunStackHelper(const FString& Mode, bool bFetch, bool bPipeli
 $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $Repo
 if ($Mode -eq 'apply') {
+  # A git that died leaves index.lock, and every later move is refused.
+  $lock = (git rev-parse --git-path index.lock)
+  if ((Test-Path -LiteralPath $lock) -and -not (Get-Process git -ErrorAction SilentlyContinue) -and
+      ((Get-Date) - (Get-Item -Force -LiteralPath $lock).LastWriteTime).TotalSeconds -gt 60) {
+    Remove-Item -Force -LiteralPath $lock
+  }
   # Only what the sim offered: dev fast-forwards, no branch moves to the commit.
   $branch = (git rev-parse --abbrev-ref HEAD).Trim()
   if ($branch -eq 'HEAD') { git checkout --quiet --detach $Commit } else { git merge --quiet --ff-only $Commit }
