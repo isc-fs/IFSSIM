@@ -511,7 +511,7 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 		+ SWidgetSwitcher::Slot()
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8) [ FSDSUi::Title(LOCTEXT("Title", "Tests")) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8) [ FSDSUi::Title(LOCTEXT("Title", "Launch")) ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10) [ FSDSUi::Muted(LOCTEXT("TestsAbout",
 				"Pick tests and run them on this PC or a runner. Results are kept. To just drive, use Drive.")) ]
 			+ SVerticalBox::Slot().FillHeight(1.f)
@@ -631,7 +631,7 @@ void SFSDSBenchPage::Construct(const FArguments& InArgs)
 		+ SWidgetSwitcher::Slot()
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left) [ FSDSUi::LinkButton(LOCTEXT("BackToLaunch", "< Tests"), [this]() { Tab = 0; }, 10, false) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left) [ FSDSUi::LinkButton(LOCTEXT("BackToLaunch", "< Launch"), [this]() { Tab = 0; }, 10, false) ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
 			[
 				SNew(SHorizontalBox)

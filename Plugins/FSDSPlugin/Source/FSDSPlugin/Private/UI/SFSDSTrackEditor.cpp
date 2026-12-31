@@ -714,7 +714,7 @@ void SFSDSTrackEditor::RefreshLibrary()
 			E->LibraryNote = E->Library.Num() ? FString() : FString(TEXT("The library is empty."));
 		}
 		// a read needs no API key: 401 is the benchweb sign-in
-		else if (R.Code == 401) E->LibraryNote = TEXT("Sign in to the benchweb on the Tests page first.");
+		else if (R.Code == 401) E->LibraryNote = TEXT("Sign in to the benchweb on the Launch page first.");
 		else if (R.Code == 404) E->LibraryNote = TEXT("This backend has no track library yet: rebuild it.");
 		else E->LibraryNote = R.Error;
 		E->RebuildLibrary();
