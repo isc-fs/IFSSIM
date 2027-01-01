@@ -51,6 +51,7 @@ private:
 		FString Target, Runner, Url, KeepError;   // Target: local | runner; Url: the job in the benchweb
 		bool bKeepUploading = false, bKeepRetries = false;
 		FString FoxState, FoxUrl, FoxError, FoxLast;
+		FString Eta;              // a runner job's start and end, as the benchweb guesses them
 		bool bTeam = false;       // a team job for this PC, as the runner's agent says it
 		bool bOnlyTeam = false;   // ...and the backend doesn't list it: nothing to cancel or watch with from here
 		FString Phase, Log, Dir;  // Phase: held | preparing | running

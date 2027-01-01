@@ -350,6 +350,82 @@ def set_runner_settings(rid: int, access: str, job_types: list[str]) -> dict[str
     return {"access": access, "offers": job_types}
 
 
+def runner_list() -> dict[str, Any]:
+    """Every runner as the benchweb's Runners page has them, and who is asking."""
+    c = client()
+    try:
+        return {"me": _call(c.get, "/api/me")["id"], "runners": _call(c.get, "/api/web/runners")}
+    finally:
+        c.close()
+
+
+def edit_runner(rid: int, fields: dict[str, Any]) -> dict[str, bool]:
+    """Pause or rename a runner."""
+    c = client()
+    try:
+        _call(c.request, "PATCH", f"/api/runners/{rid}", json=fields)
+    finally:
+        c.close()
+    return {"saved": True}
+
+
+def reports_page() -> dict[str, Any]:
+    """The benchweb's Reports page: each report and the latest jobs that made it."""
+    c = client()
+    try:
+        return {"url": status()["url"].rstrip("/"), "reports": _call(c.get, "/api/web/reports")}
+    finally:
+        c.close()
+
+
+def web_page(what: str, jobs: str = "") -> dict[str, Any]:
+    """The data of one of the benchweb's smaller pages: presets, season, compare or access."""
+    c = client()
+    try:
+        if what == "presets":
+            me = _call(c.get, "/api/me")
+            return {"admin": "admin" in me.get("roles", []), "presets": _call(c.get, "/api/checks")}
+        path = {"season": "/api/web/season", "access": "/api/web/access", "compare": f"/api/web/compare?jobs={jobs}"}[what]
+        return _call(c.get, path)
+    finally:
+        c.close()
+
+
+def _send(method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, bool]:
+    c = client()
+    try:
+        _call(c.request, method, path, **({} if body is None else {"json": body}))
+    finally:
+        c.close()
+    return {"done": True}
+
+
+def save_preset(name: str, spec: dict[str, Any]) -> dict[str, bool]:
+    return _send("POST", "/api/checks", {"name": name, "spec": spec})
+
+
+def change_preset(cid: int, change: dict[str, Any]) -> dict[str, bool]:
+    """Share, rename, duplicate or delete a preset."""
+    if change.get("action") == "delete":
+        return _send("DELETE", f"/api/checks/{cid}")
+    if change.get("action") == "copy":
+        for p in web_page("presets")["presets"]:
+            if p["id"] == cid:
+                return _send("POST", "/api/checks", {"name": f"{p['name']} (copy)"[:60], "spec": p["spec"],
+                                                     "based_on": p.get("based_on")})
+        raise LinkError("no such preset", 404)
+    return _send("PATCH", f"/api/checks/{cid}", {k: change[k] for k in ("shared", "name") if k in change})
+
+
+def change_season(change: dict[str, Any]) -> dict[str, bool]:
+    return _send("PATCH", "/api/web/season",
+                 {k: change[k] for k in ("runner_id", "day", "hour", "paused") if k in change})
+
+
+def start_season() -> dict[str, bool]:
+    return _send("POST", "/api/web/season/start", {})
+
+
 def releases_page() -> dict[str, Any]:
     """The benchweb's Releases page: every release's zips, and the runners that could add one."""
     c = client()
@@ -499,7 +575,10 @@ def estimate(spec: dict[str, Any], runner_id: int, check: str | None = None) -> 
                      {"type": "benchmark", "runner_id": runner_id, "spec": spec, "code": {}, "label": "", "check": check})
     finally:
         c.close()
-    return {"expected_s": plan.get("expected_s"), "at_least_s": plan.get("at_least_s")}
+    out = {"expected_s": plan.get("expected_s"), "at_least_s": plan.get("at_least_s")}
+    if plan.get("starts"):
+        out |= {"starts": plan["starts"], "starts_later": bool(plan.get("starts_later"))}
+    return out
 
 
 def launch(spec: dict[str, Any], runner_id: int, name: str | None, snapshot: str | None = None,
@@ -568,10 +647,17 @@ def my_jobs(limit: int = 30) -> list[dict[str, Any]]:
         names = {r["id"]: r["name"] for r in _call(c.runners)}
         jobs = _call(c.jobs, limit=200)
         base = c.url
+        # when the waiting and running ones start and end, as the web's Jobs page says
+        etas = {}
+        if any(j.get("requested_by") == me and j["state"] in ("queued", "running") for j in jobs):
+            try:
+                etas = {r["id"]: r.get("eta") for r in _call(c.get, "/api/web/jobs", params={"limit": 200})}
+            except Exception:  # only the times: the jobs are listed without them
+                pass
     finally:
         c.close()
     mine = [j for j in jobs if j.get("requested_by") == me and j.get("type") == "benchmark"][:limit]
-    return [remote_job(j, names, base) for j in mine]
+    return [remote_job(j, names, base) | ({"eta": etas[j["id"]]} if etas.get(j["id"]) else {}) for j in mine]
 
 
 def cancel(jid: str) -> str | None:
