@@ -17,6 +17,9 @@ shipping pipeline, documentation.
 - **The results' track map no longer shows the path over cones it cleared:** a mission benchmark reads the car's
   position every 0.1 s (was 1 s after the first minute), the map keeps a point every 0.5 m or so (was 600 per run),
   and draws cones at their real size with a thin path.
+- **Local benchmarks after a drive or a bag replay** no longer fail with "another pipeline stack is running": as a
+  runner's job, a queued local benchmark stops the sim's own stack and starts it again after, also when it fails or is
+  cancelled. A spec with `replace_stack: false` still refuses.
 - **Sim menu on Linux:** no dead "Change..." button, no failing PowerShell comparison of the team's code in Settings, no
   "Starting the backend..." when the team's code isn't on the PC (the menu says how to clone it instead), and no texts
   pointing at Windows-only controls.
@@ -35,6 +38,9 @@ shipping pipeline, documentation.
 
 ### Added
 
+- **More of the benchweb in the sim's menu:** **Runners**, **Reports**, **Presets**, **Season**, **Compare** and
+  **Who can do what**. **Launch** can save the cart as a preset, and shows how long a runner will take, as do your
+  runner jobs on **Jobs**. **Drive** and **Launch** say whether results are kept.
 - **One queue on a PC that is also a benchweb runner:** Jobs lists the team's jobs for this PC beside the local ones,
   with who sent each, their answer, runs and log. While one runs you can browse, read results, draw tracks and queue
   more, but not drive. Team jobs wait while you drive (a drive with the car standing 5 minutes and a job waiting is

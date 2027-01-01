@@ -135,6 +135,8 @@ REAL_TIME_OK = 0.95
 SIM_CRASHED = "sim crashed"
 # Set by headless_run when it started the sim: where to ask it for a new one (headless_run/orchestrate.py).
 RESTART_ENV = "IFSSIM_SIM_RESTART"
+# set by the local queue: don't replace a stack that is driving the sim right now
+KEEP_DRIVE_ENV = "BENCH_KEEP_DRIVE"
 RESTART_TIMEOUT_S = 1500.0  # a sim's first boot, Mission Control seeing it, and keeping real time
 
 # --speed-factor runs the pipeline's sessions in slow motion (the sim's
@@ -681,8 +683,8 @@ class Stack:
         self.reach_sim()  # before anything is stopped or started
         for name in others:
             log(f"stopping {name} for the benchmark (started again at the end)")
+            self.stopped.append(name)  # first: a cancel during the stop must start it again
             docker("stop", name, timeout=120)
-            self.stopped.append(name)
         docker("rm", "-f", CONTAINER)
         run = [
             "run",
@@ -812,13 +814,12 @@ class Stack:
             )
             run += ["--entrypoint", "bash", self.image, "-c", launch]
             ready = STACK_READY
+        # before docker run: a cancel during it may still leave a container, which down() removes
+        self.started = True
         log(
             f"starting the pipeline stack ({'pipeline and sim bridge from this checkout' if self.where == 'bench_pc' else 'sim bridge from this checkout, the pipeline is on the latte panda'}, {self.image})"
         )
         r = docker(*run, timeout=600)
-        self.started = (
-            True  # a failed run may still leave a container: down() removes it
-        )
         if r.returncode != 0:
             raise BenchmarkError(
                 f"docker run {self.image}: {(r.stderr or r.stdout).strip()[:300]}"
@@ -883,10 +884,17 @@ class Stack:
                 f"{SIM_HOST}:{self.sim_port}: is the sim running? {detail}".strip()
             )
 
+    def restart_stopped(self, log) -> None:
+        for name in self.stopped:
+            log(f"starting {name} again")
+            # stop first: a cancel kills the docker CLI but not the daemon's stop, and a start
+            # while the container still counts as running does nothing, then it stops
+            docker("stop", name, timeout=120)
+            docker("start", name)
+
     def down(self, log, results: Path | None = None) -> None:
         if not self.started:
-            for name in self.stopped:  # stopped, then failed before our stack ran
-                docker("start", name)
+            self.restart_stopped(log)  # stopped, then failed before our stack ran
             self.remove_work_copy(log, as_root=False)  # made, then failed before the container ran
             return
         if results is not None:
@@ -900,9 +908,7 @@ class Stack:
             except OSError:
                 pass
         docker("rm", "-f", CONTAINER)
-        for name in self.stopped:
-            log(f"starting {name} again")
-            docker("start", name)
+        self.restart_stopped(log)
         self.remove_work_copy(log, as_root=True)
 
 
@@ -1768,6 +1774,13 @@ def run(
     if not status.get("connected"):
         raise BenchmarkError(
             f"Mission Control at {mc.url} reports the sim isn't connected: start the sim first"
+        )
+    if (
+        os.environ.get(KEEP_DRIVE_ENV) and stack.replace and stack.mode == "own"
+        and status.get("pipeline_driving") and running_stacks()
+    ):
+        raise BenchmarkError(
+            "the pipeline is driving the sim, so its stack isn't stopped: end that drive first"
         )
     runs = plan(missions)
     log(f"{len(runs)} run(s); pipeline on {host.where}")

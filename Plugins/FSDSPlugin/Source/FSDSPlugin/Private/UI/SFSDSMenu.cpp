@@ -9,6 +9,9 @@
 #include "UI/SFSDSLogsPage.h"
 #include "UI/SFSDSJobsPage.h"
 #include "UI/SFSDSReleasesPage.h"
+#include "UI/SFSDSReportsPage.h"
+#include "UI/SFSDSWebPage.h"
+#include "UI/SFSDSRunnersPage.h"
 #include "UI/FSDSWidgets.h"
 #include "UI/FSDSGraphics.h"
 #include "UI/FSDSHud.h"
@@ -220,8 +223,8 @@ bool SFSDSMenu::InGroup(EPage Tab) const
 {
 	switch (Tab)
 	{
-	case EPage::Launch: return Page == EPage::Launch || Page == EPage::Drive || Page == EPage::Editor;
-	case EPage::Jobs:   return Page == EPage::Jobs || Page == EPage::Bags || Page == EPage::Logs;
+	case EPage::Launch: return Page == EPage::Launch || Page == EPage::Presets || Page == EPage::Drive || Page == EPage::Editor;
+	case EPage::Jobs:   return Page == EPage::Jobs || Page == EPage::Reports || Page == EPage::Season || Page == EPage::Compare || Page == EPage::Bags || Page == EPage::Logs;
 	default:            return Page == Tab;
 	}
 }
@@ -307,6 +310,11 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 					FSDSUi::LinkButton(LOCTEXT("NameSignOut", "Sign out"),
 						[this]() { FSlateApplication::Get().DismissAllMenus(); if (BenchPage.IsValid()) BenchPage->SignOut(); }, 11, false)
 				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
+				[
+					FSDSUi::LinkButton(LOCTEXT("NameAccess", "Who can do what"),
+						[this]() { FSlateApplication::Get().DismissAllMenus(); Go(EPage::Access); }, 11, false)
+				]
 				+ SVerticalBox::Slot().AutoHeight()
 				[
 					FSDSUi::LinkButton(LOCTEXT("NameSettings", "Account and runner settings"),
@@ -346,6 +354,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavLaunch", "Launch"), EPage::Launch) ]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavJobs", "Jobs"), EPage::Jobs) ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavRunners", "Runners"), EPage::Runners) ]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 22, 0) [ NavTab(LOCTEXT("NavReleases", "Releases"), EPage::Releases) ]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center) [ NavTab(LOCTEXT("NavSettings", "Settings"), EPage::Settings) ]
 				+ SHorizontalBox::Slot().FillWidth(1.f) [ SNew(SSpacer) ]
@@ -454,12 +463,15 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 		+ SVerticalBox::Slot().AutoHeight() [ BuildBanner() ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(28, 14, 28, 0)
 		[
-			SubRow(EPage::Launch, { { LOCTEXT("SubLaunch", "Launch"), EPage::Launch }, { LOCTEXT("SubDrive", "Drive"), EPage::Drive },
+			SubRow(EPage::Launch, { { LOCTEXT("SubLaunch", "Launch"), EPage::Launch }, { LOCTEXT("SubPresets", "Presets"), EPage::Presets },
+				{ LOCTEXT("SubDrive", "Drive"), EPage::Drive },
 				{ LOCTEXT("SubEditor", "Draw a track"), EPage::Editor } })
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(28, 0)
 		[
-			SubRow(EPage::Jobs, { { LOCTEXT("SubJobs", "Jobs"), EPage::Jobs }, { LOCTEXT("SubBags", "Drives and bags"), EPage::Bags },
+			SubRow(EPage::Jobs, { { LOCTEXT("SubJobs", "Jobs"), EPage::Jobs }, { LOCTEXT("SubReports", "Reports"), EPage::Reports },
+				{ LOCTEXT("SubSeason", "Season"), EPage::Season }, { LOCTEXT("SubCompare", "Compare"), EPage::Compare },
+				{ LOCTEXT("SubBags", "Drives and bags"), EPage::Bags },
 				{ LOCTEXT("SubLogs", "Stack logs"), EPage::Logs } })
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f).Padding(28, 6, 28, 20)
@@ -507,6 +519,55 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Releases; })
 			]
 			+ SWidgetSwitcher::Slot() [ BuildSettingsPage() ]
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SFSDSRunnersPage)
+				.Client(Client)
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Runners; })
+				.OnThisPc_Lambda([this]() { SettingsTab = 1; Go(EPage::Settings); })
+			]
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SFSDSReportsPage)
+				.Client(Client)
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Reports; })
+			]
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SFSDSWebPage)
+				.Kind(SFSDSWebPage::EKind::Presets)
+				.Client(Client)
+				.Bench(BenchPage)
+				.OnLaunchPage_Lambda([this]() { Go(EPage::Launch); })
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Presets; })
+			]
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SFSDSWebPage)
+				.Kind(SFSDSWebPage::EKind::Season)
+				.Client(Client)
+				.Bench(BenchPage)
+				.OnLaunchPage_Lambda([this]() { Go(EPage::Launch); })
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Season; })
+			]
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SFSDSWebPage)
+				.Kind(SFSDSWebPage::EKind::Compare)
+				.Client(Client)
+				.Bench(BenchPage)
+				.OnLaunchPage_Lambda([this]() { Go(EPage::Launch); })
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Compare; })
+			]
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SFSDSWebPage)
+				.Kind(SFSDSWebPage::EKind::Access)
+				.Client(Client)
+				.Bench(BenchPage)
+				.OnLaunchPage_Lambda([this]() { Go(EPage::Launch); })
+				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Access; })
+			]
 		]
 	];
 }
@@ -533,7 +594,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(3, 4, 3, 0)
 				[
-					SNew(STextBlock).Text(LOCTEXT("DriveAbout", "Drive a track, or watch the pipeline drive it. These runs aren't kept as benchmarks."))
+					SNew(STextBlock).Text(LOCTEXT("DriveAbout", "Drive now, yourself or by watching the pipeline. Results are not kept: for a test with results, use Launch."))
 					.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
 				]
 				// Where: a venue and its tracks, or anywhere (every track). Only
