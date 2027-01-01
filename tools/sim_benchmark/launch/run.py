@@ -374,8 +374,9 @@ def _run_jobs(
             **origin,
         }
         # As a runner's job: stop the sim's own stack (left up by a drive or a replay) and start it
-        # again after. Safe here: the worker holds the session lock, so no team job or other
-        # benchmark is using it. A spec that says replace_stack wins.
+        # again after. A spec that says replace_stack wins. The session lock keeps out team jobs,
+        # CI and other queued specs only: a drive from Mission Control or a direct run_spec.py /
+        # run_mission_benchmark.py takes no lock, so BENCH_KEEP_DRIVE refuses while one drives.
         if "replace_stack" in m.benchmarks[job.benchmark].settings:
             rec["settings"] = {"replace_stack": True, **(rec.get("settings") or {})}
         progress = d / f"progress_{i}.json"
@@ -392,7 +393,7 @@ def _run_jobs(
         start = log.stat().st_size if log.is_file() else 0
         rc = execute(
             m, rec, d / str(i), log=log, should_stop=stop,
-            env={**env, ENV_PROGRESS: str(progress)},
+            env={**env, ENV_PROGRESS: str(progress), "BENCH_KEEP_DRIVE": "1"},
         )
         last = lq.read_json(progress)  # a job may end before its first check
         if rc == 130 and lq.cancel_requested(m.results, jid):
