@@ -1961,12 +1961,12 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeSettingRow(const FBench& B, const FSetti
 	// Yes or no.
 	if (S.Type == TEXT("boolean"))
 	{
-		// Unset is off, except that a runner's agent stops a running stack unless told not to.
+		// Unset is off, except replace_stack: a runner's agent and the local queue both stop a running stack.
 		auto Is = [this, N, Key](bool bWant)
 		{
 			const TSharedPtr<FJsonObject> O = SettingsObj(N);
 			bool V = false;
-			if (!O.IsValid() || !O->TryGetBoolField(Key, V)) V = bRunner && Key == TEXT("replace_stack");
+			if (!O.IsValid() || !O->TryGetBoolField(Key, V)) V = Key == TEXT("replace_stack");
 			return V == bWant;
 		};
 		auto Set = [this, N, Key](bool bTo) { SettingsObj(N, true)->SetBoolField(Key, bTo); Edited(); };

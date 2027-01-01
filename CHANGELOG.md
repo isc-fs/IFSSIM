@@ -14,6 +14,9 @@ shipping pipeline, documentation.
 
 ### Fixed
 
+- **Local benchmarks after a drive or a bag replay** no longer fail with "another pipeline stack is running": as a
+  runner's job, a queued local benchmark stops the sim's own stack and starts it again after, also when it fails or is
+  cancelled. A spec with `replace_stack: false` still refuses.
 - **Sim menu on Linux:** no dead "Change..." button, no failing PowerShell comparison of the team's code in Settings, no
   "Starting the backend..." when the team's code isn't on the PC (the menu says how to clone it instead), and no texts
   pointing at Windows-only controls.
