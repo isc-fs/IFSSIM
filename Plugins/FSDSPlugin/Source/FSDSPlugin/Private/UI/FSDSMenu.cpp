@@ -247,6 +247,14 @@ bool FFSDSMenu::IsAutonomousRunLive() const
 	return bRunLive && Current.IsSet() && Current->bAutonomous;
 }
 
+bool FFSDSMenu::IsPipelineDriving() const
+{
+	// API control alone isn't driving: the pipeline's bridge takes it as soon
+	// as it connects, and holds the car under EBS until a session releases it.
+	const AFSDSVehiclePawn* P = Pawn.Get();
+	return P && P->IsApiControlEnabled() && !P->IsEbsLatched();
+}
+
 FString FFSDSMenu::MissionName(EFSDSEventType Event)
 {
 	// tools/sim_benchmark/missions.yaml's mc_name, and the panel's missions.
@@ -300,6 +308,7 @@ void FFSDSMenu::Show(EMode InMode)
 		.IsRebuilding([this]() { return IsRebuilding(); })
 		.RebuildFailed([this]() { return RebuildFailed(); })
 		.LauncherKey(FFSDSLauncher::ToggleKey().GetDisplayName())
+		.PipelineDriving(IsPipelineDriving())
 		.OnDrive(FOnFSDSDrive::CreateRaw(this, &FFSDSMenu::Drive))
 		.OnResume(FSimpleDelegate::CreateRaw(this, &FFSDSMenu::Resume))
 		.OnRestart(FSimpleDelegate::CreateRaw(this, &FFSDSMenu::Restart))
@@ -325,7 +334,8 @@ void FFSDSMenu::Show(EMode InMode)
 
 		// Pause a manual run only: an autonomous one keeps its pipeline's
 		// clock, and the front end needs the world ticking for its camera.
-		if (Mode == EMode::Pause && IsManualRunLive())
+		// A session started from the panel drives a "manual" run's car too.
+		if (Mode == EMode::Pause && IsManualRunLive() && !IsPipelineDriving())
 		{
 			bPausedGame = PC->SetPause(true);
 		}
@@ -579,12 +589,32 @@ void FFSDSMenu::StartAutonomous(const FFSDSDriveRequest& Request, bool bStackTri
 	}
 	bStartingSession = true;
 	const TWeakPtr<bool> Token = Alive;
-	SyncPipelineSource([this, Token, Request, bStackTried]()
+	StartPipelineContainer([this, Token, Request, bStackTried]()
 	{
 		if (!Token.IsValid()) return;
-		bStartingSession = false;
-		RunSessionSteps(Request, bStackTried);
+		SyncPipelineSource([this, Token, Request, bStackTried]()
+		{
+			if (!Token.IsValid()) return;
+			bStartingSession = false;
+			RunSessionSteps(Request, bStackTried);
+		});
 	});
+}
+
+void FFSDSMenu::StartPipelineContainer(TFunction<void()> Then)
+{
+	if (!StackStarter.IsValid()) StackStarter = MakeShared<FFSDSStackStarter>();
+	FString Error;
+	// a warm-up already has a compose running, and two at once trip over each other
+	if (WarmSince > 0.0 || !FFSDSStackStarter::HasTool(TEXT("docker"))
+		|| !StackStarter->Run(ComposeDir, TEXT("docker compose up -d --no-recreate dv_pipeline_stack"), Error))
+	{
+		Then();
+		return;
+	}
+	AfterSync = MoveTemp(Then);
+	StackUp = EStackUp::Pipeline;
+	if (Widget) Widget->SetMessage(TEXT("Starting the pipeline's container if it is stopped (building it the first time takes 5 to 10 minutes)..."), false);
 }
 
 void FFSDSMenu::RunSessionSteps(const FFSDSDriveRequest& Request, bool bStackTried)
@@ -621,8 +651,10 @@ void FFSDSMenu::RunSessionSteps(const FFSDSDriveRequest& Request, bool bStackTri
 		{
 			// Nothing answers: start the stack, then Start again.
 			if (!bStackTried && BringUpStack(Req)) return;
-			Fail(FString::Printf(TEXT("Mission Control's backend isn't reachable at %s: start the Docker stack. (%s)"),
-				*Client->GetBaseUrl(), *Stop.Error));
+			Fail(FFSDSStackStarter::FindComposeDir().IsEmpty()
+				? FString::Printf(TEXT("The team's code isn't on this PC. %s"), *FFSDSStackStarter::NoCodeHint())
+				: FString::Printf(TEXT("Mission Control's backend isn't reachable at %s: start the Docker stack. (%s)"),
+					*Client->GetBaseUrl(), *Stop.Error));
 			return;
 		}
 		Say(FString::Printf(TEXT("Loading %s..."), *Req.Track.Name), false);
@@ -719,9 +751,10 @@ void FFSDSMenu::StartCompose()
 {
 	if (!FFSDSStackStarter::HasTool(TEXT("docker")))
 	{
-		FPlatformProcess::LaunchURL(TEXT("https://www.docker.com/products/docker-desktop/"), nullptr, nullptr);
-		EndStackUp(TEXT("Docker isn't installed: its download page is open in your browser. Install Docker Desktop, "
-			"open it once, then Start again."));
+		FPlatformProcess::LaunchURL(PLATFORM_LINUX ? TEXT("https://docs.docker.com/engine/install/")
+			: TEXT("https://www.docker.com/products/docker-desktop/"), nullptr, nullptr);
+		EndStackUp(FString::Printf(TEXT("Docker isn't installed: its download page is open in your browser. Install %s, "
+			"then Start again."), FFSDSStackStarter::DockerApp()));
 		return;
 	}
 	if (WarmSince > 0.0)
@@ -783,8 +816,8 @@ void FFSDSMenu::StartBackend()
 	}
 	if (!FFSDSStackStarter::HasTool(TEXT("docker")))
 	{
-		if (Widget) Widget->SetMessage(TEXT("Install Docker Desktop to use the benchweb, jobs and autonomous driving: "
-			"docker.com/products/docker-desktop."), true);
+		if (Widget) Widget->SetMessage(FString::Printf(TEXT("Install %s to use the benchweb, jobs and autonomous driving: "
+			"docs.docker.com/get-started/get-docker."), FFSDSStackStarter::DockerApp()), true);
 		WarmSince = 0.0;
 		return;
 	}
@@ -881,7 +914,7 @@ void FFSDSMenu::RebuildPipeline()
 	ComposeDir = FFSDSStackStarter::FindComposeDir();
 	if (ComposeDir.IsEmpty())
 	{
-		RebuildStatus = TEXT("The team's code isn't on this PC: Start with Autonomous offers to get it.");
+		RebuildStatus = FString::Printf(TEXT("The team's code isn't on this PC. %s"), *FFSDSStackStarter::NoCodeHint());
 		bRebuildFailed = true;
 		return;
 	}
@@ -924,7 +957,7 @@ void FFSDSMenu::TickRebuild()
 	}
 	bRebuildFailed = true;
 	RebuildStatus = FFSDSStackStarter::SaysDockerIsDown(Rebuilder->Output())
-		? FString(TEXT("Docker isn't running: open Docker Desktop, then Rebuild again."))
+		? FString::Printf(TEXT("Docker isn't running: start %s, then Rebuild again."), FFSDSStackStarter::DockerApp())
 		: FString::Printf(TEXT("The rebuild failed: %s"), *Rebuilder->LastLine().Left(160));
 }
 
@@ -1067,6 +1100,31 @@ void FFSDSMenu::TickStackUp()
 
 	switch (StackUp)
 	{
+	case EStackUp::Pipeline:
+	{
+		if (StackStarter->Poll()) return;
+		StackUp = EStackUp::Idle;
+		TFunction<void()> Then = MoveTemp(AfterSync);
+		AfterSync = nullptr;
+		// Docker's engine down: go on, the backend won't answer and the
+		// stack start below opens Docker.
+		if (StackStarter->ExitCode() != 0 && !FFSDSStackStarter::SaysDockerIsDown(StackStarter->Output()))
+		{
+			// docker's own words: its error line, not the shell's "exit status 1" after it.
+			FString Why = StackStarter->LastLine();
+			TArray<FString> Lines;
+			StackStarter->Output().ParseIntoArrayLines(Lines);
+			for (const FString& L : Lines)
+			{
+				if (L.Contains(TEXT("error"))) Why = L.TrimStartAndEnd();
+			}
+			EndStackUp(FString::Printf(TEXT("The pipeline's container didn't start: %s"), *Why.Left(200)));
+			return;
+		}
+		if (Then) Then();
+		return;
+	}
+
 	case EStackUp::SyncConfig:
 	case EStackUp::Sync:
 	{

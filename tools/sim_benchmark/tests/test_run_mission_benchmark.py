@@ -33,6 +33,7 @@ class FakeWorld:
         dies_after=None,
         build=None,
     ):
+        self.driving = False  # the pipeline has the car, before the benchmark
         self.build = build  # the sim's build.json; None: a build that can't say
         # referee polls after which the sim is dead: it stops answering, and Mission Control's
         # state keeps only what comes from the ROS side
@@ -96,7 +97,7 @@ def serve_mc(world: FakeWorld) -> str:
         def do_GET(self):
             world.calls.append(f"GET {self.path}")
             if self.path == "/api/sim/status":
-                return self._send(200, {"connected": True})
+                return self._send(200, {"connected": True, "pipeline_driving": world.driving})
             if self.path == "/api/event/state":
                 return self._send(200, world.referee())
             if self.path == "/api/vehicle/state":
@@ -271,7 +272,8 @@ class FakeDocker:
         elif args[0] == "ps":
             out = "\n".join(["mission_control", *self.others])
         elif args[0] == "stop":
-            self.others.remove(args[1])
+            if args[1] in self.others:
+                self.others.remove(args[1])
         elif args[0] == "run" and "--rm" not in args:
             for i, a in enumerate(args):
                 if a == "-v" and args[i + 1].endswith(
@@ -721,6 +723,46 @@ def test_another_stack_is_refused_or_replaced_and_started_again(
     ]
     assert kinds[0] == ["stop", "ifssim-dv_pipeline_stack-1"] and kinds[1][0] == "run"
     assert kinds[-1] == ["start", "ifssim-dv_pipeline_stack-1"]
+
+
+@pytest.mark.parametrize("during", ["stop", "run"])  # stopping the sim's stack, starting ours
+def test_a_cancel_starts_the_replaced_stack_again(tmp_path, world, monkeypatch, during):
+    name = "ifssim-dv_pipeline_stack-1"
+    fake = FakeDocker()
+    fake.others = [name]
+    running, stopping, cancelled = {name}, set(), []
+
+    def daemon(*args, **kw):
+        r = fake(*args, **kw)
+        if args[0] == during and "--rm" not in args and not cancelled:
+            cancelled.append(True)
+            if during == "stop":
+                stopping.add(name)  # the CLI is killed; the daemon goes on stopping it
+            raise KeyboardInterrupt
+        if args[0] == "stop":  # returns once it has stopped
+            running.discard(args[1])
+            stopping.discard(args[1])
+        elif args[0] == "start" and args[1] not in stopping:  # a no-op while it still runs
+            running.add(args[1])
+        return r
+
+    monkeypatch.setattr(rmb, "docker", daemon)
+    with pytest.raises(KeyboardInterrupt):
+        _run(tmp_path, world, replace_stack=True)
+    running -= stopping  # the daemon's stop ends
+    assert running == {name}
+    if during == "run":  # ours is removed too, not left beside the restarted one
+        after = fake.calls[[c[0] == "run" and "--rm" not in c for c in fake.calls].index(True) :]
+        assert ["rm", "-f", rmb.CONTAINER] in after
+
+
+def test_a_queued_benchmark_leaves_a_driving_stack_alone(tmp_path, world, docker, monkeypatch):
+    docker.others = ["ifssim-dv_pipeline_stack-1"]
+    monkeypatch.setenv(rmb.KEEP_DRIVE_ENV, "1")
+    world.driving = True
+    with pytest.raises(rmb.BenchmarkError, match="driving the sim"):
+        _run(tmp_path, world, replace_stack=True)
+    assert not any(c[0] in ("stop", "run") for c in docker.calls)
 
 
 def test_a_sim_the_stack_cant_reach_stops_it_before_anything_changes(

@@ -2101,12 +2101,12 @@ TSharedRef<SWidget> SFSDSBenchPage::MakeSettingRow(const FBench& B, const FSetti
 	// Yes or no.
 	if (S.Type == TEXT("boolean"))
 	{
-		// Unset is off, except that a runner's agent stops a running stack unless told not to.
+		// Unset is off, except replace_stack: a runner's agent and the local queue both stop a running stack.
 		auto Is = [this, N, Key](bool bWant)
 		{
 			const TSharedPtr<FJsonObject> O = SettingsObj(N);
 			bool V = false;
-			if (!O.IsValid() || !O->TryGetBoolField(Key, V)) V = bRunner && Key == TEXT("replace_stack");
+			if (!O.IsValid() || !O->TryGetBoolField(Key, V)) V = Key == TEXT("replace_stack");
 			return V == bWant;
 		};
 		auto Set = [this, N, Key](bool bTo) { SettingsObj(N, true)->SetBoolField(Key, bTo); Edited(); };
@@ -2708,6 +2708,13 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 	}
 	// The worker checks the machine every minute; without one, the page does.
 	if (bQueueKnown && !bWorkerAlive && !bRunner && T >= NextMachineCheck) CheckMachine();
+	// read while the backend was still starting: again until it answers
+	if ((!PresetsNote.IsEmpty() || !ManifestError.IsEmpty()) && T >= NextCards)
+	{
+		NextCards = T + 5.0;
+		FetchPresets();
+		FetchManifest();
+	}
 	if (T >= NextQueue) FetchQueue();
 	if (T >= NextBw) FetchBenchweb();
 	if (bBwSignedIn && T >= NextRunners) FetchRunners();
@@ -2722,7 +2729,8 @@ EActiveTimerReturnType SFSDSBenchPage::Poll(double Now, float Dt)
 FString SFSDSBenchPage::Unreachable(const FString& What, const FFSDSMcReply& R) const
 {
 	return R.Reached() ? FString::Printf(TEXT("%s: %s"), *What, *R.Error)
-		: TEXT("Mission Control's backend isn't up yet. The sim starts it by itself, which needs Docker Desktop and the team's code.");
+		: FString::Printf(TEXT("Mission Control's backend isn't up yet. The sim starts it by itself, which needs %s and the team's code."),
+			FFSDSStackStarter::DockerApp());
 }
 
 void SFSDSBenchPage::FetchPresets()
@@ -3362,7 +3370,9 @@ void SFSDSBenchPage::StartSignIn()
 		if (!R.Ok() || !O.IsValid())
 		{
 			const double Now = FPlatformTime::Seconds();
-			if (!R.Reached() && (Self->SignInWaitUntil == 0.0 || Now < Self->SignInWaitUntil))
+			// without the team's code nothing is starting it
+			const bool bNoCode = !R.Reached() && FFSDSStackStarter::FindComposeDir().IsEmpty();
+			if (!R.Reached() && !bNoCode && (Self->SignInWaitUntil == 0.0 || Now < Self->SignInWaitUntil))
 			{
 				// the sim is starting it: ask again shortly
 				if (Self->SignInWaitUntil == 0.0) Self->SignInWaitUntil = Now + 240.0;
@@ -3370,7 +3380,9 @@ void SFSDSBenchPage::StartSignIn()
 				return;
 			}
 			Self->SignInWaitUntil = 0.0;
-			Self->BwError = R.Reached() ? R.Error : TEXT("the backend didn't start: open Docker Desktop, then try again");
+			Self->BwError = R.Reached() ? R.Error
+				: bNoCode ? TEXT("the team's code isn't on this PC. ") + FFSDSStackStarter::NoCodeHint()
+				: FString::Printf(TEXT("the backend didn't start: check %s is running, then try again"), FFSDSStackStarter::DockerApp());
 			Self->RebuildTarget();
 			return;
 		}
@@ -3412,6 +3424,7 @@ void SFSDSBenchPage::SignOut()
 		if (TSharedPtr<SFSDSBenchPage> Self = Weak.Pin())
 		{
 			Self->bBwSignedIn = false;
+			Self->BwLogin.Reset();
 			Self->Runners.Reset();
 			Self->Own.Reset();   // that person's saved presets
 			Self->RebuildCards();

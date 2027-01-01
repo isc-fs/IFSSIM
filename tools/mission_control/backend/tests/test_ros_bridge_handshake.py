@@ -192,3 +192,15 @@ def test_as_snapshot_reports_fresh_heartbeats_and_drops_stale_ones():
     assert b.as_snapshot() == {"dv_status": 5, "as_state": 1}
     b._as_state_stamp -= ros_bridge.DV_STATUS_STALE_S + 1.0
     assert b.as_snapshot() == {"dv_status": 5, "as_state": None}
+
+
+def test_driving_is_a_fresh_running_or_as_driving(bridge):
+    assert not bridge.is_driving()  # no heartbeat
+    previous_run_left(bridge, DV_RUNNING)
+    assert bridge.is_driving()
+    bridge._on_dv_status(Msg(DV_READY))
+    assert not bridge.is_driving()
+    bridge._on_as_state(Msg(ros_bridge.AS_DRIVING))
+    assert bridge.is_driving()
+    bridge._as_state_stamp -= ros_bridge.DV_STATUS_STALE_S + 1  # pipeline gone
+    assert not bridge.is_driving()

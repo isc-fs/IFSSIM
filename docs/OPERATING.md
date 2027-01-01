@@ -240,7 +240,7 @@ what the web UI does, through the same backend, so both always show the
 same session:
 
 - load a track, pick a mission and laps, record a bag;
-- start and stop the session, reset the car, pause, RES;
+- start and stop the session, reset the car, pause (not while the pipeline drives), RES;
 - see the backend, the sim link, the pipeline, RES and lap/DOO/OC.
 
 Stop and Reset ask for a second click, as the web UI asks for a confirm.

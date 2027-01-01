@@ -127,6 +127,14 @@ def test_a_worker_runs_the_queue_oldest_first_and_records_who_asked(m):
     assert lq.worker(m.results)["alive"]
 
 
+def test_a_queued_spec_replaces_the_sims_own_stack_unless_it_says_not(m):
+    m.benchmarks["missions"].settings["replace_stack"] = mf.Setting("replace_stack", "boolean", "--replace-stack")
+    lq.enqueue(m.results, spec(), requested_by="alice")
+    lq.enqueue(m.results, spec(replace_stack=False), requested_by="alice")
+    run.work(m, once=True, check_rig=lambda: READY_RIG)
+    assert ["--replace-stack" in c["argv"] for c in ran(m)] == [True, False]
+
+
 def test_a_failed_benchmark_fails_the_spec(m, monkeypatch):
     monkeypatch.setenv("FAKE_RC", "3")
     jid = lq.enqueue(m.results, spec(), requested_by="alice")

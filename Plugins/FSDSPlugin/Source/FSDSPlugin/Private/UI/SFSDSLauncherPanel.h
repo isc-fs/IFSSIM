@@ -179,6 +179,8 @@ private:
 	bool bBackendUp = false;
 	bool bSimConnected = false;
 	bool bPaused = false;
+	/** The pipeline drives (the backend's word): a pause would end its run. */
+	bool bPipelineDriving = false;
 	bool bPipeline = false;
 	bool bResActive = false;
 	int32 Fps = 0;

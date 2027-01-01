@@ -110,6 +110,7 @@ void SFSDSMenu::Construct(const FArguments& InArgs)
 	OnReplay = InArgs._OnReplay;
 	BagsNote = InArgs._BagsNote;
 	bBagsNoteError = InArgs._BagsNoteError;
+	bPipelineDriving = InArgs._PipelineDriving;
 
 	// Start from the last run's choices, or the first track.
 	if (Last.IsSet())
@@ -1227,6 +1228,9 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
+				// the folder picker is Windows'
+				SNew(SBox).Visibility(PLATFORM_WINDOWS ? EVisibility::Visible : EVisibility::Collapsed)
+				[
 				MakeChoice(LOCTEXT("RepoChange", "Change..."), []() { return false; }, [this]()
 				{
 					FString Picked;
@@ -1243,13 +1247,14 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 						: TEXT("Saved, but settings.json's MissionControl.ComposeDir or IFSSIM_ROOT points elsewhere and wins.");
 					OnTracksChanged.ExecuteIfBound();   // its tracks
 				})
+				]
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(12, 0, 0, 0)
 			[
 				SNew(STextBlock)
 				.Text_Lambda([this]()
 				{
-					if (RepoShown.IsEmpty()) return FText::FromString(TEXT("Not on this PC. Start with Autonomous offers to get it."));
+					if (RepoShown.IsEmpty()) return FText::FromString(TEXT("Not on this PC. ") + FFSDSStackStarter::NoCodeHint());
 					FString Shown = RepoShown;
 					FPaths::MakePlatformFilename(Shown);   // C:\Users\..., as Windows shows it
 					return FText::FromString(Shown);
@@ -1448,6 +1453,13 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 				.Font(MenuUi::MenuFont(10)).AutoWrapText(true)
 			]
 		]
+#else
+		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Runner", "RUNNER")) ]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			FSDSUi::Text(LOCTEXT("RunnerElsewhere",
+				"To make this PC a runner, or choose what its runner does, use the benchweb (Add a runner, and Runners)."), 11)
+		]
 #endif
 		;
 	TSharedRef<SVerticalBox> Rest = SNew(SVerticalBox)
@@ -1586,7 +1598,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildRunBox()
 						.Text(!bPause && Last.IsSet() && Last->bAutonomous && Results.IsValid() && Results->Num() > 0 && !Results->Last().bFinished
 							? LOCTEXT("RunStopped", "RUN STOPPED")
 							: !bPause ? LOCTEXT("RunDone", "RUN FINISHED")
-							: Last.IsSet() && Last->bAutonomous ? LOCTEXT("AutoRunning", "THE PIPELINE IS DRIVING")
+							: bPipelineDriving || (Last.IsSet() && Last->bAutonomous) ? LOCTEXT("AutoRunning", "THE PIPELINE IS DRIVING")
 							: LOCTEXT("Paused", "PAUSED"))
 						.Font(MenuUi::MenuFont(22, TEXT("Title"))).ColorAndOpacity(MenuUi::Accent)
 					]
@@ -1692,6 +1704,9 @@ TSharedRef<SWidget> SFSDSMenu::BuildRunBox()
 								]
 								+ SHorizontalBox::Slot().FillWidth(1.f)
 								[
+									// Resume only: a pause during the run ends it (/dv/status goes stale).
+									SNew(SBox).IsEnabled_Lambda([this]() { return bSimPaused; })
+									[
 									MakeChoice(TAttribute<FText>::CreateLambda([this]()
 										{
 											return bSimPaused ? LOCTEXT("SimResume", "Resume the sim") : LOCTEXT("SimPause", "Pause the sim");
@@ -1711,7 +1726,15 @@ TSharedRef<SWidget> SFSDSMenu::BuildRunBox()
 													: FString::Printf(TEXT("Failed: %s"), *R.Error);
 											}, 10.f);
 										})
+									]
 								]
+							]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("NoPause", "No pause while the pipeline drives: it would end the run."))
+								.Visibility_Lambda([this]() { return bSimPaused ? EVisibility::Collapsed : EVisibility::Visible; })
+								.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
 							]
 							// What the pipeline sees, drawn over the track (FFSDSPipelineView).
 							+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
@@ -1756,7 +1779,9 @@ TSharedRef<SWidget> SFSDSMenu::BuildRunBox()
 						SNew(STextBlock)
 						.Text(!bPause ? FText::GetEmpty()
 							: Last.IsSet() && Last->bAutonomous ? LOCTEXT("EscBack", "The run goes on behind this box. Main menu stops it.")
+							: bPipelineDriving ? LOCTEXT("EscNoPause", "Not paused: pausing would end the pipeline's run. Esc closes this box.")
 							: LOCTEXT("EscResume", "Esc: resume"))
+						.AutoWrapText(true)
 						.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted)
 					]
 				]

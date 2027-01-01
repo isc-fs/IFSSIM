@@ -259,7 +259,8 @@ commit is then only this checkout's, which may not be what that container runs).
 
 Only one pipeline may drive the sim: with `--stack own` the benchmark refuses while a compose
 `dv_pipeline_stack` runs, or stops it for the benchmark and starts it again after with
-`--replace-stack`.
+`--replace-stack`. A queued local spec (the sim's Benchmarks page, Mission Control) does that by
+default, as a runner's job does, unless it says `replace_stack: false`.
 
 The benchmark's container reaches the sim as `host.docker.internal`, as compose's
 `dv_pipeline_stack` does: on Docker Desktop for Windows, `127.0.0.1` in a host-network container is

@@ -139,6 +139,13 @@ private:
 	 * (no stack yet, Docker down) just goes on to Then.
 	 */
 	void SyncPipelineSource(TFunction<void()> Then);
+	/**
+	 * `docker compose up -d --no-recreate` for the pipeline: a stopped or
+	 * removed container starts, a running one is left alone. With the backend
+	 * up and this container down, a start waited 5 minutes and failed. Then
+	 * Then; when it can't be started, Start fails at once and says why.
+	 */
+	void StartPipelineContainer(TFunction<void()> Then);
 
 public:
 	/** Settings, Rebuild pipeline: build the pipeline and backend images
@@ -219,6 +226,9 @@ private:
 	APlayerController* GetPC() const;
 	bool IsManualRunLive() const;
 	bool IsAutonomousRunLive() const;
+	/** The pipeline (or another API client) has the car: pausing the world
+	 *  now would end its run (its /dv/status goes stale). */
+	bool IsPipelineDriving() const;
 
 	bool bEnabled = false;
 	bool bShowOnFirstTick = false;
@@ -275,7 +285,7 @@ private:
 	double EbsSince = 0.0;
 
 	/** BringUpStack's steps. */
-	enum class EStackUp : uint8 { Idle, NeedRepo, GitInstall, Clone, Compose, Docker, Backend, SyncConfig, Sync };
+	enum class EStackUp : uint8 { Idle, NeedRepo, GitInstall, Clone, Compose, Docker, Backend, Pipeline, SyncConfig, Sync };
 	EStackUp StackUp = EStackUp::Idle;
 	TSharedPtr<FFSDSStackStarter> StackStarter;
 	/** The folder with docker-compose.yml; empty when none was found. */
