@@ -148,13 +148,16 @@ def _last(r: subprocess.CompletedProcess) -> str:
     return lines[-1][:400] if lines else f"exit {r.returncode}"
 
 
-def toplevel(path: Path) -> Path:
+Make = Callable[..., Git]  # (top, index=None): the runner's agent passes one that reads no repository config
+
+
+def toplevel(path: Path, git: Make = Git) -> Path:
     p = Path(path).resolve()
     if p.is_file():
         p = p.parent
     if not p.is_dir():
         raise SnapshotError(f"{path}: no such folder")
-    r = Git(p).run("rev-parse", "--show-toplevel", check=False)
+    r = git(p).run("rev-parse", "--show-toplevel", check=False)
     if r.returncode != 0:
         raise SnapshotError(f"{path} isn't inside a git repository")
     return Path(r.stdout.strip())
@@ -199,18 +202,18 @@ def push_remote(g: Git) -> str:
 @dataclass
 class _Sub:
     path: str
-    gitlink: str  # what the parent's HEAD pins
+    gitlink: str  # what the parent's HEAD (or its index, for one only added so far) pins
 
 
-def _submodules(g: Git, tree: str = "HEAD") -> list[_Sub]:
-    """Gitlinks (mode 160000) in the parent's HEAD."""
-    r = g.run("ls-tree", "-r", "-z", tree, check=False)
-    subs = []
-    for entry in (r.stdout or "").split("\0"):
-        if entry.startswith("160000 commit "):
-            meta, _, path = entry.partition("\t")
-            subs.append(_Sub(path, meta.split()[2]))
-    return subs
+def _submodules(g: Git) -> list[_Sub]:
+    """Gitlinks (mode 160000) in the parent's HEAD, and those only added to its index."""
+    subs: dict[str, _Sub] = {}
+    for cmd, sha in ((("ls-tree", "-r", "-z", "HEAD"), 2), (("ls-files", "-s", "-z"), 1)):
+        for entry in (g.run(*cmd, check=False).stdout or "").split("\0"):
+            if entry.startswith("160000 "):
+                meta, _, path = entry.partition("\t")
+                subs.setdefault(path, _Sub(path, meta.split()[sha]))
+    return list(subs.values())
 
 
 def _on_a_remote(g: Git, sha: str) -> bool:
@@ -219,8 +222,11 @@ def _on_a_remote(g: Git, sha: str) -> bool:
     return r.returncode == 0 and bool(r.stdout.strip())
 
 
-def _dirty(g: Git) -> bool:
-    return bool(g.out("status", "--porcelain", "--ignore-submodules=none"))
+def _dirty(g: Git, git: Make = Git) -> bool:
+    """Anything to snapshot here or in a submodule (each looked at by itself, so git runs no git of its own there)."""
+    if g.out("status", "--porcelain", "--ignore-submodules=dirty"):
+        return True
+    return any((g.top / s.path / ".git").exists() and _dirty(git(g.top / s.path), git) for s in _submodules(g))
 
 
 def _changed_files(g: Git, base: str, commit: str) -> list[dict[str, str]]:
@@ -308,13 +314,13 @@ Log = Callable[[str], None]
 
 def take(path: Path | str = ".", user: str = "", push: bool = True, remote: str | None = None,
          kind: str | None = None, max_file_bytes: int = MAX_FILE_BYTES, max_files: int = MAX_FILES,
-         log: Log = lambda _m: None, allow_secrets: bool = False) -> Snapshot:
+         log: Log = lambda _m: None, allow_secrets: bool = False, git: Make = Git) -> Snapshot:
     """Snapshot the working copy at ``path`` (and dirty submodules) and push it under
     ``refs/bench/<user>/``. ``push=False`` builds the commits only (a dry run)."""
     if not REF_USER.fullmatch(user or ""):
         raise SnapshotError(f"not a GitHub login for the ref: {user!r} (sign in with `ifsbench login`)")
-    top = toplevel(Path(path))
-    g = Git(top)
+    top = toplevel(Path(path), git)
+    g = git(top)
     if g.out("rev-parse", "--is-shallow-repository", check=False) == "true":
         log(f"{top} is a shallow clone; the push may send more history than usual")
     base = g.run("rev-parse", "--verify", "--quiet", "HEAD^{commit}", check=False).stdout.strip()
@@ -330,20 +336,23 @@ def take(path: Path | str = ".", user: str = "", push: bool = True, remote: str 
 
     # submodules first: each one with changes, or on a commit no remote has, gets its own snapshot
     subs: dict[str, Snapshot] = {}
+    heads: dict[str, str] = {}  # every submodule checked out -> the commit the snapshot points at
     for sub in _submodules(g):
-        sg = Git(top / sub.path)
+        sg = git(top / sub.path)
         if not (top / sub.path / ".git").exists():
             continue  # not checked out: the parent's pin stands
         head = sg.run("rev-parse", "--verify", "--quiet", "HEAD^{commit}", check=False).stdout.strip()
         if not head:
             continue
-        if _dirty(sg) or (head != sub.gitlink and not _on_a_remote(sg, head)):
+        heads[sub.path] = head
+        if _dirty(sg, git) or (head != sub.gitlink and not _on_a_remote(sg, head)):
             log(f"{sub.path}: snapshotting the submodule in its own repository first")
             try:
                 subs[sub.path] = take(top / sub.path, user=user, push=push, kind=None,
-                                      max_file_bytes=max_file_bytes, max_files=max_files, log=log, allow_secrets=allow_secrets)
+                                      max_file_bytes=max_file_bytes, max_files=max_files, log=log, allow_secrets=allow_secrets, git=git)
             except SnapshotError as e:
                 raise SnapshotError(f"submodule {sub.path}: {e}")
+            heads[sub.path] = subs[sub.path].commit
 
     tmp = Path(tempfile.mkdtemp(prefix="ifsbench-index-"))
     try:
@@ -353,11 +362,12 @@ def take(path: Path | str = ".", user: str = "", push: bool = True, remote: str 
         if real.is_file():
             shutil.copy2(real, idx)  # its stat data spares re-hashing unchanged files
         else:
-            Git(top, idx).run("read-tree", "HEAD")
-        t = Git(top, idx)
-        t.run("add", "-A", "--", ".")
-        for p, s in subs.items():
-            t.run("update-index", "--cacheinfo", f"160000,{s.commit},{p}")
+            git(top, idx).run("read-tree", "HEAD")
+        t = git(top, idx)
+        # without the submodules: `git add` would run `git status` in each, with that repository's own config
+        t.run("add", "-A", "--", ".", *(f":(exclude,top,literal){p}" for p in heads))
+        for p, commit in heads.items():
+            t.run("update-index", "--add", "--cacheinfo", f"160000,{commit},{p}")
         tree = t.out("write-tree")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
