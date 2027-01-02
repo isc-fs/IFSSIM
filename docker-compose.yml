@@ -193,8 +193,8 @@ services:
       # the backend wrote `/pipeline_ctrl/enable` to start the autonomy
       # and entrypoint.sh polled for it; that flag-file mechanism is
       # retired in favour of the StartMission action chain (sup ↔ mcn
-      # ↔ mode_manager). Mission Control's /api/event/start and
-      # /api/pipeline/start now use rclpy actions exclusively.
+      # ↔ mode_manager). Mission Control's /api/event/start now
+      # uses rclpy actions exclusively.
       #
       # ----------------------------------------------------------------
       # #497 — source bind mounts replaced by watched volumes.

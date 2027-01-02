@@ -12,7 +12,9 @@ diameter.
 Workflow (runs inside the bridge container; copy in via docker cp):
 
   # Park the car at a stable scene; settings.json LidarPath: "cpu"; Play.
-  # Then: curl -X POST http://localhost:8000/api/pipeline/start
+  # Then start the pipeline and hit the emergency stop so the car stays put:
+  #   curl -X POST http://localhost:8000/api/event/start -H "Content-Type: application/json" -d '{"mission": "trackdrive"}'
+  #   curl -X POST http://localhost:8000/api/res/activate
   python3 /tmp/diff_cone_detection.py record /tmp/cones_cpu.npy --window 8
 
   # Stop PIE, switch to "gpu", restart UE5, re-park, Play, restart pipeline.
