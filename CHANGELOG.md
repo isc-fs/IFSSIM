@@ -12,6 +12,12 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Changed
+
+- **Foxglove on a team job opens by itself:** on the Jobs page, *Foxglove* (web) or *Foxglove app* (desktop) opens it
+  already connected to the running job, read-only. The local relay on `ws://localhost:8767`, its *Stop Foxglove*
+  button and typing the address are gone. Needs the benchweb with one-click Foxglove.
+
 ### Fixed
 
 - **The results' track map no longer shows the path over cones it cleared:** a mission benchmark reads the car's

@@ -23,7 +23,7 @@ DECLARE_DELEGATE_OneParam(FOnFSDSLaunchAgain, TSharedPtr<FJsonObject>);
  * among these, with who sent each and their own page.
  *   GET  /api/bench/job/{id}       a local job's answer and runs
  *   POST /api/bench/cancel/{id}, /api/bench/worker/stop, /api/bench/results/{id}/page
- *   POST /api/bench/benchweb/keep/{id}, /api/bench/benchweb/foxglove/{id}, .../foxglove-stop
+ *   POST /api/bench/benchweb/keep/{id}, /api/bench/benchweb/foxglove/{id} (links the sim opens)
  */
 class SFSDSJobsPage : public SCompoundWidget
 {
@@ -50,7 +50,6 @@ private:
 		bool bCancelRequested = false;
 		FString Target, Runner, Url, KeepError;   // Target: local | runner; Url: the job in the benchweb
 		bool bKeepUploading = false, bKeepRetries = false;
-		FString FoxState, FoxUrl, FoxError, FoxLast;
 		FString Eta;              // a runner job's start and end, as the benchweb guesses them
 		bool bTeam = false;       // a team job for this PC, as the runner's agent says it
 		bool bOnlyTeam = false;   // ...and the backend doesn't list it: nothing to cancel or watch with from here
@@ -77,6 +76,8 @@ private:
 	const FJob* Find(const FString& Id) const;
 	void Post(const FString& Path, const FString& What, const FString& Done, float Timeout = 30.f);
 	void OpenResults(const FString& Id);
+	/** Foxglove, in the browser or its desktop app, connected to a running benchweb job. */
+	void OpenFoxglove(const FString& Id, bool bDesktop);
 	/** <repo>/tools/sim_benchmark/results/.bench/queue/<id>, or empty. */
 	static FString JobDir(const FString& Id);
 	static FString ResultsDir();
