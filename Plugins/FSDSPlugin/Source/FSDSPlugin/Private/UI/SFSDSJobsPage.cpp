@@ -214,14 +214,6 @@ void SFSDSJobsPage::FetchQueue()
 				(*Kp)->TryGetStringField(TEXT("error"), J.KeepError);
 				(*Kp)->TryGetBoolField(TEXT("retry"), J.bKeepRetries);
 			}
-			const TSharedPtr<FJsonObject>* Fx = nullptr;
-			if ((*JO)->TryGetObjectField(TEXT("foxglove"), Fx))
-			{
-				(*Fx)->TryGetStringField(TEXT("state"), J.FoxState);
-				(*Fx)->TryGetStringField(TEXT("url"), J.FoxUrl);
-				(*Fx)->TryGetStringField(TEXT("error"), J.FoxError);
-				(*Fx)->TryGetStringField(TEXT("last"), J.FoxLast);
-			}
 			const TSharedPtr<FJsonObject>* Et = nullptr;
 			if ((*JO)->TryGetObjectField(TEXT("eta"), Et))
 			{
@@ -260,9 +252,9 @@ void SFSDSJobsPage::FetchQueue()
 		for (const FJob& J : Jobs)
 		{
 			Key += J.Progress + J.Eta;
-			Key += FString::Printf(TEXT("%s|%s|%d/%d|%s|%s|%s|%d|%s|%d|%s|%s|%s|%s|%s|%s\n"), *J.Id, *J.State, J.Done, J.Total, *J.Current,
+			Key += FString::Printf(TEXT("%s|%s|%d/%d|%s|%s|%s|%d|%s|%d|%s|%s\n"), *J.Id, *J.State, J.Done, J.Total, *J.Current,
 				*J.Waiting, *J.Error, J.bCancelRequested ? 1 : 0, *J.Url, J.bKeepUploading ? 1 : 0, *J.KeepError,
-				*J.FoxState, *J.FoxUrl, *J.FoxError, *J.FoxLast, *J.Answer);
+				*J.Answer);
 		}
 		Self->Backend = MoveTemp(Jobs);
 		Self->Merge();
@@ -490,6 +482,33 @@ void SFSDSJobsPage::OpenResults(const FString& Id)
 		}, 320.f);
 }
 
+void SFSDSJobsPage::OpenFoxglove(const FString& Id, bool bDesktop)
+{
+	if (!Client.IsValid()) return;
+	TWeakPtr<SFSDSJobsPage> Weak = SharedThis(this);
+	Client->Post(TEXT("/api/bench/benchweb/foxglove/") + FFSDSMissionControlClient::EncodeSegment(Id),
+		MakeShared<FJsonObject>(), [Weak, bDesktop](const FFSDSMcReply& R)
+		{
+			TSharedPtr<SFSDSJobsPage> Self = Weak.Pin();
+			if (!Self.IsValid()) return;
+			const TSharedPtr<FJsonObject> O = R.Object();
+			FString Link;
+			Self->bNoteError = !R.Ok() || !O.IsValid() || !O->TryGetStringField(bDesktop ? TEXT("desktop") : TEXT("web"), Link);
+			if (Self->bNoteError)
+			{
+				Self->Note = R.Reached() ? FString::Printf(TEXT("Couldn't open Foxglove: %s"), *R.Error)
+					: FString(TEXT("Mission Control's backend isn't running."));
+			}
+			else
+			{
+				// The link holds the job's ticket: opened, never shown or logged.
+				FPlatformProcess::LaunchURL(*Link, nullptr, nullptr);
+				Self->Note = TEXT("Foxglove opened. It connects once the job's pipeline is up.");
+			}
+			Self->Rebuild();
+		}, 30.f);
+}
+
 TSharedRef<SWidget> SFSDSJobsPage::CancelButton(const FString& Id)
 {
 	// A running job stops mid-benchmark: a second click within 4 s.
@@ -519,16 +538,14 @@ TSharedRef<SWidget> SFSDSJobsPage::JobActions(const FJob& J)
 	if (J.bOnlyTeam) return Out;
 	if (J.State == TEXT("running") && J.Target == TEXT("runner"))
 	{
-		// Foxglove on the running job: the backend serves ws://localhost:8767 through the benchweb's relay.
-		const bool bOn = J.FoxState == TEXT("ready") || J.FoxState == TEXT("starting");
+		// The benchweb's link: Foxglove connected to the job, read-only.
 		Out->AddSlot()
 		[
-			FSDSUi::Button(bOn ? LOCTEXT("FoxStop", "Stop Foxglove") : LOCTEXT("Fox", "Foxglove"), FSDSUi::EKind::Plain, [this, Enc, bOn]()
-			{
-				if (bOn) Post(TEXT("/api/bench/benchweb/foxglove-stop"), TEXT("Couldn't stop Foxglove"), TEXT("Foxglove stopped."));
-				else Post(TEXT("/api/bench/benchweb/foxglove/") + Enc, TEXT("Couldn't open Foxglove"),
-					TEXT("Foxglove: open a Foxglove WebSocket connection to ws://localhost:8767."));
-			}, true, 9)
+			FSDSUi::Button(LOCTEXT("Fox", "Foxglove"), FSDSUi::EKind::Plain, [this, Id]() { OpenFoxglove(Id, false); }, true, 9)
+		];
+		Out->AddSlot()
+		[
+			FSDSUi::Button(LOCTEXT("FoxApp", "Foxglove app"), FSDSUi::EKind::Plain, [this, Id]() { OpenFoxglove(Id, true); }, true, 9)
 		];
 	}
 	if (J.IsLive() && !J.bCancelRequested) Out->AddSlot() [ CancelButton(Id) ];
@@ -556,8 +573,6 @@ TSharedRef<SWidget> SFSDSJobsPage::ListRow(const FJob& J, bool bLive, bool bEven
 		if (bRunning && !J.Current.IsEmpty()) Lines.Add(J.Progress.IsEmpty() ? J.Current : J.Progress);
 		if (!bRunning && !J.Waiting.IsEmpty()) Lines.Add(TEXT("waiting: ") + J.Waiting);
 		if (!J.Eta.IsEmpty()) Lines.Add(J.Eta);
-		if (J.FoxState == TEXT("ready")) Lines.Add(TEXT("Foxglove: ") + J.FoxUrl + TEXT("  ") + J.FoxLast);
-		if (J.FoxState == TEXT("error")) Lines.Add(TEXT("Foxglove: ") + J.FoxError);
 		for (const FString& L : Lines) Progress->AddSlot().AutoHeight() [ FSDSUi::Muted(FText::FromString(L), 9) ];
 		JobsUi::Cell(Row, JobsUi::CProgress + JobsUi::CAnswer, Progress);
 	}
