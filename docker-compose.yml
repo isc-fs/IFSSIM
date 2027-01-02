@@ -214,8 +214,8 @@ services:
       # contents, so the image remains the baseline, while
       # `docker compose watch dv_pipeline_stack` syncs host edits into
       # those volumes for live Python iteration without Windows
-      # bind-mount latency. Wrapper: tools/compose-up-and-watch.{sh,ps1}
-      # runs `up -d` then `watch` (Compose cannot embed watch in the YAML).
+      # bind-mount latency. The sim's START also reads `develop.watch` to
+      # know which folders to copy in, so keep it.
       # Image-time `colcon build --symlink-install`
       # makes existing Python files resolve through the synced source
       # tree the next time lifecycle nodes restart.
@@ -269,7 +269,7 @@ services:
       # onto the host filesystem:
       #
       #     tools/pull-bag.sh <bag_name>
-      #     tools/list-bags.sh                # enumerate available
+      #     tools/pull-bag.sh                 # enumerate available
       #
       # (Lichtblick reads from the host-side ./bags as before; the
       # pull step is the only added handle.)

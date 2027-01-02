@@ -111,8 +111,7 @@ if [ "$SKIP_BUILD" = "0" ]; then
             problem "UE at '$UE' is $UE_MINOR; the sim needs 5.8. Point UE_ROOT at a UE_5.8 install."
         fi
     fi
-    # Both names: package_linux.sh and package_mac.sh read UE5_ROOT, package_windows.sh UE_ROOT.
-    export UE_ROOT="$UE" UE5_ROOT="$UE"
+    export UE_ROOT="$UE"
 
     # The assets are in Git LFS: without them the build cooks pointer files.
     if ! git lfs version >/dev/null 2>&1; then

@@ -10,6 +10,7 @@
 # to inspect / replay the bag on the host.
 #
 # Usage:
+#   tools/pull-bag.sh              # list the volume's bags: name, size, mtime
 #   tools/pull-bag.sh <bag_name>
 #   tools/pull-bag.sh trackdrive_TrainingMap_20260514_173022
 #
@@ -20,8 +21,6 @@
 #
 # Idempotent: refuses to overwrite an existing host dir; pass --force
 # to override (rm -rf then re-cp).
-#
-# To get the list of available bags first:  tools/list-bags.sh
 set -euo pipefail
 
 CONTAINER="${IFSSIM_DV_CONTAINER:-ifssim-dv_pipeline_stack-1}"
@@ -53,21 +52,38 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-if [ -z "$BAG_NAME" ]; then
-    echo "usage: $0 <bag_name> [--force]" >&2
-    echo "       (run 'tools/list-bags.sh' to see what's available)" >&2
-    exit 2
-fi
-
 if ! docker ps --format '{{.Names}}' | grep -qx "$CONTAINER"; then
     echo "error: container '$CONTAINER' is not running" >&2
+    echo "       (start with 'docker compose up -d dv_pipeline_stack' first)" >&2
     exit 1
+fi
+
+# No name: list what is in the volume.
+if [ -z "$BAG_NAME" ]; then
+    docker exec "$CONTAINER" bash -lc '
+        shopt -s nullglob
+        cd /bags
+        entries=( */ )
+        if (( ${#entries[@]} == 0 )); then
+            echo "(no bags in volume)" >&2
+            exit 0
+        fi
+        for d in "${entries[@]}"; do
+            name="${d%/}"
+            size=$(du -sh "$d" 2>/dev/null | cut -f1)
+            # mtime of the .mcap inside; falls back to dir mtime.
+            mcap=$(ls -1 "$d"*.mcap 2>/dev/null | head -1)
+            mtime=$(stat -c "%y" "${mcap:-$d}" 2>/dev/null | cut -d. -f1)
+            printf "%-60s  %6s  %s\n" "$name" "$size" "$mtime"
+        done
+    '
+    exit 0
 fi
 
 # Verify the bag exists in the volume before we touch the host side.
 if ! docker exec "$CONTAINER" test -d "/bags/$BAG_NAME"; then
     echo "error: /bags/$BAG_NAME doesn't exist in the container" >&2
-    echo "       (run 'tools/list-bags.sh' for the right name)" >&2
+    echo "       (run 'tools/pull-bag.sh' for the list)" >&2
     exit 1
 fi
 

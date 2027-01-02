@@ -879,7 +879,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("BagHint", "A rosbag of the run's topics, for replaying it, in the bags folder of the "
-							"team's code (tools/list-bags.sh). Heavy: it records every LiDAR scan (about 15 MB a second), "
+							"team's code (tools/pull-bag.sh). Heavy: it records every LiDAR scan (about 15 MB a second), "
 							"so a busy PC can slow the pipeline down, and saving it after the run can take a few minutes."))
 						.Visibility_Lambda([this]() { return bRecordBag ? EVisibility::Visible : EVisibility::Collapsed; })
 						.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)

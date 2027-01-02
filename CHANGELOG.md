@@ -12,14 +12,32 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Removed
+
+- **Files that did something another way already does:** `start_session.sh` and `ros2/launch_bridge.sh` (use the sim's
+  menu), `package_windows.ps1` (use `package_windows.sh`), the two Lichtblick rebuild scripts
+  (`docker compose build --no-cache lichtblick && docker compose up -d --force-recreate lichtblick`), the old Flask
+  track manager, the root `run_perception_benchmark.py` wrapper (run the one in `tools/sim_benchmark/`),
+  `generate_report.py`, `tools/measure_gpu_lidar.sh` and `tools/archive/`.
+- **One engine variable, `UE_ROOT`:** every build and CI script reads it; `UE5_ROOT` is still accepted.
+- **`tools/list-bags.sh`:** run `tools/pull-bag.sh` with no name to list the bags.
+- **`tools/compose-up-and-watch.{sh,ps1}`:** START and Rebuild pipeline pick up edits (`docker compose watch` still
+  works by hand).
+- **Terminal keyboard teleop** (`teleop.sh`, `teleop_keyboard.py` in the stack image): drive with Manual (keyboard)
+  in the sim's menu.
+
 ### Changed
 
 - **Docs describe one way to do each thing:** use the sim with TEAM_SETUP, develop it with SETUP; build with
   `tools/build_sim.sh`; drive from the sim's menu; pick up pipeline edits with START or Rebuild pipeline; UE 5.8
   throughout.
+- **Foxglove on a team job opens by itself:** on the Jobs page, *Foxglove* (web) or *Foxglove app* (desktop) opens it
+  already connected to the running job, read-only. The local relay on `ws://localhost:8767`, its *Stop Foxglove*
+  button and typing the address are gone. Needs the benchweb with one-click Foxglove.
 
 ### Fixed
 
+- **Job names for car timing runs** say so: the sim's copy of the benchweb's `naming.py` was behind.
 - **The results' track map no longer shows the path over cones it cleared:** a mission benchmark reads the car's
   position every 0.1 s (was 1 s after the first minute), the map keeps a point every 0.5 m or so (was 600 per run),
   and draws cones at their real size with a thin path.

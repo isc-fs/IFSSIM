@@ -23,7 +23,7 @@
 #   dirs       $CI_HOME (default /build/ifssim-ci), owned by the runner's user
 #   runner     the GitHub Actions runner in ~runner/actions-runner, registered to the org with
 #              only its own labels (self-hosted,Linux,X64,gpu), as a systemd service; needs
-#              RUNNER_TOKEN. Its .env sets CI_HOME and UE5_ROOT for the workflows.
+#              RUNNER_TOKEN. Its .env sets CI_HOME and UE_ROOT for the workflows.
 #
 # Not here: Unreal Engine (built from source with an Epic-linked GitHub account, see
 # tools/ci/README.md), BIOS settings, and the LattePanda.
@@ -31,7 +31,7 @@
 # Env:
 #   RUNNER_USER     default runner
 #   CI_HOME         default /build/ifssim-ci
-#   UE5_ROOT        written into the runner's .env (default $CI_HOME/UE_5.8)
+#   UE_ROOT         written into the runner's .env (default $CI_HOME/UE_5.8; UE5_ROOT is still accepted)
 #   RUNNER_TOKEN    the registration token (step runner only)
 #   RUNNER_URL      default https://github.com/isc-fs
 #   RUNNER_GROUP    default Default (the org's group limited to IFSSIM and IFS09, when it exists)
@@ -41,7 +41,7 @@ set -euo pipefail
 
 RUNNER_USER="${RUNNER_USER:-runner}"
 CI_HOME="${CI_HOME:-/build/ifssim-ci}"
-UE5_ROOT="${UE5_ROOT:-$CI_HOME/UE_5.8}"
+UE_ROOT="${UE_ROOT:-${UE5_ROOT:-$CI_HOME/UE_5.8}}"
 RUNNER_URL="${RUNNER_URL:-https://github.com/isc-fs}"
 RUNNER_GROUP="${RUNNER_GROUP:-Default}"
 RUNNER_NAME="${RUNNER_NAME:-$(hostname)}"
@@ -219,7 +219,7 @@ step_runner() {
   fi
   # what the workflows read from the runner's environment (sim_build.sh, sim_pr_check.sh)
   write "$dir/.env" "CI_HOME=$CI_HOME
-UE5_ROOT=$UE5_ROOT
+UE_ROOT=$UE_ROOT
 IFSSIM_RIG=$dir/_work/IFSSIM/IFSSIM/rigs/bench-pc.yaml
 LANG=C.UTF-8"
   run chown "$RUNNER_USER:$RUNNER_USER" "$dir/.env"
