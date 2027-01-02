@@ -28,6 +28,9 @@ shipping pipeline, documentation.
 
 ### Changed
 
+- **Docs describe one way to do each thing:** use the sim with TEAM_SETUP, develop it with SETUP; build with
+  `tools/build_sim.sh`; drive from the sim's menu; pick up pipeline edits with START or Rebuild pipeline; UE 5.8
+  throughout.
 - **Foxglove on a team job opens by itself:** on the Jobs page, *Foxglove* (web) or *Foxglove app* (desktop) opens it
   already connected to the running job, read-only. The local relay on `ws://localhost:8767`, its *Stop Foxglove*
   button and typing the address are gone. Needs the benchweb with one-click Foxglove.

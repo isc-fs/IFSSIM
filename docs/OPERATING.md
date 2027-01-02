@@ -15,44 +15,20 @@ This saves 30-90 s on container startup (no per-import 9p traversal
 on Windows/macOS) and cuts the docker build context from 33 GB to
 ~200 MB.
 
-There are two ways to pick up a source edit:
+How to pick up an edit:
 
-**Live (Python-only, fastest path):**
+- **Python:** press **START**. START copies the pipeline code into the
+  container before every run, and the mission restarts the nodes.
+- **C++, msgs/srvs/actions, launch files, a `setup.py`, the bridge
+  (`ros2/src/`), `entrypoint.sh`, `fastdds_profile.xml`:** Settings,
+  PIPELINE CODE, **Rebuild pipeline**, then START.
 
-```bash
-tools/compose-up-and-watch.sh dv_pipeline_stack
-```
-
-Runs `docker compose up -d` then `docker compose watch` in the
-foreground. `compose watch` syncs your edits under `pipeline/*` into
-named volumes mounted at `/dv_pipeline_stack_ws/src/<pkg>` inside the
-container; the image's `colcon build --symlink-install` already
-points the install tree at those sources, so the next time a
-lifecycle node restarts (e.g. the next `SetMission` call), it
-imports your edited code. Ctrl+C stops the watch but leaves the
-containers running.
-
-**Full rebuild (C++, msgs/srvs/actions, launch, entrypoint, FastDDS profile):**
-
-```bash
-tools/refresh-bridge.sh
-```
-
-Does `docker compose build dv_pipeline_stack` (BuildKit cache makes
-incremental builds hit in seconds) then
-`docker compose up -d --force-recreate dv_pipeline_stack` (drops any
-wedged DDS / UDP-proxy state). Run it any time you edit:
-
-- `pipeline/*/src/*.cpp` or anything under `pipeline/dv_msgs/{srv,msg,action}/`
-- `ros2/src/*` (fs_msgs, ifssim_bridge)
-- Any launch file under `docker/dv_pipeline_stack/` or `pipeline/bringup/launch/`
-- A package's `setup.py` (new entry-points or packages)
-- `entrypoint.sh`
-- `fastdds_profile.xml`
+On a PC without the sim's menu, `tools/refresh-bridge.sh` rebuilds and
+recreates `dv_pipeline_stack` instead.
 
 The named src volumes are seeded from the image on **first creation only**.
-If `setup.py` changes don't show up after `tools/refresh-bridge.sh`, it's
-because the volumes survived the recreate — drop them with
+If `setup.py` changes don't show up after a rebuild, the volumes survived
+the recreate: drop them with
 `docker volume rm ifssim_dv_pipeline_<pkg>_src` and start again.
 
 ### Mission Control edits
@@ -67,17 +43,13 @@ docker compose up -d --force-recreate mission_control_backend mission_control_fr
 ### UE 5 plugin edits
 
 The plugin under `Plugins/FSDSPlugin/` is **inside the sim binary** —
-no Docker involvement. Re-cook the sim:
+no Docker involvement. Rebuild the sim (Git Bash on Windows):
 
 ```bash
-# Windows:
-bash package_windows.sh
-
-# macOS:
-./package_mac.sh
+./tools/build_sim.sh
 ```
 
-Then relaunch. C++ changes need the recook; pure-content edits
+Then relaunch. C++ changes need the rebuild; pure-content edits
 (materials, blueprints, maps) can be tested in the editor first
 with `Play in Editor` and only re-cooked once verified.
 
@@ -85,16 +57,15 @@ with `Play in Editor` and only re-cooked once verified.
 
 ## Recording and retrieving MCAP bags
 
-The bag flow ships as of v0.1.1 (#486 + #490). Recording is a
-checkbox in Mission Control; retrieval is one CLI command.
+Recording is a choice in the sim's menu, and the bag is copied to your
+disk by itself.
 
 ### Recording
 
-In **Mission Control → Event** tab, tick **Record bag (mcap)** before
-clicking **Start Session**. Recording starts when the autonomy
+On the **Drive** page, pick **Record a bag** before pressing **START**. Recording starts when the autonomy
 finishes its bring-up window (so the recording covers the actual
 session, not the warm-up phase). Recording stops automatically when
-you click **Stop Session** or when the run ends naturally.
+you stop the run or when it ends naturally.
 
 Live state surfaces in the session log:
 
@@ -120,7 +91,7 @@ recorder where the data is.
 
 ### Retrieving — default: auto-pull on stop
 
-Since #498 (v0.1.2+), when you click **Stop Session** the finalised
+When the run stops, the finalised
 bag is **automatically copied to your host filesystem** and removed
 from the docker volume. You'll see this in the session log:
 
@@ -143,11 +114,11 @@ some reason), set `IFSSIM_BAG_AUTO_PULL=0` in your shell before
 retrieve them manually:
 
 ```bash
-tools/list-bags.sh                # see what's in the volume
+tools/pull-bag.sh                 # see what's in the volume
 tools/pull-bag.sh <bag_name>      # docker cp it to ./bags/<bag_name>/
 ```
 
-These two CLI helpers also serve as the **manual recovery** path
+The same script also serves as the **manual recovery** path
 if auto-pull failed for any reason (host disk full, docker socket
 unreachable, etc.). The session log surfaces the failure and tells
 you which command to run.
@@ -169,8 +140,8 @@ action required.
 
 ### Playing back a bag
 
-Once pulled to `./bags/<name>/`, play it back to drive an offline
-analysis pipeline:
+In the sim, the drive's bag has **Replay in the sim**. To feed a bag to
+the autonomy nodes instead:
 
 ```bash
 # Through the live bridge container (so any autonomy nodes you have
@@ -192,23 +163,18 @@ connect to the bag via the WS bridge — same UI as live.
 
 ### Loading a track
 
-**Mission Control → Track Manager** tab:
+Pick the track on the menu's **Drive** page:
 
 - **Standard tracks** — `acceleration.csv` and `skidpad.csv` ship in
-  `Content/tracks/`. Click **Load**; the bridge's `loadTrack` RPC
-  spawns the cones in UE5 and sets the appropriate event type.
-  Acceleration always runs on the real Montmeló straight: its sidecar
-  loads that world ([worlds.md](worlds.md)). `characterisation.csv` is the
-  same cones on flat ground, for `tools/characterise`.
-- **Generated tracks** — the **Generate** panel runs the
-  `random-track-generator` submodule with a chosen length/curvature
-  profile and writes the CSV next to the standard ones. Generated
-  tracks land at `random_track.csv` by default; rename before commit
-  if you want to keep one.
+  `Content/tracks/`. Acceleration always runs on the real Montmeló
+  straight: its sidecar loads that world ([worlds.md](worlds.md)).
+  `characterisation.csv` is the same cones on flat ground, for
+  `tools/characterise`.
+- **New tracks**, drawn or random: **Draw a track**.
 
 ### Picking a mission
 
-Once a track is loaded, **Event** tab lets you choose:
+The events:
 
 - **Acceleration** — 75 m straight line. Stop condition: cross the
   finish gate (single big-orange pair).
@@ -223,15 +189,11 @@ won't end cleanly (no figure-8 to count laps on).
 
 ### Driving manually
 
-If no autonomy node is attached, the car sits still after Start
-Session. To drive manually, focus the sim window and use:
+Pick **Manual (keyboard)** on the Drive page, then:
 
 - **W / S** — throttle / brake
 - **A / D** — steer
 - **Space** — handbrake
-
-Manual control is only available when the autonomy isn't taking
-priority (i.e. before Start Session, or in `Stopped` state).
 
 ### From inside the sim
 
@@ -403,12 +365,6 @@ docker compose exec dv_pipeline_stack bash -lc \
 docker compose exec dv_pipeline_stack bash -lc \
   '. /opt/ros/humble/setup.bash && ros2 lifecycle get /slam_node'
 
-# Drive the two-phase mission lifecycle from a shell, no web UI:
-#   1=trackdrive, 2=autocross, 3=accel, 4=skidpad, 5=scruti, 0=tear down
-docker compose exec dv_pipeline_stack bash -lc \
-  '. /opt/ros/humble/setup.bash && . /dv_pipeline_stack_ws/install/setup.bash && \
-   ros2 run sim_supervisor supervisor_cli run --wait 1'
-
 # Force-restart everything (sim stays up)
 docker compose down && docker compose up -d
 ```
@@ -432,7 +388,7 @@ docker compose down && docker compose up -d
 | Sim binary | `Saved\StagedBuilds\Windows\IFSSIM.exe` | `Saved/StagedBuilds/Mac/IFSSIM-Mac-Shipping.app` |
 | Sim user data | `%LOCALAPPDATA%\IFSSIM\` | `~/Library/Application Support/Epic/IFSSIM/` |
 | Tracks | `Content/tracks/*.csv` | same |
-| Bags (on disk) | `./bags/<name>/` (auto-pulled on stop, or `pull-bag.sh` if disabled) | same |
+| Bags (on disk) | `./bags/<name>/` (auto-pulled on stop, or `tools/pull-bag.sh` if disabled) | same |
 | Bags (transient) | `ifssim_ifssim_bags` docker volume — empty in steady state when auto-pull is on | same |
 
 ### Environment knobs

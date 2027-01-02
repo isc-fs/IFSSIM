@@ -171,15 +171,19 @@ runner that offered to build on `v*` tags (Stable), or when started by hand
 `dev`: from the benchweb's Releases page, or by hand. Linux runs first, on the bench PC, and creates the release, so
 every release has Linux; Windows and macOS are added after it.
 
+To build the sim yourself, the one command is `./tools/build_sim.sh`
+([BUILD_FROM_SOURCE.md](BUILD_FROM_SOURCE.md)). The `package_*.sh` scripts
+below are internal: `build_sim.sh` and `publish_build.sh` call them.
+
 | OS | Runner label | Requirements | Packaging script |
 |---|---|---|---|
-| Windows | `ifssim-package-windows` | UE 5.8 + Visual Studio 2022, Git Bash | `bash package_windows.sh` |
-| macOS | `ifssim-package-mac` | UE 5.8 + Mac codesigning identity | `./package_mac.sh` |
-| Linux | `ifssim-package-linux` | UE 5.8 (built from source) | `./package_linux.sh` |
+| Windows | `ifssim-package-windows` | UE 5.8 + Visual Studio 2022, Git Bash | `package_windows.sh` |
+| macOS | `ifssim-package-mac` | UE 5.8 + Mac codesigning identity | `package_mac.sh` |
+| Linux | `ifssim-package-linux` | UE 5.8 (built from source) | `package_linux.sh` |
 
 Register a runner with only its label: `--labels ifssim-package-<os>
---no-default-labels` (docs/TEAM_SETUP.md). Set `UE_ROOT` (`UE5_ROOT` for
-Linux) in its env if the engine isn't in the default place. With no runner
+--no-default-labels` (docs/TEAM_SETUP.md). Set `UE_ROOT` in its env if the
+engine isn't in the default place (`UE5_ROOT` is still accepted). With no runner
 online, an OS's job waits and anyone can publish it by hand.
 
 ---
@@ -314,9 +318,9 @@ To cut a release:
 3. Bump `ProjectVersion=X.Y.Z` in `Config/DefaultGame.ini`.
 4. Open PR → merge.
 5. `git tag -a vX.Y.Z -m "..."` → `git push origin vX.Y.Z`.
-6. The per-platform release workflows pick up the tag and produce
-   shipping zips (provided self-hosted runners are registered).
-7. `gh release create vX.Y.Z dist/*.zip --notes "..."`.
+6. `package.yml` picks up the tag, creates the GitHub Release and adds
+   each OS's zip (provided its runner is online). Nothing to create by
+   hand.
 
 See [#491](https://github.com/isc-fs/IFSSIM/pull/491) for the v0.1.1
 example.

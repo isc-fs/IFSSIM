@@ -160,8 +160,8 @@ a release's total or on downloads.
 
 ### A machine that builds on its own (optional)
 
-A runner builds on every `v*` tag (`.github/workflows/package-*.yml`, which
-call the same script). Register it for packaging only, with its own label
+A runner builds on every `v*` tag (`.github/workflows/package.yml`, which
+calls the same script). Register it for packaging only, with its own label
 and none of the defaults, so no other job lands on it:
 
 ```

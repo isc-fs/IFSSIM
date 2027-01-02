@@ -28,8 +28,7 @@ python3 -m headless_run run --sim ../Saved/StagedBuilds/Linux/IFSSIM.sh --mc-up 
 python3 -m headless_run loop --sim ../Saved/StagedBuilds/Linux/IFSSIM.sh --mc-up \
     -- --missions all --start-noise
 
-# Any command around a fresh sim and Mission Control: a run spec, as the bench
-# PC's runner does it (tools/ci/bench_run.sh). The command gets the sim's
+# Any command around a fresh sim and Mission Control, such as a run spec. The command gets the sim's
 # address and the backend's URL in IFSSIM_SIM_ADDR and IFSSIM_MC_URL.
 python3 -m headless_run exec --sim ../Saved/StagedBuilds/Linux/IFSSIM.sh --mc-up \
     -- python3 tools/sim_benchmark/run_spec.py missions-basic
@@ -100,8 +99,7 @@ isn't supported (`ClockSpeed` in `settings.json` has no effect).
 
 - An NVIDIA GPU with the proprietary driver and Vulkan (`vulkaninfo` lists
   the GPU). No X server or display is needed for `-RenderOffscreen`.
-- A Linux build: `package_linux.sh`, or the `package-linux` workflow's
-  artifact.
+- A Linux build: `./tools/build_sim.sh`.
 - Docker, for Mission Control's backend and the benchmark's pipeline
   container. On Linux the backend reaches the sim on `127.0.0.1`, which
   `--mc-up` sets (`IFSSIM_HOST`).
@@ -119,15 +117,3 @@ isn't supported (`ClockSpeed` in `settings.json` has no effect).
   Each run records `box/cpu_wait` in its `results.json`: the share of the run during
   which some task waited for a CPU (Linux's `/proc/pressure/cpu`). The sim check's
   report shows it next to the sim speed.
-
-## Status
-
-- Tested on macOS (UE 5.8.4, editor build, `-game -RenderOffscreen`): ready
-  in about 15 s, 60 fps, and the GPU LiDAR renders. The process handling (crash,
-  no backend, a taken port, give-up in a loop) is covered by
-  `headless_run/tests` with a fake sim.
-- Not yet run on a Linux GPU machine, nor through a whole benchmark run.
-- Not yet in a container. The plan: the Linux build in an image on the NVIDIA
-  container runtime (`--gpus all`,
-  `NVIDIA_DRIVER_CAPABILITIES=graphics,compute,utility`), as a compose
-  profile next to the backend.
