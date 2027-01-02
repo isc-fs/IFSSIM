@@ -1,6 +1,7 @@
 #include "UI/SFSDSRunnersPage.h"
 
 #include "UI/FSDSMissionControlClient.h"
+#include "UI/FSDSRunnerSetup.h"
 #include "UI/FSDSWidgets.h"
 
 #include "HAL/PlatformTime.h"
@@ -53,6 +54,24 @@ namespace RunnersUi
 		return TEXT("ready");
 	}
 
+	/** Why a job the runner offers can't run on it yet, one line each; empty when all can. */
+	FString NotReady(const TSharedPtr<FJsonObject>& R)
+	{
+		const TArray<FString> Has = Offers(R);
+		const TSharedPtr<FJsonObject>* Types = nullptr;
+		FString Out;
+		if (!R.IsValid() || !R->TryGetObjectField(TEXT("job_types"), Types)) return Out;
+		for (const auto& J : Jobs)
+		{
+			const TSharedPtr<FJsonObject>* One = nullptr;
+			if (!Has.Contains(J[0]) || !(*Types)->TryGetObjectField(J[0], One)) continue;
+			const FString Reason = Str(*One, TEXT("reason"));
+			if (Str(*One, TEXT("status")) != TEXT("ready") && !Reason.IsEmpty())
+				Out += FString::Printf(TEXT("%s%s can't run on it yet: %s"), Out.IsEmpty() ? TEXT("") : TEXT("\n"), J[1], *Reason);
+		}
+		return Out;
+	}
+
 	FString OfferText(const TSharedPtr<FJsonObject>& R)
 	{
 		const TArray<FString> Has = Offers(R);
@@ -66,10 +85,18 @@ void SFSDSRunnersPage::Construct(const FArguments& InArgs)
 {
 	Client = InArgs._Client;
 	IsActive = InArgs._IsActive;
-	OnThisPc = InArgs._OnThisPc;
 	ChildSlot
 	[
 		SNew(SScrollBox)
+		+ SScrollBox::Slot()
+		[
+			// what registering or removing this PC is doing, whichever view is open
+			SNew(STextBlock)
+			.Visibility_Lambda([]() { return FFSDSRunnerSetup::Get().Text().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+			.Text_Lambda([]() { return FText::FromString(FFSDSRunnerSetup::Get().Text()); })
+			.ColorAndOpacity_Lambda([]() { return FSlateColor(FFSDSRunnerSetup::Get().Failed() ? FSDSTheme::Bad : FSDSTheme::Gold); })
+			.Font(FSDSTheme::Font(10)).AutoWrapText(true)
+		]
 		+ SScrollBox::Slot() [ SAssignNew(Body, SVerticalBox) ]
 	];
 	Rebuild();
@@ -78,7 +105,11 @@ void SFSDSRunnersPage::Construct(const FArguments& InArgs)
 
 EActiveTimerReturnType SFSDSRunnersPage::Poll(double, float)
 {
-	if (IsActive.Get(true) && FPlatformTime::Seconds() - FetchedAt > 10.0) Fetch();
+	if (IsActive.Get(true))
+	{
+		ThisPc = FFSDSRunnerSetup::ThisRunnerId();
+		if (FPlatformTime::Seconds() - FetchedAt > 10.0) Fetch();
+	}
 	return EActiveTimerReturnType::Continue;
 }
 
@@ -98,7 +129,7 @@ void SFSDSRunnersPage::Fetch()
 		if (Reply.Ok() && O.IsValid() && O->TryGetArrayField(TEXT("runners"), List))
 		{
 			Self->Me = RunnersUi::Int(O, TEXT("me"));
-			Signature = TEXT("ok");
+			Signature = FString::Printf(TEXT("ok %d"), Self->ThisPc);
 			for (const TSharedPtr<FJsonValue>& V : *List)
 			{
 				const TSharedPtr<FJsonObject> R = V.IsValid() ? V->AsObject() : nullptr;
@@ -107,6 +138,7 @@ void SFSDSRunnersPage::Fetch()
 				// only what is shown, so a heartbeat doesn't redraw the page under a name being typed
 				Signature += FString::Printf(TEXT("|%d %s %s %s %s %d"), RunnersUi::Int(R, TEXT("id")), *RunnersUi::Str(R, TEXT("name")),
 					*RunnersUi::State(R), *RunnersUi::Str(R, TEXT("access")), *RunnersUi::OfferText(R), RunnersUi::Int(R, TEXT("queued")));
+				Signature += RunnersUi::NotReady(R);
 			}
 		}
 		else
@@ -114,8 +146,10 @@ void SFSDSRunnersPage::Fetch()
 			Signature = TEXT("Sign in with GitHub (top bar) to see the team's runners.");
 			Self->Note = Signature;
 		}
+		const bool bOk = Signature.StartsWith(TEXT("ok"));
+		Self->bListed = bOk;
 		if (Signature == Self->Seen) return;
-		if (Found.Num() || Signature == TEXT("ok")) Self->Note.Reset();
+		if (bOk) Self->Note.Reset();
 		Self->Seen = Signature;
 		Self->Runners = MoveTemp(Found);
 		Self->Rebuild();
@@ -150,6 +184,15 @@ void SFSDSRunnersPage::Remove(int32 Id)
 	}
 	Removing = 0;
 	if (!Client.IsValid()) return;
+#if PLATFORM_WINDOWS
+	// this PC's: off the benchweb and its agent uninstalled
+	if (Id == ThisPc)
+	{
+		FFSDSRunnerSetup::Get().Remove(Client);
+		Rebuild();
+		return;
+	}
+#endif
 	TWeakPtr<SFSDSRunnersPage> Weak = SharedThis(this);
 	Client->Delete(FString::Printf(TEXT("/api/bench/benchweb/runners/%d"), Id), [Weak](const FFSDSMcReply& Reply)
 	{
@@ -207,8 +250,8 @@ TSharedRef<SWidget> SFSDSRunnersPage::Card(const TSharedPtr<FJsonObject>& R)
 	return FSDSUi::Box(SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
-			FSDSUi::Text(FText::FromString(RunnersUi::Str(R, TEXT("name")) + TEXT("   ") + RunnersUi::State(R)), 13,
-				FSlateColor(FLinearColor::White), TEXT("Title"))
+			FSDSUi::Text(FText::FromString(RunnersUi::Str(R, TEXT("name")) + TEXT("   ") + RunnersUi::State(R)
+				+ (Id == ThisPc ? TEXT("   this PC") : TEXT(""))), 13, FSlateColor(FLinearColor::White), TEXT("Title"))
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)
 		[
@@ -244,7 +287,90 @@ TSharedRef<SWidget> SFSDSRunnersPage::Card(const TSharedPtr<FJsonObject>& R)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 4) [ FSDSUi::Label(LOCTEXT("Who", "WHO CAN SEND JOBS")) ]
 		+ SVerticalBox::Slot().AutoHeight() [ Who ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 4) [ FSDSUi::Label(LOCTEXT("What", "WHAT IT DOES")) ]
-		+ SVerticalBox::Slot().AutoHeight() [ What ]);
+		+ SVerticalBox::Slot().AutoHeight() [ What ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0) [ FSDSUi::Muted(FText::FromString(RunnersUi::NotReady(R))) ]);
+}
+
+bool SFSDSRunnersPage::ListsThisPc() const
+{
+	return Runners.ContainsByPredicate([this](const TSharedPtr<FJsonObject>& R) { return RunnersUi::Int(R, TEXT("id")) == ThisPc; });
+}
+
+void SFSDSRunnersPage::BuildThisPc()
+{
+#if PLATFORM_WINDOWS
+	auto Shows = [](bool bShow) { return bShow ? EVisibility::Visible : EVisibility::Collapsed; };
+	const auto Offer = [Shows]() { return Shows(!FFSDSRunnerSetup::IsRunner()); };
+
+	const TSharedRef<SWrapBox> Who = SNew(SWrapBox).UseAllottedSize(true);
+	for (const bool bForTeam : { false, true })
+	{
+		Who->AddSlot().Padding(0, 0, 6, 0)
+		[
+			FSDSUi::Choice(bForTeam ? LOCTEXT("Team", "The whole team") : LOCTEXT("Owner", "Only me"),
+				[bForTeam]() { return FFSDSRunnerSetup::Get().ForTeam() == bForTeam; },
+				[bForTeam]() { FFSDSRunnerSetup::Get().SetForTeam(bForTeam); })
+		];
+	}
+	const TSharedRef<SWrapBox> What = SNew(SWrapBox).UseAllottedSize(true);
+	for (int32 I = 0; I < FFSDSRunnerSetup::NumJobs; ++I)
+	{
+		What->AddSlot().Padding(0, 0, 6, 0)
+		[
+			FSDSUi::Choice(FText::FromString(RunnersUi::Jobs[I][1]),
+				[I]() { return FFSDSRunnerSetup::Get().Takes(I); },
+				[I]() { FFSDSRunnerSetup::Get().SetTakes(I, !FFSDSRunnerSetup::Get().Takes(I)); })
+		];
+	}
+
+	Body->AddSlot().AutoHeight()
+	[
+		SNew(SVerticalBox)
+		.Visibility_Lambda([this, Shows]() { return Shows(bListed); })
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SVerticalBox)
+			.Visibility_Lambda(Offer)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 4) [ FSDSUi::Label(LOCTEXT("Who", "WHO CAN SEND JOBS")) ]
+			+ SVerticalBox::Slot().AutoHeight() [ Who ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 4) [ FSDSUi::Label(LOCTEXT("What", "WHAT IT DOES")) ]
+			+ SVerticalBox::Slot().AutoHeight() [ What ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 14, 0, 0)
+			[
+				FSDSUi::Button(LOCTEXT("MakeRunner", "Make this PC a runner"), FSDSUi::EKind::Go,
+					[this]() { FFSDSRunnerSetup::Get().Install(Client); },
+					TAttribute<bool>::CreateLambda([]() { return !FFSDSRunnerSetup::Get().IsBusy(); }))
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SVerticalBox)
+			.Visibility_Lambda([Shows]() { return Shows(FFSDSRunnerSetup::IsRunner()); })
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 8)
+			[
+				FSDSUi::Text(LOCTEXT("IsRunner", "This PC is a runner. Who can use it and what it does are under My runners, and so is removing it."), 11)
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)
+			[
+				FSDSUi::Button(LOCTEXT("ToMine", "My runners"), FSDSUi::EKind::Plain, [this]() { View = 2; Removing = 0; Rebuild(); })
+			]
+			// one the benchweb no longer lists has no card to remove it from
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 8, 0, 0)
+			[
+				SNew(SBox).Visibility_Lambda([this, Shows]() { return Shows(!ListsThisPc() && !FFSDSRunnerSetup::Get().IsBusy()); })
+				[
+					FSDSUi::Button(LOCTEXT("RemoveGone", "The benchweb no longer lists it: remove it from this PC"), FSDSUi::EKind::Bad,
+						[this]() { FFSDSRunnerSetup::Get().Remove(Client); })
+				]
+			]
+		]
+	];
+#else
+	Body->AddSlot().AutoHeight()
+	[
+		FSDSUi::Text(LOCTEXT("RunnerElsewhere", "To make this PC a runner, use the benchweb (Add a runner): the sim does it on Windows only."), 11)
+	];
+#endif
 }
 
 void SFSDSRunnersPage::Rebuild()
@@ -269,12 +395,9 @@ void SFSDSRunnersPage::Rebuild()
 	{
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
 		[
-			FSDSUi::Text(LOCTEXT("AddAbout", "Lend a PC to the team: it takes the jobs you allow, one at a time. Open the sim on that PC and use Make this PC a runner."))
+			FSDSUi::Text(LOCTEXT("AddAbout", "Lend a PC to the team: it takes the jobs you allow, one at a time. Open the sim on that PC, on this page, and use Make this PC a runner."))
 		];
-		Body->AddSlot().AutoHeight().HAlign(HAlign_Left)
-		[
-			FSDSUi::Button(LOCTEXT("ThisPc", "Set up this PC"), FSDSUi::EKind::Go, [this]() { OnThisPc.ExecuteIfBound(); })
-		];
+		BuildThisPc();
 		return;
 	}
 

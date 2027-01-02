@@ -19,12 +19,11 @@ public class FSDSPlugin : ModuleRules
 			"RHI",
 			"RenderCore",
 			"Projects",        // IPluginManager — needed to register Shaders/ path (#223 Phase 3)
-			"ImageWrapper",
 			"Networking",
 			"Sockets",
 			"Json",
 			"JsonUtilities",
-			"HTTP"             // in-game Mission Control panel -> backend (UI/FSDSMissionControlClient)
+			"HTTP"             // in-game menu -> backend (UI/FSDSMissionControlClient)
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {

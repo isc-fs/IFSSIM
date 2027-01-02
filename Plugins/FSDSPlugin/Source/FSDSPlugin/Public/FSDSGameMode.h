@@ -4,7 +4,6 @@
 #include "GameFramework/GameModeBase.h"
 #include "RPC/FSDSRpcServer.h"
 #include "RPC/FSDSUdpBroadcaster.h"
-#include "UI/FSDSLauncher.h"
 #include "UI/FSDSHud.h"
 #include "UI/FSDSMenu.h"
 #include "FSDSGameMode.generated.h"
@@ -30,7 +29,6 @@ public:
 
 	AFSDSVehiclePawn* GetVehiclePawn() const { return VehiclePawn; }
 	FFSDSRpcServer* GetRpcServer() { return &RpcServer; }
-	FFSDSLauncher& GetLauncher() { return Launcher; }
 	FFSDSHud& GetHud() { return Hud; }
 	FFSDSMenu& GetMenu() { return Menu; }
 
@@ -49,7 +47,6 @@ private:
 
 	FFSDSRpcServer RpcServer;
 	FFSDSUdpBroadcaster UdpBroadcaster;
-	FFSDSLauncher Launcher;
 	FFSDSHud Hud;
 	FFSDSMenu Menu;
 };

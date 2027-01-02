@@ -102,9 +102,6 @@ bool FFSDSSettings::LoadFromString(const FString& JsonString)
 	{
 		(*McObj)->TryGetStringField(TEXT("Url"), MissionControlUrl);
 		(*McObj)->TryGetStringField(TEXT("ApiKey"), MissionControlApiKey);
-		(*McObj)->TryGetStringField(TEXT("ComposeDir"), MissionControlComposeDir);
-		(*McObj)->TryGetBoolField(TEXT("Panel"), bLauncherPanel);
-		(*McObj)->TryGetStringField(TEXT("Key"), LauncherKey);
 	}
 
 	const TSharedPtr<FJsonObject>* HudObj = nullptr;

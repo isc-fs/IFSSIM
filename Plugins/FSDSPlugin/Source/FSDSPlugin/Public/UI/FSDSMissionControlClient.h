@@ -23,7 +23,7 @@ struct FSDSPLUGIN_API FFSDSMcReply
 /**
  * HTTP client for the Mission Control backend (tools/mission_control/backend).
  *
- * The in-game panel drives a session through the same endpoints as the web
+ * The in-game menu drives a session through the same endpoints as the web
  * UI, so the backend stays the one place the session sequence lives
  * (track load, mission start with its EBS hold and EKF calibration wait,
  * stop, RES). Requests are asynchronous; callbacks run on the game thread.

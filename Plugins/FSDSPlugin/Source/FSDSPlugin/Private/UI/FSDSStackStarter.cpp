@@ -76,20 +76,19 @@ FFSDSStackStarter::~FFSDSStackStarter()
 
 FString FFSDSStackStarter::FindComposeDir()
 {
-	const FFSDSSettings& S = FFSDSSettings::Get();
-	if (HasCompose(S.MissionControlComposeDir)) return S.MissionControlComposeDir;
-
-	const FString Env = FPlatformMisc::GetEnvironmentVariable(TEXT("IFSSIM_ROOT"));
-	if (HasCompose(Env)) return Env;
-
+	// The menu's choice (Settings, PIPELINE CODE), then the search.
 	const FString Saved = SavedRepoDir();
 	if (HasCompose(Saved)) return Saved;
+
+	// for a PC with no screen to choose on
+	const FString Env = FPlatformMisc::GetEnvironmentVariable(TEXT("IFSSIM_ROOT"));
+	if (HasCompose(Env)) return Env;
 
 	// where Get the team's code puts it, when the saved setting is gone
 	const FString Suggested = SuggestedRepoDir();
 	if (HasCompose(Suggested)) return Suggested;
 
-	for (const FString& From : { FPaths::ProjectDir(), FPaths::GetPath(S.LoadedFromPath),
+	for (const FString& From : { FPaths::ProjectDir(), FPaths::GetPath(FFSDSSettings::Get().LoadedFromPath),
 		FPaths::LaunchDir(), FString(FPlatformProcess::BaseDir()) })
 	{
 		const FString Found = SearchUp(From);
@@ -115,7 +114,7 @@ void FFSDSStackStarter::SaveRepoDir(const FString& Dir)
 	if (!GConfig) return;
 	GConfig->SetString(StackSection, TEXT("RepoDir"), *Dir, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
-	UE_LOG(LogTemp, Log, TEXT("FSDS Launcher: the team's code is at %s"), *Dir);
+	UE_LOG(LogTemp, Log, TEXT("FSDS Stack: the team's code is at %s"), *Dir);
 }
 
 FString FFSDSStackStarter::CodeKey(const FString& Dir)
@@ -317,7 +316,7 @@ bool FFSDSStackStarter::StartDocker(FString& OutError)
 		return false;
 	}
 	FPlatformProcess::CloseProc(H);
-	UE_LOG(LogTemp, Log, TEXT("FSDS Launcher: Docker wasn't running; opening Docker Desktop"));
+	UE_LOG(LogTemp, Log, TEXT("FSDS Stack: Docker wasn't running; opening Docker Desktop"));
 	return true;
 #endif
 }
@@ -327,7 +326,7 @@ bool FFSDSStackStarter::Start(const FString& ComposeDir, FString& OutError, cons
 	if (bRunning) return true;
 	if (!HasCompose(ComposeDir))
 	{
-		OutError = TEXT("no docker-compose.yml found; set MissionControl.ComposeDir in settings.json");
+		OutError = TEXT("no docker-compose.yml found: pick the IFSSIM folder in Settings, PIPELINE CODE");
 		return false;
 	}
 	return Run(ComposeDir, Extra.IsEmpty() ? CommandLine() : CommandLine() + TEXT(" ") + Extra, OutError);
@@ -402,7 +401,7 @@ bool FFSDSStackStarter::Run(const FString& WorkDir, const FString& Command, FStr
 		return false;
 	}
 	bRunning = true;
-	UE_LOG(LogTemp, Log, TEXT("FSDS Launcher: '%s' in %s"), *Command, *WorkDir);
+	UE_LOG(LogTemp, Log, TEXT("FSDS Stack: '%s' in %s"), *Command, *WorkDir);
 	return true;
 }
 
@@ -444,7 +443,7 @@ bool FFSDSStackStarter::Poll()
 	FPlatformProcess::GetProcReturnCode(Proc, &ReturnCode);
 	bRunning = false;
 	bFinished = true;
-	UE_LOG(LogTemp, Log, TEXT("FSDS Launcher: exited %d: %s"), ReturnCode, *Last);
+	UE_LOG(LogTemp, Log, TEXT("FSDS Stack: exited %d: %s"), ReturnCode, *Last);
 	Close();
 	return false;
 }

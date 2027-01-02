@@ -30,7 +30,7 @@
 
 namespace
 {
-	// Below the Mission Control panel (50) and its hint (49).
+	// Below the menu.
 	constexpr int32 HudZOrder = 40;
 
 	const FLinearColor HudTextColor(0.92f, 0.92f, 0.94f, 1.f);
@@ -480,7 +480,7 @@ void FFSDSHud::Init(UWorld* InWorld, AFSDSVehiclePawn* InPawn, AFSDSReferee* InR
 	Pawn = InPawn;
 	Referee = InReferee;
 
-	// Same rule as the Mission Control panel: no viewport, no HUD.
+	// No viewport, no HUD.
 	bAvailable = FApp::CanEverRender()
 		&& !FParse::Param(FCommandLine::Get(), TEXT("NoHUD"))
 		&& InWorld && InWorld->GetGameViewport() != nullptr

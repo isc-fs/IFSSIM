@@ -33,9 +33,10 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<const TArray<FFSDSRunResult>>, Results)
 		SLATE_ARGUMENT(TOptional<FFSDSDriveRequest>, Last)
 		SLATE_ARGUMENT(TWeakObjectPtr<AFSDSReferee>, Referee)
-		SLATE_ARGUMENT(FText, LauncherKey)
 		/** The pipeline had the car when the box opened: the world isn't paused. */
 		SLATE_ARGUMENT(bool, PipelineDriving)
+		/** Opened by Esc over a session the menu didn't start, with the pipeline driving. */
+		SLATE_ARGUMENT(bool, ForeignSession)
 		SLATE_ARGUMENT(TSharedPtr<FFSDSMissionControlClient>, Client)
 		SLATE_ARGUMENT(TSharedPtr<FSDSTrackSpec::FEditorState>, EditorState)
 		SLATE_ARGUMENT(bool, StartInEditor)
@@ -130,7 +131,7 @@ private:
 
 	EScreen Screen = EScreen::Main;
 	EPage Page = EPage::Launch;
-	/** Settings: 0 the sim, 1 the benchweb and runner. */
+	/** Settings: 0 the sim, 1 the benchweb. */
 	int32 SettingsTab = 0;
 
 	TArray<FFSDSMenuTrack> Tracks;
@@ -142,7 +143,6 @@ private:
 	TSharedPtr<const TArray<FFSDSRunResult>> Results;
 	TOptional<FFSDSDriveRequest> Last;
 	TWeakObjectPtr<AFSDSReferee> Referee;
-	FText LauncherKey;
 
 	FOnFSDSDrive OnDrive;
 	FOnFSDSTestDrive OnTestDrive;
@@ -163,11 +163,13 @@ private:
 	int32 Laps = 10;
 	bool bPractice = false;
 	bool bAutonomous = false;
+	/** Drive, autonomous: "scruti" or "benchmark_control" instead of the event's mission. */
+	FString Mission;
 
 	FString Message;
 	bool bMessageError = false;
 
-	// --- what the Tab panel did, in the menu -----------------------------
+	// --- an autonomous run: recording, score, RES, session log -----------
 	/** Drive: record a bag of an autonomous run. */
 	bool bRecordBag = false;
 	/** The reference time typed for the chosen event and track, as saved
@@ -177,7 +179,6 @@ private:
 	FString ReferenceKey() const;
 	mutable FString ReferenceFor;
 	mutable FString ReferenceText;
-	/** Drive: generate a track (/api/track/generate), then select it. */
 	/** Drive: delete the selected track, on a second click within 4 s. */
 	void DeleteTrack();
 	double DeleteArmedUntil = 0.0;
@@ -187,7 +188,11 @@ private:
 	bool bResActive = false;
 	bool bSimPaused = false;
 	bool bPipelineDriving = false;
+	bool bForeignSession = false;
 	FString RunNote;
+	/** The run box's status lines (PollRun): the sim link, the pipeline, the recording. */
+	FString SimLine, PipelineLine, RecordingLine;
+	void PollRun();
 	/** Drives and bags: the session log (/api/session/log), and its export. */
 	struct FLogLine { FString Time; FString Type; FString Text; };
 	TArray<FLogLine> LogLines;

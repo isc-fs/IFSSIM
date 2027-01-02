@@ -2,7 +2,6 @@
 #include "FSDSCollision.h"
 #include "FSDSSettings.h"
 #include "FSDSGameMode.h"
-#include "UI/FSDSLauncher.h"
 #include "UI/FSDSHud.h"
 #include "UI/FSDSRunnerLink.h"
 #include "GameFramework/PlayerController.h"
@@ -2007,9 +2006,7 @@ void AFSDSVehiclePawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	PlayerInputComponent->BindAction("Handbrake", IE_Released, this, &AFSDSVehiclePawn::OnHandbrakeReleased);
 
 	// Bound by key, not by an input-settings action, so the key comes from
-	// settings.json ("MissionControl": {"Key": ...}) with nothing to add to
-	// DefaultInput.ini.
-	PlayerInputComponent->BindKey(FFSDSLauncher::ToggleKey(), IE_Pressed, this, &AFSDSVehiclePawn::OnToggleLauncher);
+	// settings.json ("HUD": {"Key": ...}) with nothing to add to DefaultInput.ini.
 	PlayerInputComponent->BindKey(FFSDSHud::ToggleKey(), IE_Pressed, this, &AFSDSVehiclePawn::OnToggleHud);
 
 	// Esc: pause a manual run, or bring back the front-end menu.
@@ -2029,14 +2026,6 @@ void AFSDSVehiclePawn::OnMenuKey()
 	if (AFSDSGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AFSDSGameMode>() : nullptr)
 	{
 		GM->GetMenu().OnEscape();
-	}
-}
-
-void AFSDSVehiclePawn::OnToggleLauncher()
-{
-	if (AFSDSGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AFSDSGameMode>() : nullptr)
-	{
-		GM->GetLauncher().Toggle(Cast<APlayerController>(GetController()));
 	}
 }
 

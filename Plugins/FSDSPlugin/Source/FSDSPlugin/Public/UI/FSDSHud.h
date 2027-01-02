@@ -14,7 +14,7 @@ class UWorld;
  * off-course), in a corner of the viewport. One per game mode.
  *
  * Read-only: it never takes the mouse or keyboard, so driving and the
- * Mission Control panel work the same with it on. Shown at start unless
+ * menu work the same with it on. Shown at start unless
  * settings.json says "HUD": {"Enabled": false}; the key ("Key", H by
  * default) shows and hides it. Off in headless runs, where there is no
  * viewport, and with -NoHUD.

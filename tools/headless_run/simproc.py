@@ -30,7 +30,7 @@ from typing import Callable, List, Optional
 RPC_PORT = 41451
 
 # -RenderOffscreen: no window, still a GPU (LiDAR needs it).
-# -NoLauncher: no in-game Mission Control panel.
+# -NoLauncher: keeps an older build's Tab panel off (newer builds have none).
 # -unattended: never block on a message box (a headless run has nobody to
 #   click OK; it fails and exits instead).
 BASE_ARGS = [

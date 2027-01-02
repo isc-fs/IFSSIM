@@ -5,7 +5,6 @@
 #include "FSDSSettings.h"
 #include "FSDSVehiclePawn.h"
 #include "RPC/FSDSRpcServer.h"
-#include "UI/FSDSLauncher.h"
 #include "UI/SFSDSMenu.h"
 #include "UI/FSDSMissionControlClient.h"
 #include "UI/FSDSRunnerLink.h"
@@ -37,7 +36,7 @@
 
 namespace
 {
-	// Over the HUD and the Mission Control panel.
+	// Over the HUD.
 	constexpr int32 MenuZOrder = 60;
 
 	// The menu's camera: circles the car while the front end is up.
@@ -101,13 +100,12 @@ FString FFSDSMenu::EventName(EFSDSEventType Event, bool bPractice)
 }
 
 void FFSDSMenu::Init(UWorld* InWorld, AFSDSReferee* InReferee, AFSDSVehiclePawn* InPawn,
-	FFSDSRpcServer* InRpc, FFSDSLauncher* InLauncher)
+	FFSDSRpcServer* InRpc)
 {
 	World = InWorld;
 	Referee = InReferee;
 	Pawn = InPawn;
 	Rpc = InRpc;
-	Launcher = InLauncher;
 
 	const TCHAR* Cmd = FCommandLine::Get();
 	bEnabled = FFSDSSettings::Get().bMenuEnabled
@@ -127,7 +125,7 @@ void FFSDSMenu::Init(UWorld* InWorld, AFSDSReferee* InReferee, AFSDSVehiclePawn*
 	SeenExternalGen = Rpc->GetExternalSessionGeneration();
 	Alive = MakeShared<bool>(true);
 
-	// The track editor talks to the backend as the panel does.
+	// The track editor talks to Mission Control's backend.
 	const FFSDSSettings& S = FFSDSSettings::Get();
 	FString ApiKey = S.MissionControlApiKey;
 	if (ApiKey.IsEmpty()) ApiKey = FPlatformMisc::GetEnvironmentVariable(TEXT("IFSSIM_MC_API_KEY"));
@@ -257,7 +255,7 @@ bool FFSDSMenu::IsPipelineDriving() const
 
 FString FFSDSMenu::MissionName(EFSDSEventType Event)
 {
-	// tools/sim_benchmark/missions.yaml's mc_name, and the panel's missions.
+	// tools/sim_benchmark/missions.yaml's mc_name.
 	switch (Event)
 	{
 	case EFSDSEventType::Acceleration: return TEXT("accel");
@@ -277,7 +275,6 @@ void FFSDSMenu::Show(EMode InMode)
 
 	Hide();
 	Mode = InMode;
-	if (Launcher) Launcher->Close();
 	if (Mode == EMode::Main) ScanTracks();   // as the folders are now, not as they were at start-up
 
 	SFSDSMenu::EScreen Screen = SFSDSMenu::EScreen::Main;
@@ -307,8 +304,8 @@ void FFSDSMenu::Show(EMode InMode)
 		.RebuildStatus([this]() { return GetRebuildStatus(); })
 		.IsRebuilding([this]() { return IsRebuilding(); })
 		.RebuildFailed([this]() { return RebuildFailed(); })
-		.LauncherKey(FFSDSLauncher::ToggleKey().GetDisplayName())
 		.PipelineDriving(IsPipelineDriving())
+		.ForeignSession(bForeignSession)
 		.OnDrive(FOnFSDSDrive::CreateRaw(this, &FFSDSMenu::Drive))
 		.OnResume(FSimpleDelegate::CreateRaw(this, &FFSDSMenu::Resume))
 		.OnRestart(FSimpleDelegate::CreateRaw(this, &FFSDSMenu::Restart))
@@ -334,7 +331,7 @@ void FFSDSMenu::Show(EMode InMode)
 
 		// Pause a manual run only: an autonomous one keeps its pipeline's
 		// clock, and the front end needs the world ticking for its camera.
-		// A session started from the panel drives a "manual" run's car too.
+		// A session started over Mission Control drives a "manual" run's car too.
 		if (Mode == EMode::Pause && IsManualRunLive() && !IsPipelineDriving())
 		{
 			bPausedGame = PC->SetPause(true);
@@ -431,6 +428,8 @@ bool FFSDSMenu::Tick(float DeltaTime)
 		UpdateOrbit(DeltaTime);
 	}
 	TickStackUp();
+	// drain docker's output: a full pipe would stall `docker compose` part-way
+	if (EditorStack.IsValid() && EditorStack->IsRunning()) EditorStack->Poll();
 	TickRunner();
 	TickJobWait();
 	TickRebuild();
@@ -676,9 +675,10 @@ void FFSDSMenu::RunSessionSteps(const FFSDSDriveRequest& Request, bool bStackTri
 			// 3. The mission. The backend holds the car under EBS while the
 			//    pipeline configures and its EKF calibrates, then releases it.
 			const TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
-			Body->SetStringField(TEXT("mission"), MissionName(Req.Event));
+			Body->SetStringField(TEXT("mission"), Req.Mission.IsEmpty() ? MissionName(Req.Event) : Req.Mission);
 			Body->SetNumberField(TEXT("num_laps"), Req.Event == EFSDSEventType::Trackdrive ? Req.Laps : 1);
-			Body->SetBoolField(TEXT("record_bag"), Req.bRecordBag);
+			// benchmark control runs no pipeline, so there is nothing to record
+			Body->SetBoolField(TEXT("record_bag"), Req.bRecordBag && Req.Mission != TEXT("benchmark_control"));
 			Client->Post(TEXT("/api/event/start"), Body, [this, Token, Req, Fail](const FFSDSMcReply& Start)
 			{
 				if (!Token.IsValid()) return;
@@ -1473,7 +1473,14 @@ void FFSDSMenu::StartStack()
 		if (Widget) Widget->SetNotice(TEXT("A team job is using this PC: start the stack when it has finished."));
 		return;
 	}
-	if (Launcher) Launcher->StartStack();
+	if (!EditorStack.IsValid()) EditorStack = MakeShared<FFSDSStackStarter>();
+	if (EditorStack->IsRunning()) return;
+	FString Error;
+	if (!EditorStack->Start(FFSDSStackStarter::FindComposeDir(), Error))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FSDS Menu: can't start the stack: %s"), *Error);
+		if (Widget) Widget->SetNotice(FString::Printf(TEXT("Couldn't start the stack: %s"), *Error));
+	}
 }
 
 void FFSDSMenu::OnEscape()
@@ -1495,7 +1502,9 @@ void FFSDSMenu::OnEscape()
 		// No run of the menu's (a session from Mission Control or the
 		// benchmark, or nothing yet): the front end, without touching the car.
 		bReturnToJobs = bAwaitJobs || FFSDSRunnerLink::Get().Using();
+		bForeignSession = IsPipelineDriving();   // offer to stop it
 		Show(EMode::Main);
+		bForeignSession = false;
 	}
 }
 

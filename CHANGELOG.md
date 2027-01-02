@@ -14,6 +14,12 @@ shipping pipeline, documentation.
 
 ### Removed
 
+- **The Tab panel** (Mission Control inside the sim): drive from the menu. With it go `"MissionControl": {"Panel",
+  "Key"}` in `settings.json` and the unused `POST /api/track/generate` (random tracks: **Draw a track**).
+- **Settings, RUNNER**: this PC's runner is on the **Runners** page. **Add a runner** has *Make this PC a runner*, and
+  **My runners** changes and removes it (removing this PC's also uninstalls its agent).
+- **`MissionControl.ComposeDir`** in `settings.json`, which silently won over the folder chosen in the menu. The team's
+  code is the menu's choice (Settings, PIPELINE CODE), then `IFSSIM_ROOT` for a PC with no screen, then the search.
 - Mission Control's web page on port 3000 (`tools/mission_control/frontend`, the
   `mission_control_frontend` service and its CI job). Use the sim's menu; the
   backend on :8000 stays, and the mission benchmark now talks to it by default.
@@ -34,6 +40,9 @@ shipping pipeline, documentation.
 
 ### Changed
 
+- **From the panel to the menu:** with Autonomous, Drive also offers the **Scruti** and **Benchmark control**
+  missions; the box over a run shows the sim link, the pipeline and the recording; a session the menu didn't start
+  gets **RES** and **Stop the session**.
 - **Docs describe one way to do each thing:** use the sim with TEAM_SETUP, develop it with SETUP; build with
   `tools/build_sim.sh`; drive from the sim's menu; pick up pipeline edits with START or Rebuild pipeline; UE 5.8
   throughout.
@@ -43,6 +52,7 @@ shipping pipeline, documentation.
 
 ### Fixed
 
+- **The track editor's "Start the Docker stack"** did nothing with the Tab panel off, as shipped.
 - **Job names for car timing runs** say so: the sim's copy of the benchweb's `naming.py` was behind.
 - **The results' track map no longer shows the path over cones it cleared:** a mission benchmark reads the car's
   position every 0.1 s (was 1 s after the first minute), the map keeps a point every 0.5 m or so (was 600 per run),

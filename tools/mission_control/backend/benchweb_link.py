@@ -326,19 +326,6 @@ def remove_runner(rid: int) -> dict[str, bool]:
     return {"removed": True}
 
 
-def runner_settings(rid: int) -> dict[str, Any]:
-    """Who may use a runner, what it takes, and which of those it is ready for."""
-    c = client()
-    try:
-        rs = _call(c.get, "/api/web/runners")
-    finally:
-        c.close()
-    for r in rs:
-        if r.get("id") == rid:
-            return {"access": r.get("access"), "offers": list(r.get("offers") or []), "job_types": r.get("job_types") or {}}
-    raise LinkError("the benchweb doesn't list this runner", 404)
-
-
 def set_runner_settings(rid: int, access: str, job_types: list[str]) -> dict[str, Any]:
     c = client()
     try:
