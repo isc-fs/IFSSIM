@@ -50,7 +50,12 @@ Each step shows under START. After the first time, START just starts the
 stack (if it isn't running) and the run.
 
 The folder is remembered (Settings, PIPELINE CODE, where **Change...** points
-it somewhere else).
+it somewhere else). A PC with no screen to choose on can set `IFSSIM_ROOT`;
+the menu's choice wins over it.
+
+To lend this PC to the team, sign in and use **Runners, Add a runner, Make this
+PC a runner** (Windows). **My runners** then changes who can use it and what it
+does, and removes it.
 
 ## Working on the pipeline
 

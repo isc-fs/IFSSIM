@@ -463,8 +463,8 @@ services:
       # Writable benchmark artifacts (tools/ is :ro at /ifssim_tools).
       - IFSSIM_BENCHMARK_RESULTS_ROOT=/benchmark_results
     volumes:
-      # Tracks dir: STAYS as a bind mount on purpose. mc_backend's
-      # track_generate writes a CSV here; UE5 (the host process,
+      # Tracks dir: STAYS as a bind mount on purpose. mc_backend
+      # writes the saved tracks' CSVs here; UE5 (the host process,
       # NOT in a container) reads the same CSV via the loadTrack
       # RPC. Both sides need to see the same physical directory, so
       # this can't be a docker-only volume. The path itself is small

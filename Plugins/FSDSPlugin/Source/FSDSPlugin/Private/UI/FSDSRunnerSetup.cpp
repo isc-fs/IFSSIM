@@ -49,6 +49,11 @@ bool FFSDSRunnerSetup::IsRunner()
 	return IFileManager::Get().FileExists(*RunnerSetup::ConfigFile());
 }
 
+int32 FFSDSRunnerSetup::ThisRunnerId()
+{
+	return RunnerSetup::RunnerId();
+}
+
 void FFSDSRunnerSetup::Install(const TSharedPtr<FFSDSMissionControlClient>& Client)
 {
 	if (bBusy || !Client.IsValid()) return;
@@ -108,18 +113,6 @@ namespace RunnerSetup
 	static const TCHAR* const Jobs[FFSDSRunnerSetup::NumJobs] = { TEXT("benchmark"), TEXT("vhil_suite"), TEXT("release_build") };
 }
 
-void FFSDSRunnerSetup::SetForTeam(const TSharedPtr<FFSDSMissionControlClient>& Client, bool bInTeam)
-{
-	bTeam = bInTeam;
-	Apply(Client);
-}
-
-void FFSDSRunnerSetup::SetTakes(const TSharedPtr<FFSDSMissionControlClient>& Client, int32 Job, bool bTake)
-{
-	bTakes[Job] = bTake;
-	Apply(Client);
-}
-
 void FFSDSRunnerSetup::Apply(const TSharedPtr<FFSDSMissionControlClient>& Client)
 {
 	const int32 Id = RunnerSetup::RunnerId();
@@ -130,46 +123,11 @@ void FFSDSRunnerSetup::Apply(const TSharedPtr<FFSDSMissionControlClient>& Client
 	for (int32 i = 0; i < NumJobs; ++i)
 		if (bTakes[i]) Types.Add(MakeShared<FJsonValueString>(RunnerSetup::Jobs[i]));
 	Body->SetArrayField(TEXT("job_types"), Types);
-	Client->Post(FString::Printf(TEXT("/api/bench/benchweb/runners/%d/settings"), Id), Body, [this, Client](const FFSDSMcReply& R)
+	Client->Post(FString::Printf(TEXT("/api/bench/benchweb/runners/%d/settings"), Id), Body, [this](const FFSDSMcReply& R)
 	{
-		if (R.Ok())
-		{
-			bFailed = false;
-			Refresh(Client);
-			return;
-		}
+		if (R.Ok()) return;
 		Note = R.Reached() ? R.Error : FString(TEXT("Mission Control's backend isn't running"));
 		bFailed = true;
-		Refresh(Client);   // back to what the benchweb has
-	});
-}
-
-void FFSDSRunnerSetup::Refresh(const TSharedPtr<FFSDSMissionControlClient>& Client)
-{
-	const int32 Id = RunnerSetup::RunnerId();
-	if (Id <= 0 || bBusy || !Client.IsValid()) return;
-	Client->Get(FString::Printf(TEXT("/api/bench/benchweb/runners/%d/settings"), Id), [this](const FFSDSMcReply& R)
-	{
-		const TSharedPtr<FJsonObject> O = R.Object();
-		FString Access;
-		const TArray<TSharedPtr<FJsonValue>>* Offers = nullptr;
-		if (!R.Ok() || !O.IsValid() || !O->TryGetStringField(TEXT("access"), Access) || !O->TryGetArrayField(TEXT("offers"), Offers)) return;
-		bTeam = Access == TEXT("team");
-		for (int32 i = 0; i < NumJobs; ++i)
-			bTakes[i] = Offers->ContainsByPredicate([i](const TSharedPtr<FJsonValue>& V) { return V->AsString() == RunnerSetup::Jobs[i]; });
-		Missing.Reset();
-		const TSharedPtr<FJsonObject>* Ready = nullptr;
-		if (!O->TryGetObjectField(TEXT("job_types"), Ready)) return;
-		for (int32 i = 0; i < NumJobs; ++i)
-		{
-			const TSharedPtr<FJsonObject>* One = nullptr;
-			FString Status, Reason;
-			if (!bTakes[i] || !(*Ready)->TryGetObjectField(RunnerSetup::Jobs[i], One)) continue;
-			(*One)->TryGetStringField(TEXT("status"), Status);
-			(*One)->TryGetStringField(TEXT("reason"), Reason);
-			if (Status != TEXT("ready") && !Reason.IsEmpty())
-				Missing += FString::Printf(TEXT("%s%s can't run here yet: %s"), Missing.IsEmpty() ? TEXT("") : TEXT("\n"), RunnerSetup::Jobs[i], *Reason);
-		}
 	});
 }
 

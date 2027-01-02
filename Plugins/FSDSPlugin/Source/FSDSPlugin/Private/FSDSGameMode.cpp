@@ -123,10 +123,6 @@ void AFSDSGameMode::StartPlay()
 	UdpBroadcaster.SetReferee(RefereeActor);
 	UdpBroadcaster.Start(TEXT("127.0.0.1"), 41452, 41500);
 
-	// In-game Mission Control panel (toggle key, Tab by default). Drives the
-	// same backend as the web UI; off when there is no viewport.
-	Launcher.Init(GetWorld(), RefereeActor, VehiclePawn);
-
 	// How fast the simulation runs against the real clock (the HUD, getSimStatus).
 	FFSDSRealTime::Get().Start(GetWorld(), VehiclePawn);
 
@@ -142,7 +138,7 @@ void AFSDSGameMode::StartPlay()
 	Hud.Init(GetWorld(), VehiclePawn, RefereeActor);
 
 	// The front-end menu the sim opens on; steps aside for RPC sessions.
-	Menu.Init(GetWorld(), RefereeActor, VehiclePawn, &RpcServer, &Launcher);
+	Menu.Init(GetWorld(), RefereeActor, VehiclePawn, &RpcServer);
 }
 
 void AFSDSGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -153,7 +149,6 @@ void AFSDSGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	FFSDSGraphics::Get().Shutdown();
 	FFSDSPipelineView::Get().Shutdown();
 	FFSDSUpdater::Get().Shutdown();
-	Launcher.Shutdown();
 
 	// Null pawn pointers before stopping threads to prevent dangling access
 	RpcServer.SetVehiclePawn(nullptr);

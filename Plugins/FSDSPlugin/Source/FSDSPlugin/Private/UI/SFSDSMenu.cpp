@@ -18,7 +18,6 @@
 #include "UI/FSDSPipelineView.h"
 #include "UI/FSDSStackStarter.h"
 #include "UI/FSDSMissionControlClient.h"
-#include "UI/FSDSRunnerSetup.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -51,7 +50,6 @@
 // bring their own Font / Accent into scope.
 namespace MenuUi
 {
-	// The Mission Control panel's palette, so the two read as one product.
 	const FLinearColor Accent = FSDSTheme::Gold;
 	const FLinearColor Ink = FSDSTheme::Ink;
 	const FLinearColor Muted = FSDSTheme::Muted;
@@ -88,7 +86,6 @@ void SFSDSMenu::Construct(const FArguments& InArgs)
 	Results = InArgs._Results;
 	Last = InArgs._Last;
 	Referee = InArgs._Referee;
-	LauncherKey = InArgs._LauncherKey;
 	OnDrive = InArgs._OnDrive;
 	OnResume = InArgs._OnResume;
 	OnRestart = InArgs._OnRestart;
@@ -111,6 +108,7 @@ void SFSDSMenu::Construct(const FArguments& InArgs)
 	BagsNote = InArgs._BagsNote;
 	bBagsNoteError = InArgs._BagsNoteError;
 	bPipelineDriving = InArgs._PipelineDriving;
+	bForeignSession = InArgs._ForeignSession;
 
 	// Start from the last run's choices, or the first track.
 	if (Last.IsSet())
@@ -121,6 +119,7 @@ void SFSDSMenu::Construct(const FArguments& InArgs)
 		bPractice = Last->bPractice;
 		Laps = Last->Event == EFSDSEventType::Trackdrive && !Last->bPractice ? Last->Laps : Laps;
 		bAutonomous = Last->bAutonomous;
+		Mission = Last->Mission;
 		bRecordBag = Last->bRecordBag;
 		Selected = Tracks.IndexOfByPredicate([this](const FFSDSMenuTrack& T) { return T.Name == Last->Track.Name; });
 		Location = Last->Track.Venue;
@@ -147,6 +146,12 @@ void SFSDSMenu::Construct(const FArguments& InArgs)
 			const TSharedPtr<FJsonObject> O = R.Object();
 			if (M && O.IsValid()) O->TryGetBoolField(TEXT("paused"), M->bSimPaused);
 		});
+		PollRun();
+		RegisterActiveTimer(2.f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float)
+		{
+			PollRun();
+			return EActiveTimerReturnType::Continue;
+		}));
 	}
 
 	if (Screen == EScreen::Main)
@@ -159,6 +164,45 @@ void SFSDSMenu::Construct(const FArguments& InArgs)
 			return EActiveTimerReturnType::Continue;
 		}));
 	}
+}
+
+void SFSDSMenu::PollRun()
+{
+	TWeakPtr<SFSDSMenu> Weak = SharedThis(this);
+	Client->Get(TEXT("/api/sim/status"), [Weak](const FFSDSMcReply& R)
+	{
+		TSharedPtr<SFSDSMenu> M = Weak.Pin();
+		if (!M) return;
+		const TSharedPtr<FJsonObject> O = R.Object();
+		bool bLinked = false;
+		if (O.IsValid()) O->TryGetBoolField(TEXT("connected"), bLinked);
+		int32 Fps = 0;
+		if (O.IsValid()) O->TryGetNumberField(TEXT("fps"), Fps);
+		M->SimLine = !R.Reached() ? FString(TEXT("Mission Control's backend isn't running"))
+			: !bLinked ? FString(TEXT("The backend can't reach the sim")) : FString::Printf(TEXT("Sim linked, %d fps"), Fps);
+	});
+	Client->Get(TEXT("/api/pipeline/status"), [Weak](const FFSDSMcReply& R)
+	{
+		TSharedPtr<SFSDSMenu> M = Weak.Pin();
+		if (!M) return;
+		const TSharedPtr<FJsonObject> O = R.Object();
+		bool bRunning = false;
+		if (O.IsValid()) O->TryGetBoolField(TEXT("enabled"), bRunning);
+		M->PipelineLine = !O.IsValid() ? FString() : bRunning ? TEXT("pipeline running") : TEXT("pipeline idle");
+	});
+	Client->Get(TEXT("/api/event/state"), [Weak](const FFSDSMcReply& R)
+	{
+		TSharedPtr<SFSDSMenu> M = Weak.Pin();
+		if (!M) return;
+		FString State, Name;
+		if (const TSharedPtr<FJsonObject> O = R.Object())
+		{
+			O->TryGetStringField(TEXT("bag_state"), State);
+			O->TryGetStringField(TEXT("bag_name"), Name);
+		}
+		M->RecordingLine = State.IsEmpty() || State == TEXT("none") ? FString()
+			: FString::Printf(TEXT("bag %s %s"), *State, *Name).TrimEnd();
+	});
 }
 
 void SFSDSMenu::SetRepoPrompt(const FString& Text, TFunction<void(int32)> OnChoice)
@@ -211,9 +255,6 @@ void SFSDSMenu::Go(EPage InPage)
 	Page = InPage;
 	// The code may have been fetched since Settings was built.
 	if (InPage == EPage::Settings) RepoShown = FFSDSStackStarter::FindComposeDir();
-#if PLATFORM_WINDOWS
-	if (InPage == EPage::Settings) FFSDSRunnerSetup::Get().Refresh(Client);
-#endif
 	// Tracks may have come or gone outside the menu (Mission Control,
 	// envgen, a file manager): read the folders again.
 	if (InPage == EPage::Drive || InPage == EPage::Editor) OnTracksChanged.ExecuteIfBound();
@@ -317,7 +358,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildTopBar()
 				]
 				+ SVerticalBox::Slot().AutoHeight()
 				[
-					FSDSUi::LinkButton(LOCTEXT("NameSettings", "Account and runner settings"),
+					FSDSUi::LinkButton(LOCTEXT("NameSettings", "Account settings"),
 						[this]() { FSlateApplication::Get().DismissAllMenus(); SettingsTab = 1; Go(EPage::Settings); }, 11, false)
 				]
 			];
@@ -403,12 +444,13 @@ static bool AnotherSimIsRunning()
 TSharedRef<SWidget> SFSDSMenu::BuildBanner()
 {
 	// While a team job has the PC, or something needs saying about it.
-	auto Text = [this]()
+	auto Text = [this]() -> FString
 	{
 		if (!Notice.IsEmpty() && FPlatformTime::Seconds() < NoticeUntil) return Notice;
 		const FFSDSRunnerLink::FJob* J = FFSDSRunnerLink::Get().Using();
 		if (J) return FString::Printf(TEXT("A team job is using this PC: %s. Browse, read results, draw tracks and queue as usual; driving waits."),
 			*FFSDSRunnerLink::Describe(*J));
+		if (bForeignSession) return RunNote.IsEmpty() ? FString(TEXT("The pipeline is driving a session this menu didn't start.")) : RunNote;
 		return AnotherSimIsRunning() ? FString(TEXT("Another copy of the sim is running: they share the pipeline and its ports. Close one."))
 			: FString();
 	};
@@ -426,6 +468,41 @@ TSharedRef<SWidget> SFSDSMenu::BuildBanner()
 				SNew(SBox).Visibility_Lambda([]() { return FFSDSRunnerLink::Get().Using() ? EVisibility::Visible : EVisibility::Collapsed; })
 				[
 					FSDSUi::Button(LOCTEXT("Watch", "Watch it (Esc comes back)"), FSDSUi::EKind::Plain, [this]() { OnResume.ExecuteIfBound(); })
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
+			[
+				SNew(SHorizontalBox)
+				.Visibility_Lambda([this]() { return bForeignSession && Client.IsValid() && !FFSDSRunnerLink::Get().Using() ? EVisibility::Visible : EVisibility::Collapsed; })
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)
+				[
+					FSDSUi::Button(TAttribute<FText>::CreateLambda([this]() { return bResActive ? LOCTEXT("ResRelease", "Release RES") : LOCTEXT("ResStop", "RES: stop the car"); }),
+						FSDSUi::EKind::Bad, [this]()
+						{
+							const bool bRelease = bResActive;
+							TWeakPtr<SFSDSMenu> Weak = SharedThis(this);
+							Client->Post(bRelease ? TEXT("/api/res/release") : TEXT("/api/res/activate"), nullptr,
+								[Weak, bRelease](const FFSDSMcReply& R)
+							{
+								TSharedPtr<SFSDSMenu> M = Weak.Pin();
+								if (!M) return;
+								if (R.Ok()) M->bResActive = !bRelease;
+								M->RunNote = R.Ok() ? (bRelease ? TEXT("RES released.") : TEXT("RES active: the car is held."))
+									: FString::Printf(TEXT("RES failed: %s"), *R.Error);
+							}, 10.f);
+						})
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					FSDSUi::Button(LOCTEXT("StopSession", "Stop the session"), FSDSUi::EKind::Plain, [this]()
+					{
+						TWeakPtr<SFSDSMenu> Weak = SharedThis(this);
+						Client->Post(TEXT("/api/pipeline/stop"), nullptr, [Weak](const FFSDSMcReply& R)
+						{
+							if (TSharedPtr<SFSDSMenu> M = Weak.Pin())
+								M->RunNote = R.Ok() ? FString(TEXT("Session stopped.")) : FString::Printf(TEXT("Couldn't stop the session: %s"), *R.Error);
+						}, 60.f);
+					})
 				]
 			]
 		];
@@ -524,7 +601,6 @@ TSharedRef<SWidget> SFSDSMenu::BuildMain()
 				SNew(SFSDSRunnersPage)
 				.Client(Client)
 				.IsActive_Lambda([this]() { return Screen == EScreen::Main && Page == EPage::Runners; })
-				.OnThisPc_Lambda([this]() { SettingsTab = 1; Go(EPage::Settings); })
 			]
 			+ SWidgetSwitcher::Slot()
 			[
@@ -744,16 +820,38 @@ TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
 						]
 					]
 				]
+				// Missions that are no event: they replace the event's.
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					.Visibility_Lambda([this]() { return bAutonomous && !bPractice ? EVisibility::Visible : EVisibility::Collapsed; })
+					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(3.f)
+					[
+						MakeChoice(LOCTEXT("MissionEvent", "The event"), [this]() { return Mission.IsEmpty(); }, [this]() { Mission.Reset(); })
+					]
+					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(3.f)
+					[
+						MakeChoice(LOCTEXT("MissionScruti", "Scruti"), [this]() { return Mission == TEXT("scruti"); },
+							[this]() { Mission = TEXT("scruti"); })
+					]
+					+ SHorizontalBox::Slot().FillWidth(1.4f).Padding(3.f)
+					[
+						MakeChoice(LOCTEXT("MissionControlOnly", "Benchmark control"), [this]() { return Mission == TEXT("benchmark_control"); },
+							[this]() { Mission = TEXT("benchmark_control"); })
+					]
+				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(3, 6, 3, 0)
 				[
 					SNew(STextBlock)
 					.Text_Lambda([this]()
 					{
 						return bAutonomous
-							? FText::Format(LOCTEXT("AutoHint",
+							? (Mission == TEXT("benchmark_control")
+								? LOCTEXT("ControlHint", "No pipeline: a driver that knows the true track follows it, and the control error is measured.")
+								: LOCTEXT("AutoHint",
 								"The DV pipeline drives. Start loads the track and starts the session through "
 								"Mission Control's backend, starting the Docker stack first if it isn't running. Esc during the run: stop "
-								"it or start again. ({0} opens the engineers' panel.)"), LauncherKey)
+								"it or start again."))
 							: bPractice ? LOCTEXT("ManualHintPractice", "You drive with the keyboard or a gamepad. Esc pauses. "
 								"Practice is for you; for the pipeline, pick an event.")
 							: LOCTEXT("ManualHint", "You drive with the keyboard or a gamepad. Esc pauses.");
@@ -772,6 +870,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildDrivePage()
 							R.bPractice = bPractice;
 							R.Laps = Event == EFSDSEventType::Trackdrive && !bPractice ? Laps : 1;
 							R.bAutonomous = bAutonomous;
+							R.Mission = bAutonomous && !bPractice ? Mission : FString();
 							R.bRecordBag = bAutonomous && bRecordBag;
 							R.Reference = bAutonomous && !Reference().IsEmpty() ? FCString::Atod(*Reference()) : 0.0;
 							OnDrive.ExecuteIfBound(R);
@@ -1089,7 +1188,6 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 	Row(LOCTEXT("KSteer", "A D  /  Left Right"), LOCTEXT("KSteerW", "Steer"));
 	Row(LOCTEXT("KBrake", "Space"), LOCTEXT("KBrakeW", "Brake"));
 	Row(LOCTEXT("KPause", "Esc"), LOCTEXT("KPauseW", "Pause the run"));
-	Row(LauncherKey, LOCTEXT("KPanelW", "Mission Control panel (for engineers)"));
 	Row(LOCTEXT("KPad", "Gamepad"), LOCTEXT("KPadW", "Right trigger throttle, left trigger brake, left stick steer"));
 
 	TSharedRef<SVerticalBox> Left = SNew(SVerticalBox)
@@ -1243,8 +1341,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 					}
 					FFSDSStackStarter::SaveRepoDir(Picked);
 					RepoShown = FFSDSStackStarter::FindComposeDir();
-					RepoNote = RepoShown == Picked ? FString()
-						: TEXT("Saved, but settings.json's MissionControl.ComposeDir or IFSSIM_ROOT points elsewhere and wins.");
+					RepoNote.Reset();
 					OnTracksChanged.ExecuteIfBound();   // its tracks
 				})
 				]
@@ -1367,100 +1464,6 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 				]
 			]
 		]
-#if PLATFORM_WINDOWS
-		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Runner", "RUNNER")) ]
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			FSDSUi::Text(TAttribute<FText>::CreateLambda([this]()
-				{
-					if (BenchPage.IsValid() && BenchPage->BenchwebLogin().IsEmpty())
-						return LOCTEXT("RunnerSignIn", "A runner takes jobs from the benchweb. Sign in with GitHub above to make this PC one.");
-					return FFSDSRunnerSetup::IsRunner() ? LOCTEXT("RunnerIs", "This PC is a runner: it takes jobs from the benchweb.")
-						: LOCTEXT("RunnerIsNot", "A runner takes jobs from the benchweb. This PC isn't one yet.");
-				}), 11)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
-		[
-			SNew(SHorizontalBox)
-			.Visibility_Lambda([this]() { return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)
-			[
-				FSDSUi::Text(LOCTEXT("RunnerWho", "Who can send jobs to this PC as a runner:"), 11)
-			]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
-			[
-				MakeChoice(LOCTEXT("RunnerOwner", "Only me"), []() { return !FFSDSRunnerSetup::Get().ForTeam(); },
-					[this]() { FFSDSRunnerSetup::Get().SetForTeam(Client, false); })
-			]
-			+ SHorizontalBox::Slot().AutoWidth()
-			[
-				MakeChoice(LOCTEXT("RunnerTeam", "The whole team"), []() { return FFSDSRunnerSetup::Get().ForTeam(); },
-					[this]() { FFSDSRunnerSetup::Get().SetForTeam(Client, true); })
-			]
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
-		[
-			SNew(SHorizontalBox)
-			.Visibility_Lambda([this]() { return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)
-			[
-				FSDSUi::Text(LOCTEXT("RunnerWhat", "What it does (click to turn on or off):"), 11)
-			]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
-			[
-				MakeChoice(LOCTEXT("JobBench", "Benchmarks"), []() { return FFSDSRunnerSetup::Get().Takes(0); },
-					[this]() { FFSDSRunnerSetup::Get().SetTakes(Client, 0, !FFSDSRunnerSetup::Get().Takes(0)); })
-			]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
-			[
-				MakeChoice(LOCTEXT("JobVhil", "VHIL suite"), []() { return FFSDSRunnerSetup::Get().Takes(1); },
-					[this]() { FFSDSRunnerSetup::Get().SetTakes(Client, 1, !FFSDSRunnerSetup::Get().Takes(1)); })
-			]
-			+ SHorizontalBox::Slot().AutoWidth()
-			[
-				MakeChoice(LOCTEXT("JobRelease", "Release builds"), []() { return FFSDSRunnerSetup::Get().Takes(2); },
-					[this]() { FFSDSRunnerSetup::Get().SetTakes(Client, 2, !FFSDSRunnerSetup::Get().Takes(2)); })
-			]
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-		[
-			SNew(STextBlock)
-			.Text_Lambda([]() { return FText::FromString(FFSDSRunnerSetup::IsRunner() ? FFSDSRunnerSetup::Get().NotReady() : FString()); })
-			.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
-			[
-				SNew(SBox).Visibility_Lambda([this]() { return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty() && !FFSDSRunnerSetup::IsRunner() && !FFSDSRunnerSetup::Get().IsBusy() ? EVisibility::Visible : EVisibility::Collapsed; })
-				[
-					FSDSUi::Button(LOCTEXT("MakeRunner", "Make this PC a runner"), FSDSUi::EKind::Plain, [this]() { FFSDSRunnerSetup::Get().Install(Client); })
-				]
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
-			[
-				SNew(SBox).Visibility_Lambda([this]() { return BenchPage.IsValid() && !BenchPage->BenchwebLogin().IsEmpty() && FFSDSRunnerSetup::IsRunner() && !FFSDSRunnerSetup::Get().IsBusy() ? EVisibility::Visible : EVisibility::Collapsed; })
-				[
-					FSDSUi::Button(LOCTEXT("RemoveRunner", "Remove runner"), FSDSUi::EKind::Plain, [this]() { FFSDSRunnerSetup::Get().Remove(Client); })
-				]
-			]
-			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text_Lambda([]() { return FText::FromString(FFSDSRunnerSetup::Get().Text()); })
-				.ColorAndOpacity_Lambda([]() { return FSlateColor(FFSDSRunnerSetup::Get().Failed() ? MenuUi::Bad : MenuUi::Ink); })
-				.Font(MenuUi::MenuFont(10)).AutoWrapText(true)
-			]
-		]
-#else
-		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Runner", "RUNNER")) ]
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			FSDSUi::Text(LOCTEXT("RunnerElsewhere",
-				"To make this PC a runner, or choose what its runner does, use the benchweb (Add a runner, and Runners)."), 11)
-		]
-#endif
 		;
 	TSharedRef<SVerticalBox> Rest = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight() [ MakeHeading(LOCTEXT("Controls", "CONTROLS")) ]
@@ -1486,7 +1489,7 @@ TSharedRef<SWidget> SFSDSMenu::BuildSettingsPage()
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
-				MakeChoice(LOCTEXT("TabAccount", "Benchweb and runner"), [this]() { return SettingsTab == 1; }, [this]() { SettingsTab = 1; })
+				MakeChoice(LOCTEXT("TabAccount", "Benchweb"), [this]() { return SettingsTab == 1; }, [this]() { SettingsTab = 1; })
 			]
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f)
@@ -1728,6 +1731,18 @@ TSharedRef<SWidget> SFSDSMenu::BuildRunBox()
 										})
 									]
 								]
+							]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+							[
+								SNew(STextBlock)
+								.Text_Lambda([this]()
+								{
+									TArray<FString> Parts;
+									for (const FString* Part : { &SimLine, &PipelineLine, &RecordingLine })
+										if (!Part->IsEmpty()) Parts.Add(*Part);
+									return FText::FromString(FString::Join(Parts, TEXT("  ·  ")));
+								})
+								.Font(MenuUi::MenuFont(10)).ColorAndOpacity(MenuUi::Muted).AutoWrapText(true)
 							]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
 							[
@@ -2124,7 +2139,7 @@ void SFSDSMenu::SaveLog()
 			M->LogNote = FString::Printf(TEXT("Couldn't save the log: %s"), R.Error.IsEmpty() ? TEXT("malformed reply") : *R.Error);
 			return;
 		}
-		// Where the panel saves it too: Documents/IFSSIM/SessionLogs.
+		// Documents/IFSSIM/SessionLogs.
 		FString Json;
 		const TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer =
 			TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&Json);

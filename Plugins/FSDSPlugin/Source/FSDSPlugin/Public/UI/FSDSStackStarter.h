@@ -10,19 +10,20 @@
  * Runs through the user's login shell on macOS/Linux, so `docker` and its
  * credential helpers resolve on the same PATH as in a terminal (an app
  * launched from Finder gets a bare PATH otherwise). Output is collected
- * from a pipe so the panel can show the last line.
+ * from a pipe so the menu can show the last line.
  */
 class FSDSPLUGIN_API FFSDSStackStarter
 {
 public:
 	~FFSDSStackStarter();
 
-	/** The folder holding docker-compose.yml: settings, then $IFSSIM_ROOT,
-	 *  then searched upward from the project, the settings file and the
-	 *  executable. Empty when none was found. */
+	/** The folder holding docker-compose.yml: the one chosen in the menu, then
+	 *  $IFSSIM_ROOT, then searched for (where the menu clones it, and upward
+	 *  from the project, the settings file and the executable). Empty when
+	 *  none was found. */
 	static FString FindComposeDir();
 
-	/** The command a person would type, for the panel's hint line. */
+	/** The command a person would type, for the menu's hint line. */
 	static FString CommandLine() { return TEXT("docker compose up -d"); }
 
 	/** `docker compose up -d`, then Extra (services, flags) when given. */

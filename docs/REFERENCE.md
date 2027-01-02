@@ -981,7 +981,6 @@ The `/api/event/start` flow drives the autonomy lifecycle through the typed two-
 | `/api/track/{name}/preview` | GET | Matplotlib PNG preview (base64) |
 | `/api/track/{name}/load` | POST | Load track into running simulation |
 | `/api/track/{name}` | DELETE | Delete track file |
-| `/api/track/generate` | POST | Generate random track via external generator |
 
 **Scoring:**
 

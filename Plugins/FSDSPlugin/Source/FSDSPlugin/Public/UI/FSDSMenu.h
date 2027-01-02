@@ -12,7 +12,6 @@ class FFSDSMissionControlClient;
 namespace FSDSTrackSpec { struct FEditorState; }
 class AFSDSVehiclePawn;
 class APlayerController;
-class FFSDSLauncher;
 class FFSDSStackStarter;
 class FFSDSRpcServer;
 class SFSDSMenu;
@@ -40,6 +39,9 @@ struct FFSDSDriveRequest
 	int32 Laps = 1;
 	bool bPractice = false;   // any track, no lap target, no results box
 	bool bAutonomous = false;
+	/** Autonomous: a Mission Control mission to run instead of the event's
+	 *  ("scruti", "benchmark_control"); empty for the event's own. */
+	FString Mission;
 	/** Autonomous: record a bag of the run (Mission Control's record_bag). */
 	bool bRecordBag = false;
 	/** Autonomous: the score's reference time T_best in seconds; 0 = none. */
@@ -89,7 +91,7 @@ public:
 	~FFSDSMenu();
 
 	void Init(UWorld* InWorld, AFSDSReferee* InReferee, AFSDSVehiclePawn* InPawn,
-		FFSDSRpcServer* InRpc, FFSDSLauncher* InLauncher);
+		FFSDSRpcServer* InRpc);
 	void Shutdown();
 
 	bool IsEnabled() const { return bEnabled; }
@@ -123,7 +125,7 @@ private:
 	void Drive(const FFSDSDriveRequest& Request);
 	/**
 	 * Start with the pipeline driving, all from the menu: through Mission
-	 * Control's backend, as the panel and the mission benchmark do. Stop
+	 * Control's backend, as the mission benchmark does. Stop
 	 * any session, load the picked track (cones, car on the start gate,
 	 * referee cleared), then start the event's mission; the menu shows each
 	 * step under Start and closes once the pipeline has the car.
@@ -238,7 +240,6 @@ private:
 	TWeakObjectPtr<AFSDSReferee> Referee;
 	TWeakObjectPtr<AFSDSVehiclePawn> Pawn;
 	FFSDSRpcServer* Rpc = nullptr;
-	FFSDSLauncher* Launcher = nullptr;
 
 	TSharedPtr<SFSDSMenu> Widget;
 	TSharedPtr<SWidget> Root;
@@ -308,6 +309,10 @@ private:
 
 	TSharedPtr<FFSDSStackStarter> Rebuilder;
 	TSharedPtr<FFSDSStackStarter> Warmer;
+	/** The track editor's "Start the Docker stack" (StartStack). */
+	TSharedPtr<FFSDSStackStarter> EditorStack;
+	/** Esc brought the menu up while the pipeline drives a session that isn't the menu's. */
+	bool bForeignSession = false;
 	/** 0: not starting the backend. */
 	double WarmSince = 0.0, WarmRetryAt = 0.0;
 	bool bWarmRunning = false, bWarmOpenedDocker = false, bCodeOffered = false;

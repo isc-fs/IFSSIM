@@ -498,8 +498,6 @@ private:
 	void OnBrakeInput(float Value);
 	void OnHandbrakePressed();
 	void OnHandbrakeReleased();
-	/** Opens/closes the in-game Mission Control panel (UI/FSDSLauncher.h). */
-	void OnToggleLauncher();
 	void OnToggleHud();
 	void OnMenuKey();
 

@@ -83,12 +83,12 @@ PIPELINE_CTL_FILE = "/pipeline_ctrl/enable"
 UE5_TRACKS_DIR = os.environ.get("UE5_TRACKS_DIR", TRACKS_DIR)
 
 # Insert TRACK_GEN_PATH into sys.path ONCE at module load (#327 B9).
-# Pre-#327 `track_generate` did `sys.path.insert(0, TRACK_GEN_PATH)`
+# Pre-#327 the random-track endpoint did `sys.path.insert(0, TRACK_GEN_PATH)`
 # every call without ever removing it — N-th call left N copies on
 # the path, and only the first one mattered because Python caches
 # imports after the first one. Doing this here means the cost is
 # paid once, the imports below resolve cleanly the first time, and
-# `track_generate` no longer mutates `sys.path`.
+# the endpoint no longer mutates `sys.path`.
 if TRACK_GEN_PATH not in sys.path:
     sys.path.insert(0, TRACK_GEN_PATH)
 
@@ -96,7 +96,7 @@ SIM_HOST = os.environ.get("IFSSIM_HOST", os.environ.get("SIM_HOST", "127.0.0.1")
 SIM_PORT = int(os.environ.get("IFSSIM_PORT", os.environ.get("SIM_PORT", "41451")))
 
 # Optional API key. When set, every mutating endpoint (sim control, event
-# control, RES, pipeline, track load/gen/delete) and the telemetry WS
+# control, RES, pipeline, track load/create/delete) and the telemetry WS
 # require a matching key. Read-only status endpoints stay open so a
 # monitor dashboard can attach without the key. When unset, the backend
 # logs a single warning and runs wide-open — fine for closed-network dev,
@@ -182,7 +182,7 @@ _session_starting = False
 # *compound* state.
 _state_lock = threading.Lock()
 
-# `track_generate` calls `os.chdir` (the third-party generator uses
+# The random-track generator calls `os.chdir` (the third-party generator uses
 # `__file__`-relative paths internally). chdir is process-global, so a
 # concurrent track-generate would clobber the other's CWD, and any
 # unrelated handler that runs in between would see the wrong CWD. The
@@ -1616,40 +1616,6 @@ def track_random_spec(params: TrackGenerate):
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=500)
 
-@app.post("/api/track/generate", dependencies=[Depends(require_api_key)])
-def track_generate(params: TrackGenerate):
-    try:
-        # Pre-#327 (B4) `params.name` was used directly as the
-        # destination filename stem — `name="../../etc/passwd"`
-        # would have written to TRACKS_DIR/../../etc/passwd.csv.
-        # `_validate_track_stem` rejects anything outside
-        # `[A-Za-z0-9._-]`. The auto-generated default is
-        # always-safe.
-        name_base = _validate_track_stem(params.name.strip()) if params.name.strip() else f"track_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-
-        tmp_dir, gen_file = _run_random_generator(params)
-
-        if os.path.exists(gen_file):
-            os.makedirs(TRACKS_DIR, exist_ok=True)
-            dest = os.path.join(TRACKS_DIR, f"{name_base}.csv")
-            shutil.move(gen_file, dest)
-            try:
-                shutil.rmtree(tmp_dir)
-            except Exception:
-                pass
-
-            cones = parse_track_csv(dest)
-            total = sum(len(v) for v in cones.values())
-            log_event("track_generate", f"Generated {name_base}.csv ({total} cones)")
-            return {"name": f"{name_base}.csv", "cones": total}
-
-        return JSONResponse({"error": "Generation failed"}, status_code=500)
-    except ImportError as e:
-        return JSONResponse({"error": f"Track generator not found: {e}"}, status_code=500)
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=500)
-
-
 # === Scoring ===
 
 @app.get("/api/scoring/summary")
@@ -1770,11 +1736,6 @@ def benchweb_runner_install():
 @app.delete("/api/bench/benchweb/runners/{rid}", dependencies=[Depends(require_api_key)])
 def benchweb_runner_remove(rid: int):
     return _benchweb_call(_benchweb.remove_runner, rid)
-
-
-@app.get("/api/bench/benchweb/runners/{rid}/settings")
-def benchweb_runner_settings(rid: int):
-    return _benchweb_call(_benchweb.runner_settings, rid)
 
 
 @app.post("/api/bench/benchweb/runners/{rid}/settings", dependencies=[Depends(require_api_key)])

@@ -187,6 +187,10 @@ The events:
 Match the track to the mission — Skidpad on an acceleration track
 won't end cleanly (no figure-8 to count laps on).
 
+With **Autonomous** picked, two missions that are no event can replace the
+event's: **Scruti** and **Benchmark control** (no pipeline: a driver that knows
+the true track follows it, and the control error is measured).
+
 ### Driving manually
 
 Pick **Manual (keyboard)** on the Drive page, then:
@@ -195,34 +199,27 @@ Pick **Manual (keyboard)** on the Drive page, then:
 - **A / D** — steer
 - **Space** — handbrake
 
-### From inside the sim
+### During a run
 
-Press **Tab** in the sim window to open the Mission Control panel. It uses
-the same backend as the menu, so both always show the same session:
+**Esc** opens the box over the run: **RES**, **Restart run**, **Main menu**
+(which stops the session), the pipeline view, and a line with the sim link, the
+pipeline and the recording. A session the menu didn't start (a script, the
+REST API) gets **RES** and **Stop the session** in the bar at the top instead.
+The session log and its export are under Jobs, **Drives and bags**.
 
-- load a track, pick a mission and laps, record a bag;
-- start and stop the session, reset the car, pause (not while the pipeline drives), RES;
-- see the backend, the sim link, the pipeline, RES and lap/DOO/OC.
+### Settings
 
-Stop and Reset ask for a second click.
-The car keeps its keys while the panel is open; Tab or Esc closes it.
-
-If the backend isn't running, the panel offers **Start stack**, which runs
-`docker compose up -d` in the repo (found by searching upward from the
-project; set `ComposeDir` if it isn't). The panel is off in headless runs
-and with `-NoLauncher`. The repo's `settings.json` ships with `"Panel": false`;
-set it to `true` to turn the panel on. The main menu is on, because the sim's
-updates are only reachable from it (Releases); set
-`"Menu": {"Enabled": false}` to open straight onto the car. Left out of
-`settings.json`, both are on. Settings, all optional:
+The menu finds the repo by itself; point it elsewhere with **Change...** under
+Settings, PIPELINE CODE. On a PC with no screen to do that on, set
+`IFSSIM_ROOT`. The main menu is on, because the sim's updates are only
+reachable from it (Releases); set `"Menu": {"Enabled": false}` in
+`settings.json` to open straight onto the car. The backend's address, both
+optional:
 
 ```json
 "MissionControl": {
   "Url": "http://127.0.0.1:8000",
-  "ApiKey": "",
-  "ComposeDir": "",
-  "Panel": true,
-  "Key": "Tab"
+  "ApiKey": ""
 }
 ```
 
