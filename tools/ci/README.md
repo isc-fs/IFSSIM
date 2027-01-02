@@ -46,17 +46,17 @@ $CI_HOME/
   ci-sim.owner                 marks a sim this check started (see sim_pr_check.sh)
 ```
 
-The engine (`UE5_ROOT`) and the shader cache can be anywhere.
+The engine (`UE_ROOT`) and the shader cache can be anywhere.
 
 ## Running the check on your machine
 
-You need Unreal Engine 5.8 built from source (`UE5_ROOT`), Docker, Git LFS
+You need Unreal Engine 5.8 built from source (`UE_ROOT`), Docker, Git LFS
 content in the checkout, and a few GB free. Use a checkout of the commit you
 want to check, with its submodules:
 
 ```bash
 export CI_HOME=$HOME/ifssim-ci
-export UE5_ROOT=$HOME/UnrealEngine
+export UE_ROOT=$HOME/UnrealEngine
 
 # 1. The sim: packages it once, then reuses it while Source/, Plugins/, Config/
 #    and Content/ (tracks aside) don't change.
@@ -106,7 +106,7 @@ sudo RUNNER_TOKEN=<token> tools/ci/setup_bench_host.sh runner
 ```
 
 Unreal Engine is built by hand (it needs an Epic-linked GitHub account) into
-`$CI_HOME/UE_5.8`, the `UE5_ROOT` the runner's `.env` names. The bench PC's rig
+`$CI_HOME/UE_5.8`, the `UE_ROOT` the runner's `.env` names. The bench PC's rig
 descriptor is `rigs/bench-pc.yaml`.
 
 The Actions runner here takes the PR sim checks. Benchmarks on the box, the

@@ -19,6 +19,12 @@ shipping pipeline, documentation.
   (`docker compose build --no-cache lichtblick && docker compose up -d --force-recreate lichtblick`), the old Flask
   track manager, the root `run_perception_benchmark.py` wrapper (run the one in `tools/sim_benchmark/`),
   `generate_report.py`, `tools/measure_gpu_lidar.sh` and `tools/archive/`.
+- **One engine variable, `UE_ROOT`:** every build and CI script reads it; `UE5_ROOT` is still accepted.
+- **`tools/list-bags.sh`:** run `tools/pull-bag.sh` with no name to list the bags.
+- **`tools/compose-up-and-watch.{sh,ps1}`:** START and Rebuild pipeline pick up edits (`docker compose watch` still
+  works by hand).
+- **Terminal keyboard teleop** (`teleop.sh`, `teleop_keyboard.py` in the stack image): drive with Manual (keyboard)
+  in the sim's menu.
 
 ### Changed
 

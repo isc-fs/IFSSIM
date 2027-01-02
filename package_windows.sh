@@ -30,7 +30,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL="*"
 
-UE_ROOT="${UE_ROOT:-/c/Program Files/Epic Games/UE_5.8}"
+UE_ROOT="${UE_ROOT:-${UE5_ROOT:-/c/Program Files/Epic Games/UE_5.8}}"
 RUN_UAT="$UE_ROOT/Engine/Build/BatchFiles/RunUAT.bat"
 
 # Convert a unix-style path to a native Windows path (C:/…) for the
