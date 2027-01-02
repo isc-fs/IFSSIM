@@ -27,7 +27,6 @@ outside `pipeline/` so it is not carried into the car submodule.
 - `slam_metrics.py` / `slam_report.py` — GT cone injection, trajectory and error plots.
 - `control_benchmark_node.py` — online GT control error harness.
 - `../track_driver.py` — GT pure-pursuit driver (uses `pipeline/control` Pure Pursuit).
-- `generate_report.py` — aggregates JSON/CSV outputs, optional HTML report.
 
 ## Reports
 
@@ -73,15 +72,9 @@ A report that fails is named in `reports.json` and in the job's log; it never fa
    - `python tools/sim_benchmark/capture_benchmark_bag.py --duration-s 90`
    - Pipeline must be running for `/testing_only/track`; `/odom` is optional (rebuilt offline from IMU/RPM)
 3. Run offline module benchmarks (auto re-exec in `ifssim-dv_pipeline_stack` when host has no ROS).
-   From the **repo root** (no `cd`):
+   Bag paths like `results/capture/...` are resolved under `tools/sim_benchmark/`:
 
-   ```bash
-   python run_perception_benchmark.py results/capture/<bag_name> --profile --profile-frames 80 --bev-samples 8
-   ```
-
-   Or from `tools/sim_benchmark/`:
-
-   - `python run_perception_benchmark.py results/capture/<bag_name>`
+   - `python tools/sim_benchmark/run_perception_benchmark.py results/capture/<bag_name> --profile --profile-frames 80 --bev-samples 8`
    - `python tools/sim_benchmark/run_slam_benchmark.py <bag_path>` → `results/slam/<strategy>_<ts>/report.html`
      (needs `/testing_only/track`, `/odom`, `/imu`; see capture notes below)
    - Onboard / car bags (no `/testing_only/*`):
@@ -132,7 +125,7 @@ A report that fails is named in `reports.json` and in the job's log; it never fa
    offset sits near 0.) Canonical run with profiling:
 
    ```bash
-   python run_perception_benchmark.py results/capture/<bag_name> \
+   python tools/sim_benchmark/run_perception_benchmark.py results/capture/<bag_name> \
      --profile --profile-frames 80 --bev-samples 8
    ```
 4. Run online control benchmark (CSV centerline or topic source):
@@ -152,9 +145,7 @@ A report that fails is named in `reports.json` and in the job's log; it never fa
    - **Pipeline profile** (optional): stage table, stacked bar chart, `profile.json` /
      `profile_stages.csv` via
      `python tools/sim_benchmark/run_perception_benchmark.py <bag> --profile --profile-frames 80`
-     (add `--ransac-ablation` for RANSAC subsample A/B). Older `report.html` files
-     without a profile section can be refreshed:
-     `python tools/sim_benchmark/generate_report.py`
+     (add `--ransac-ablation` for RANSAC subsample A/B).
 
    Bags recorded before `/testing_only/track` was added only get latency charts; re-capture to enable GT plots.
 
@@ -425,14 +416,11 @@ LattePanda and no HIL. The worker refreshes the checks every minute in
 
 ## Uploading to the team server
 
-Benchmarks don't upload anything themselves. Upload finished runs by hand with
-`bench-track sync` (in [IFS-DV-BENCHWEB](https://github.com/isc-fs/IFS-DV-BENCHWEB)), which sends every finished run the server does not
-have yet, once. The server and login come from `~/.config/ifssim-bench/tracking.env`.
-Setting up the server and a machine: IFS-DV-BENCHWEB's `DEPLOY.md`.
+Signed in to the benchweb from the sim, a local run uploads when it finishes (see
+[Running on the benchweb](#running-on-the-benchweb-the-benchmarks-pages-target)).
 
-Long benchmarks are meant to run on the bench PC's runner: a workflow there runs the same
-`run_spec.py` on a spec, launched from Mission Control or GitHub's Run workflow form (not
-built yet). Running them on your own machine works the same way.
+Long benchmarks are meant to run on a benchweb runner, launched from the sim's Benchmarks page or
+the benchweb. Running them on your own machine works the same way.
 
 ### SLAM benchmark bag topics
 
@@ -456,8 +444,6 @@ Perception (`/Conos_raw`) is **not** used by the SLAM benchmark; use `run_percep
 | `report.html` | Charts: EKF filter (full), IMU-only predict (minimal), SLAM, separate GT vs IMU-only trajectory, filter+SLAM trajectory, map match, worst moments |
 
 Re-run `run_slam_benchmark.py` on an existing bag to regenerate reports with `pose_steps.csv` (no re-capture needed).
-
-6. Optional: `python tools/sim_benchmark/generate_report.py` refreshes all `report.html` files and writes a top-level index.
 
 ## Running on the benchweb (the Benchmarks page's Target)
 

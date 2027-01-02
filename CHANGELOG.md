@@ -12,6 +12,14 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Removed
+
+- **Files that did something another way already does:** `start_session.sh` and `ros2/launch_bridge.sh` (use the sim's
+  menu), `package_windows.ps1` (use `package_windows.sh`), the two Lichtblick rebuild scripts
+  (`docker compose build --no-cache lichtblick && docker compose up -d --force-recreate lichtblick`), the old Flask
+  track manager, the root `run_perception_benchmark.py` wrapper (run the one in `tools/sim_benchmark/`),
+  `generate_report.py`, `tools/measure_gpu_lidar.sh` and `tools/archive/`.
+
 ### Changed
 
 - **Foxglove on a team job opens by itself:** on the Jobs page, *Foxglove* (web) or *Foxglove app* (desktop) opens it
