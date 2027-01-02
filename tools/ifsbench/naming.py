@@ -86,7 +86,7 @@ def options(spec: dict[str, Any]) -> dict[str, Any]:
         walk(b, name)
     if out.get("missions.settings.missions") == "all":  # the same as unset
         del out["missions.settings.missions"]
-    for k in ("sim_bag.bags", "sim_bag.only", "car_bag.bags"):  # one, or a list of one
+    for k in ("sim_bag.bags", "sim_bag.only", "car_bag.bags", "car_timing.bags"):  # one, or a list of one
         if k in out and not (k.endswith(".bags") and out[k] == "all"):
             out[k] = [str(x) for x in (out[k] if isinstance(out[k], list) else [out[k]])]
     return out
@@ -98,7 +98,7 @@ def _missions(o: dict[str, Any]) -> str:
 
 def _what(o: dict[str, Any]) -> tuple[str, set[str]]:
     """What runs, for a spec with no check, and the options that says already."""
-    parts, said = [], {"missions", "sim_bag", "sim_bag.only", "car_bag", "missions.settings.missions"}
+    parts, said = [], {"missions", "sim_bag", "sim_bag.only", "car_bag", "car_timing", "missions.settings.missions"}
     if "missions" in o:
         parts.append(_missions(o))
     if "sim_bag" in o:
@@ -114,6 +114,8 @@ def _what(o: dict[str, Any]) -> tuple[str, set[str]]:
             bag += " quick"
             said.add("car_bag.settings.max_frames")
         parts.append(bag)
+    if "car_timing" in o:
+        parts.append("timing")
     return " + ".join(parts) or "benchmark", said
 
 
@@ -132,12 +134,12 @@ def _unusual(o: dict[str, Any], base: dict[str, Any], said: set[str]) -> list[st
          else f"{len(tracks)} tracks" if tracks else "own tracks")
     only = o.get("sim_bag.only") or ["perception", "slam"]
     word("sim_bag.only", "+".join(only))
-    for name, what in (("sim_bag", "bags"), ("car_bag", "car bags")):
+    for name, what in (("sim_bag", "bags"), ("car_bag", "car bags"), ("car_timing", "car bags")):
         bags = o.get(f"{name}.bags")
         if bags == "all" or (isinstance(bags, list) and len(bags) > 1):
             word(f"{name}.bags", f"all {what}" if bags == "all" else f"{len(bags)} {what}")
         diff.discard(f"{name}.bags")
-    for k in ("missions.settings.repeats", "missions.repeats", "sim_bag.repeats", "car_bag.repeats"):
+    for k in ("missions.settings.repeats", "missions.repeats", "sim_bag.repeats", "car_bag.repeats", "car_timing.repeats"):
         word(k, f"x{o.get(k, 1)}")
     word("missions.settings.laps", f"{o.get('missions.settings.laps', 'own')} laps")
     word("missions.settings.start_noise", "varied start" if o.get("missions.settings.start_noise") else "fixed start")
