@@ -12,7 +12,6 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
-
 ### Removed
 
 - **Files that did something another way already does:** `start_session.sh` and `ros2/launch_bridge.sh` (use the sim's
@@ -26,7 +25,6 @@ shipping pipeline, documentation.
 - **Foxglove on a team job opens by itself:** on the Jobs page, *Foxglove* (web) or *Foxglove app* (desktop) opens it
   already connected to the running job, read-only. The local relay on `ws://localhost:8767`, its *Stop Foxglove*
   button and typing the address are gone. Needs the benchweb with one-click Foxglove.
-
 
 ### Fixed
 
@@ -53,7 +51,6 @@ shipping pipeline, documentation.
 - **Deleting a recorded bag on Linux** works: Mission Control's backend, which writes the bags as root, deletes them.
   Needs the backend rebuilt (Settings, Rebuild pipeline).
 
-
 ### Added
 
 - **More of the benchweb in the sim's menu:** **Runners**, **Reports**, **Presets**, **Season**, **Compare** and
@@ -70,7 +67,6 @@ shipping pipeline, documentation.
   `tools/sim_benchmark/cards.json`, which the benchweb reads too; signed in to the benchweb, a job's full results are
   the benchweb's plots and maps in one offline page (the run's results are sent to it to draw them, not stored).
 
-
 ### Changed
 
 - **Sim menu, redesigned as the benchweb:** a top bar with Launch, Jobs, Releases and Settings, in near black; the
@@ -78,7 +74,6 @@ shipping pipeline, documentation.
   waits, runs and finished, with each local job's answer, runs and log; Releases shows this build, the newest one, what
   changed and each release's zips. "Track editor" is now "Draw a track"; "Results" and "Bags" are one page, "Drives
   and bags". After a job launched from the menu, the menu comes back on Jobs.
-
 
 ### Fixed
 
@@ -88,13 +83,11 @@ shipping pipeline, documentation.
 - **Mission benchmark:** a second job on the same pipeline commit keeps its results in `<commit>-<batch>` instead of
   overwriting the first one's.
 
-
 ### Added
 
 - **A benchmark records which sim build it drove:** `manifest.json` `code.sim_build` has the source commit and dirty
   flag from the build's `build.json` (`tools/build_info.sh`), asked of the running sim (`getBuildInfo`). A build made
   before this, or without the file, is `"not recorded"`. Needs a new sim build made with the file written.
-
 
 ### Fixed
 
@@ -102,7 +95,6 @@ shipping pipeline, documentation.
   scrolls, so PIPELINE CODE is reachable in a small window; the Track editor's description sits under its title.
 - **Sim menu:** Benchmarks opens on Planning and control, which can be queued without a recorded bag; START and QUEUE
   are gold, so they no longer look disabled.
-
 
 ### Changed
 
@@ -112,7 +104,6 @@ shipping pipeline, documentation.
   names the job as the benchweb does and estimates the time on a runner. The pages share the team's fonts, green and
   gold (`UI/FSDSTheme.h`). Needs a new sim build and `docker compose up -d --build mission_control_backend`.
 
-
 ### Added
 
 - **Benchmark runs on the sim's Results page**, this PC's and yours on runners, each finished one with *Open results*.
@@ -121,17 +112,14 @@ shipping pipeline, documentation.
   (`docker compose up -d --build mission_control_backend`). `run_reports.py`'s page also works offline when the
   `plotly` package is installed.
 
-
 ### Changed
 
 - **Signed in to the benchweb, local benchmark runs are uploaded** when they finish, unless *Keep this one on my PC* is
   on; a run finished offline uploads once the benchweb can be reached. Uploads carry the reports.
 
-
 ### Fixed
 
 - **Local bag benchmarks can be uploaded to the benchweb** (only mission runs could).
-
 
 ### Fixed
 
@@ -143,7 +131,6 @@ shipping pipeline, documentation.
   retried once and the remaining runs carry on. The crashed attempt, bag and all, is kept in `results/sim_crashes/`.
 - **Recall beyond 20 m no longer decides any check** (sim bags only score cones up to 20 m), and "What got worse" and
   the season's trend count as reports the benchweb already makes.
-
 
 ### Added
 
@@ -181,7 +168,6 @@ shipping pipeline, documentation.
   Opening copies the track into `Content/tracks`, asking before it replaces a different one of that name. A benchweb job
   can then name the track. Needs the backend rebuilt and a benchweb with the library.
 
-
 ### Fixed
 
 - **The sim bag's SLAM check counted the car's first metres as SLAM's error.** It took the true pose where the IMU
@@ -203,7 +189,6 @@ shipping pipeline, documentation.
   turns round with it. Bags recorded before keep the old sign: the offline benchmarks detect it from the gyro and flip
   it; a bag played straight into the running pipeline is still flagged as slipping.
 
-
 ### Changed
 
 - **The "Before a merge" check says what it is**: for any part, a complete basic check of every mission once plus the bag
@@ -214,7 +199,6 @@ shipping pipeline, documentation.
 - **The pinned pipeline moves to IFS09-DV-PIPELINE `1a22b94`.** Cone detection is split into stages and removes the
   ground with `mrf` by default, and mission runs now measure the time from scan to steering command. The perception
   benchmark counts the points above ground again with the new detector.
-
 
 ### Added
 
@@ -257,7 +241,6 @@ shipping pipeline, documentation.
   at the end of each benchmark job. The first one, `perception-sanity`, draws the perception sanity scan:
   ground removal, clustering and the cone fits. Reports are listed in `bench.yaml`; a new one is one script.
 
-
 ### Changed
 
 - **The Linux build to download is less than half the size**: about 600 MB instead of 1.3 GB. The zip leaves out the
@@ -272,7 +255,6 @@ shipping pipeline, documentation.
   and when started by hand. Latest is asked for on the benchweb's Releases page (Dev build, a button per
   OS) or published by hand. Each build took the bench PC about an hour and downloaded the assets from Git
   LFS, whose monthly allowance the org shares, on every merge, including ones that only changed docs. (#988)
-
 
 ### Fixed
 
@@ -300,7 +282,6 @@ shipping pipeline, documentation.
   stage packages, the benchmark could not import it. It now runs on that layout and the earlier one, with the
   same numbers on the earlier one, and the report names the ground removal method the scan used (`mrf` is the
   new default). `--ransac-ablation` no longer hangs: it warmed up RANSAC with a single point.
-
 
 ### Added
 - **Foxglove on a running benchweb job from the Benchmarks page.** The Foxglove button on a running runner job makes the Mission Control backend serve `ws://localhost:8767` through the benchweb's relay (IFS-DV-BENCHWEB v0.3.0, runner agent 0.1.6 or newer); *Copy address* puts it on the clipboard for Foxglove or Lichtblick. `tools/ifsbench/` is re-vendored from v0.3.0 (ifsbench 0.1.2, adds `foxglove.py`).
@@ -383,7 +364,6 @@ shipping pipeline, documentation.
   and the Actions runner (checksum-checked, org-registered with only its own labels, as
   a service). Steps run on their own or again; `--dry-run` prints them. The bench PC's
   rig descriptor is `rigs/bench-pc.yaml`.
-
 
 ### Fixed
 - **Signing in to the benchweb from the Benchmarks page finishes.** The page polls every few seconds, faster than GitHub's 5 s device-flow interval, and GitHub answers `slow_down` to such a client even after the code is approved, so the sign-in stayed pending for ever. The backend now asks GitHub no faster than the interval (longer after a `slow_down`) and answers the page's polls in between itself.
@@ -471,7 +451,6 @@ shipping pipeline, documentation.
   has a `/tmp` of its own and mounts such a folder as an empty one: the stack
   built nothing and stopped with "package 'bringup' not found". The copy now
   sits next to the run's results.
-
 
 ### Changed
 - **Strut damping 0.7 and road level 4.5e-4, fitted together to the car.** Chaos caps the damping ratio at 1.0, so the 1.5 in `settings.json` was critical damping, and the body moved 1.3-2x the car at 9-12.5 m/s (2026-09-20 manual bag). A sweep of damping 1.0/0.7/0.5/0.35 and road level 1/2/3x gave 0.7 with twice the road: at 3-6 m/s within 10 % of the car on average, at 9-12.5 m/s 20-30 % above it (the sim's motion grows faster with speed than the car's, still open). Three times the road drove the car off the acceleration straight.
@@ -771,7 +750,6 @@ shipping pipeline, documentation.
   image's `colcon build` had no `CMAKE_BUILD_TYPE`, so CMake left
   optimization off for any package that didn't hardcode its own.
   Matches CI and `mission_control_backend`'s Dockerfile.
-
 
 ### Added
 
@@ -1076,7 +1054,6 @@ shipping pipeline, documentation.
   pipeline from
   [IFS09-DV-PIPELINE#14](https://github.com/isc-fs/IFS09-DV-PIPELINE/pull/14).
 
-
 ### Changed
 
 - **Unreal Engine 5.8.** The project, build and packaging scripts and setup
@@ -1140,7 +1117,6 @@ shipping pipeline, documentation.
   cache where they landed after the snap. Checked by
   `tools/smoke/test_start_pose.py` against a running sim. First C++ step
   of `docs/ENVIRONMENT_ROADMAP.md`.
-
 
 ### Fixed
 
@@ -1360,7 +1336,6 @@ runs a full trackdrive without a codepath workaround. FMU / Simulink
 plant integration continues on `dev-manual` and merges back to `dev`
 once the shadow-neutrality contract is honoured.
 
-
 ### Changed
 
 - **Default `Plant.Type` is now `chaos`.** `settings.json` shipped
@@ -1387,7 +1362,6 @@ once the shadow-neutrality contract is honoured.
   workaround. 1.0 does not mean the FMU migration is done — that
   is the arc from `dev-manual` to a future 2.0.
 
-
 ### Added
 
 - **One-command build from source** — `tools/build_sim.sh` (plus
@@ -1400,7 +1374,6 @@ once the shadow-neutrality contract is honoured.
   hardcoding it. `--check` runs the preflight and changes nothing.
   Written for contributors who have never used Unreal; the guide is
   `docs/BUILD_FROM_SOURCE.md`.
-
 
 ### Fixed
 
@@ -1431,7 +1404,6 @@ silently wrong since the project started.
 Two changes are breaking for anyone tracking `settings.json` or the
 repository layout: the autonomy pipeline is no longer in this repo, and
 `MaxSteerAngle` has changed.
-
 
 ### Added
 
@@ -1481,7 +1453,6 @@ repository layout: the autonomy pipeline is no longer in this repo, and
   Mission Control surface, and auto-derived `<name>_carparity` bags
   (LiDAR + IMU only) for replaying onto the car on stands.
 
-
 ### Changed
 
 - **Breaking — the autonomy pipeline is now a submodule.** Cone
@@ -1500,7 +1471,6 @@ repository layout: the autonomy pipeline is no longer in this repo, and
   Bags recorded before this need
   `--remap /lidar/Lidar1:=/lidar_points` on replay.
 - **UE sim time is the authoritative capture clock** end-to-end.
-
 
 ### Fixed
 
@@ -1545,7 +1515,6 @@ by building the plant seam rather than by anything failing loudly.
   `EndPlay`, since PIE restarts `BeginPlay` on a new pawn while the old
   one is still alive.
 
-
 ### Known limitations
 
 - **Chaos remains the default and the reference.** The FMU drives the
@@ -1580,7 +1549,6 @@ and eliminated the late-corner SLAM yaw-cascade pattern.
 Sim-side: documentation overhaul, GPL-3.0-or-later relicense, auto-
 pull bags onto the host on session-stop, and a `compose-watch`-based
 inner-loop for Python edits without rebuilding the image.
-
 
 ### Changed
 
@@ -1624,7 +1592,6 @@ inner-loop for Python edits without rebuilding the image.
   from the EKF P matrix), `odom→base_link` TF, lifecycle, QoS,
   frame names, and the `/odom_diag/yaw_residual_rad_s` +
   `/odom_diag/slip_flag` topics.
-
 
 ### Added
 
@@ -1742,7 +1709,6 @@ inner-loop for Python edits without rebuilding the image.
   ROS parameter. Composite wraps both into a single
   `ActuationCommand`-returning interface.
 
-
 ### Changed
 
 - **Project relicensed to GPL-3.0-or-later.** Top-level `LICENSE`
@@ -1781,7 +1747,6 @@ inner-loop for Python edits without rebuilding the image.
     repointed at the new doc names. Code comments in
     `docker/`, `pipeline/sim_supervisor/`, `ros2/src/ifssim_bridge/`
     also updated.
-
 
 ### Added (SLAM + EKF hardening, post-v0.1.0 9-state EKF)
 
@@ -1847,7 +1812,6 @@ rewrite. Each is a small change but they compose into the headline
   practical purposes by #555's Schmidt-Kalman partitioning but
   kept for the case where bias really does drift physically.
 
-
 ### Added (tooling)
 
 - **`tools/refresh-bridge.sh` stale-volume guard** (#548). The
@@ -1873,7 +1837,6 @@ rewrite. Each is a small change but they compose into the headline
   and `slam_debug` for diagnosing the yaw-integration and per-axis
   drift modes addressed by #555.
 
-
 ### Reverted
 
 - **`slam: two-phase rewrite (#530)` reverted in #531.** The
@@ -1886,7 +1849,6 @@ rewrite. Each is a small change but they compose into the headline
   `/odom` is healthy enough to validate the architecture in
   isolation.
 
-
 ### Fixed
 
 - **mc-backend: stream bag tarball to disk in auto-pull; fix UI
@@ -1895,7 +1857,6 @@ rewrite. Each is a small change but they compose into the headline
   a temp file with chunked extraction. UI badge for "Bag pulled
   to host" now reflects the actual extraction result instead of
   going stale on streaming failures.
-
 
 ### Planned for v0.1.3
 
@@ -1929,7 +1890,6 @@ Small follow-up to v0.1.0 covering one new operator-facing feature
 improvement (granular lifecycle progress for the StartMission action),
 and a meaningful Docker performance win on Windows + macOS hosts.
 
-
 ### Added
 
 - **Record bag on session start** (#486, closes #465). New "Record
@@ -1955,7 +1915,6 @@ and a meaningful Docker performance win on Windows + macOS hosts.
   "bringing up autonomy" wait. Pre-#489 the long
   cone_detection_node configure step (numba JIT, ~10-20 s) looked
   indistinguishable from a hang.
-
 
 ### Changed
 
@@ -2005,7 +1964,6 @@ and a meaningful Docker performance win on Windows + macOS hosts.
   a `colcon build` against the bind-mounted source on container
   start; not needed any more.
 
-
 ### Notes
 
 - The `random-track-generator` submodule must be initialised
@@ -2022,7 +1980,6 @@ and a meaningful Docker performance win on Windows + macOS hosts.
 
 ## [0.1.0] — 2026-05-14 (first release)
 
-
 ### Added
 
 - **/odom Phase 3 — steering_angle + brake_pressure filter inputs**
@@ -2038,7 +1995,6 @@ and a meaningful Docker performance win on Windows + macOS hosts.
   state: `/odom_diag/yaw_residual_rad_s`, `/odom_diag/slip_flag`,
   `/odom_diag/effective_alpha_vx`. 6 new unit tests covering yaw
   residual / brake α-scaling / reset semantics.
-
 
 ### Changed
 
@@ -2086,7 +2042,6 @@ and a meaningful Docker performance win on Windows + macOS hosts.
   formula `(2π · WheelRadius / GearRatio) / 60` from
   `docs/dv_pipeline_rebuild.md §3.5`. Both `OdometryFilter` and
   `cone_graph_slam_node`'s velocity prior share the constant.
-
 
 ### Added
 
@@ -2191,7 +2146,6 @@ Reader can think of v0.1.0 as "everything since the first commit of
 IFSSIM as a public project, up to 2026-05-14". Treating it as one
 release rather than splitting into 0.0.x increments keeps the SemVer
 history honest — the project hadn't been tagged before today.
-
 
 ### Added (scaffolded feature list)
 
@@ -2324,7 +2278,6 @@ that use case. See `docs/QUICKSTART.md` for first-run instructions.
 - **`docs/QUICKSTART.md`** — first-run instructions for someone who
   just wants to drive the sim.
 
-
 ### Known limitations
 
 These are documented because they're real and an operator should be
@@ -2353,7 +2306,6 @@ aware of them; none block first-release usage.
   standalone; the autonomy stack lives in a separate repository
   with its own release cadence and its own known issues
   (notably planner behaviour on tight turns, autonomy-side #180).
-
 
 ### Platform support
 
