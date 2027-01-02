@@ -14,6 +14,9 @@ shipping pipeline, documentation.
 
 ### Fixed
 
+- **The results' track map no longer shows the path over cones it cleared:** a mission benchmark reads the car's
+  position every 0.1 s (was 1 s after the first minute), the map keeps a point every 0.5 m or so (was 600 per run),
+  and draws cones at their real size with a thin path.
 - **Local benchmarks after a drive or a bag replay** no longer fail with "another pipeline stack is running": as a
   runner's job, a queued local benchmark stops the sim's own stack and starts it again after, also when it fails or is
   cancelled. A spec with `replace_stack: false` still refuses.

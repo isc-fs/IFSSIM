@@ -132,3 +132,12 @@ def test_chart_library(tmp_path, monkeypatch, installed):
     text = rf.local_page(tmp_path, [tmp_path / "r"]).read_text()
     assert "https://x/y.png" not in text
     assert (f"<script>{installed}</script>" in text) if installed else (rf.PLOTLY_SRI in text)
+
+
+def test_the_path_is_thinned_by_distance():
+    # 10 m sampled every 0.1 m, then standing still: a point each 0.5 m, and the end
+    got = run_page._thin([[i / 10, 0.0] for i in range(101)] + [[10.0, 0.0]] * 50)
+    assert got[0] == [0.0, 0.0] and got[-1] == [10.0, 0.0] and len(got) <= 23
+    assert max(b[0] - a[0] for a, b in zip(got, got[1:])) <= 0.61
+    long = run_page._thin([[float(i), 0.0] for i in range(20000)])
+    assert len(long) == run_page.MAX_PATH_POINTS + 1 and long[-1] == [19999.0, 0.0]

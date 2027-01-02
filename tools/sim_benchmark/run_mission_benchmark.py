@@ -12,7 +12,7 @@ For each mission, track and repeat (in that order), one run:
   5. follow the referee (``/api/event/state``) until it says finished, the car goes to AS Emergency, or the timeout;
   6. write the run: ``<results>/mission/<mission>_<track>/<code>/seed<k>/`` with ``manifest.json``
      (code, scenario, referee state), ``results.json`` (race metrics), ``laps.csv``,
-     ``events.csv``, a coarse ``telemetry.csv`` (the layout bench-view's Sim pages read) and
+     ``events.csv``, ``telemetry.csv`` (the layout bench-view's Sim pages read) and
      ``cones.csv`` (the track's cones, in telemetry's frame).
 
 WHERE THE PIPELINE RUNS (``--pipeline-on``):
@@ -110,6 +110,9 @@ POLL_S = 1.0
 SET_OFF_MPS = 0.5
 FINE_POLL_S = 0.2
 FINE_POLL_FOR_S = 60.0
+# The car's position is read this often between those polls, for telemetry.csv's path: 1 m at 10 m/s
+# (1 s polls cut the corners, and the map showed the path over cones). The sim answers it off the game thread.
+SAMPLE_S = 0.1
 # FS-Rules T14.9 AS state bytes on /assi/state, and the pipeline's /dv/status
 # DV_EMERGENCY (mission_control.interface_contract). Mission Control reports
 # both in /api/event/state as as_state / dv_status.
@@ -1281,11 +1284,9 @@ def run_one(
     def elapsed() -> float:
         return time.monotonic() - t0 if sim0 is None else sim_now - sim0
 
-    while elapsed() < limit and time.monotonic() - t0 < limit * WALL_BACKSTOP:
-        state = mc.get("/api/event/state") or {}
-        # a dead sim leaves a reply without the referee's data, or with it zeroed: keep the last
-        if "laps" in state and (state["laps"] or not ref.get("laps")):
-            ref = state
+    def sample() -> float:
+        """The car now, into telemetry; the seconds into the run it was read."""
+        nonlocal set_off
         st = mc.get("/api/vehicle/state") or {}
         t = time.monotonic() - t0
         if st:
@@ -1301,6 +1302,14 @@ def run_one(
             )
         if set_off is None and isinstance(st.get("speed"), (int, float)) and st["speed"] > SET_OFF_MPS:
             set_off = t
+        return t
+
+    while elapsed() < limit and time.monotonic() - t0 < limit * WALL_BACKSTOP:
+        state = mc.get("/api/event/state") or {}
+        # a dead sim leaves a reply without the referee's data, or with it zeroed: keep the last
+        if "laps" in state and (state["laps"] or not ref.get("laps")):
+            ref = state
+        t = sample()
         laps, need = (
             int(ref.get("laps") or 0),
             max(1, int(ref.get("required_laps") or m["laps"])),
@@ -1329,7 +1338,11 @@ def run_one(
             )
             break
         fine = set_off is None or t - set_off < FINE_POLL_FOR_S
-        time.sleep(min(poll_s, FINE_POLL_S) if fine else poll_s)
+        wake = time.monotonic() + (min(poll_s, FINE_POLL_S) if fine else poll_s)
+        while (left := wake - time.monotonic()) > SAMPLE_S:
+            time.sleep(SAMPLE_S)
+            sample()
+        time.sleep(max(0.0, left))
         t_sim = None if sim0 is None else sim.sim_time()  # no answer: the clock holds
         # also with no clock to miss: an older build, or one that died just before it was first read
         if t_sim is None and (gone := sim_gone(sim)):

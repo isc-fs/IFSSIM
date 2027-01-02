@@ -15,6 +15,7 @@ import argparse
 import base64
 import csv
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,8 @@ from launch import localq as lq  # noqa: E402
 from reports import format as rf  # noqa: E402
 
 PAGE = "results.html"
-MAX_PATH_POINTS = 600
+PATH_STEP_M = 0.5  # a point of the path is kept this far from the last one kept
+MAX_PATH_POINTS = 6000
 MAX_PICTURE = 2 * 1024 * 1024
 
 
@@ -53,11 +55,22 @@ def _points(path: Path, keys: tuple[str, ...]) -> list[list[float]]:
     return out
 
 
+def _thin(points: list[list[float]]) -> list[list[float]]:
+    """The path for the map: spaced by distance, so corners keep their shape however long the run."""
+    kept = points[:1]
+    for p in points[1:]:
+        if math.dist(p, kept[-1]) >= PATH_STEP_M:
+            kept.append(p)
+    if len(kept) > MAX_PATH_POINTS:
+        step = len(kept) / MAX_PATH_POINTS
+        kept = [kept[int(i * step)] for i in range(MAX_PATH_POINTS)]
+    if points and points[-1] != kept[-1]:
+        kept.append(points[-1])
+    return [[round(x, 2), round(y, 2)] for x, y in kept]
+
+
 def _map(folder: Path, label: str) -> dict[str, Any]:
-    path = _points(folder / "telemetry.csv", ("x", "y"))
-    if len(path) > MAX_PATH_POINTS:
-        step = len(path) / MAX_PATH_POINTS
-        path = [path[int(i * step)] for i in range(MAX_PATH_POINTS)] + [path[-1]]
+    path = _thin(_points(folder / "telemetry.csv", ("x", "y")))
     pictures = []
     for p in sorted(folder.rglob("*")):
         if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".svg") and p.is_file() and p.stat().st_size <= MAX_PICTURE:
