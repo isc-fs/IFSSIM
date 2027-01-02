@@ -501,7 +501,7 @@ void SFSDSJobsPage::OpenFoxglove(const FString& Id, bool bDesktop)
 			}
 			else
 			{
-				// The link holds the job's ticket: opened, never shown or logged.
+				// The link holds the job's ticket: don't show or log it (LaunchURL logs it on Windows, not in Shipping).
 				FPlatformProcess::LaunchURL(*Link, nullptr, nullptr);
 				Self->Note = TEXT("Foxglove opened. It connects once the job's pipeline is up.");
 			}
@@ -534,7 +534,7 @@ TSharedRef<SWidget> SFSDSJobsPage::CancelButton(const FString& Id)
 TSharedRef<SWidget> SFSDSJobsPage::JobActions(const FJob& J)
 {
 	TSharedRef<SWrapBox> Out = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f));
-	const FString Id = J.Id, Enc = FFSDSMissionControlClient::EncodeSegment(J.Id);
+	const FString Id = J.Id;
 	if (J.bOnlyTeam) return Out;
 	if (J.State == TEXT("running") && J.Target == TEXT("runner"))
 	{
