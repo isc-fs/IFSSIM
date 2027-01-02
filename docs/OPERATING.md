@@ -33,11 +33,11 @@ the recreate: drop them with
 
 ### Mission Control edits
 
-For backend or frontend changes:
+For backend changes:
 
 ```bash
-docker compose build mission_control_backend mission_control_frontend
-docker compose up -d --force-recreate mission_control_backend mission_control_frontend
+docker compose build mission_control_backend
+docker compose up -d --force-recreate mission_control_backend
 ```
 
 ### UE 5 plugin edits
@@ -197,15 +197,14 @@ Pick **Manual (keyboard)** on the Drive page, then:
 
 ### From inside the sim
 
-Press **Tab** in the sim window to open the Mission Control panel. It does
-what the web UI does, through the same backend, so both always show the
-same session:
+Press **Tab** in the sim window to open the Mission Control panel. It uses
+the same backend as the menu, so both always show the same session:
 
 - load a track, pick a mission and laps, record a bag;
 - start and stop the session, reset the car, pause (not while the pipeline drives), RES;
 - see the backend, the sim link, the pipeline, RES and lap/DOO/OC.
 
-Stop and Reset ask for a second click, as the web UI asks for a confirm.
+Stop and Reset ask for a second click.
 The car keeps its keys while the panel is open; Tab or Esc closes it.
 
 If the backend isn't running, the panel offers **Start stack**, which runs
@@ -299,12 +298,6 @@ tracks but don't close it. The root-cause work is tracked at
 [#447](https://github.com/isc-fs/IFSSIM/issues/447) and
 [#485](https://github.com/isc-fs/IFSSIM/issues/485).
 
-### Mission Control session log stops updating mid-session
-
-WebSocket dropped. Refresh the browser tab; the log will resume
-streaming live state from `/api/referee/state` and you won't lose
-the session itself (the autonomy keeps running).
-
 ### `Stop Session` doesn't react immediately
 
 Stop Session cancels the active `RuntimeControl` goal on
@@ -373,7 +366,6 @@ docker compose down && docker compose up -d
 
 | Port | Service | Notes |
 |---|---|---|
-| 3000 | Mission Control frontend | Web UI |
 | 8000 | Mission Control backend | REST + WebSocket |
 | 8080 | Lichtblick | Web 3D viz |
 | 8765 | foxglove_bridge | WS for native Foxglove / Lichtblick desktop |

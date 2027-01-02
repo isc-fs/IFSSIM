@@ -16,7 +16,7 @@ body:
       label: What happened?
       description: One paragraph. What did you observe vs what you expected.
       placeholder: |
-        Loaded skidpad, started the session — Mission Control hung at "Stopping pipeline…" after I clicked Stop. The sim window kept rendering but the WS dashboard froze.
+        Loaded skidpad, started the session — the menu hung at "Stopping pipeline…" after I clicked Stop. The sim window kept rendering.
     validations:
       required: true
 
@@ -29,7 +29,7 @@ body:
         1. `./package_mac.sh` (cook clean)
         2. `./tools/refresh-bridge.sh`
         3. `open Saved/StagedBuilds/Mac/IFSSIM-Mac-Shipping.app`
-        4. In Mission Control, load `skidpad.csv`, click Start Session
+        4. In the sim's menu, pick Skidpad and `skidpad.csv`, press START
         5. Wait 6 seconds
         6. Click Stop Session
         7. UI hangs
@@ -67,7 +67,6 @@ body:
       options:
         - UE5 plugin / sim
         - ROS 2 bridge
-        - Mission Control (frontend)
         - Mission Control (backend)
         - Track system / cones
         - Shipping pipeline (package_*.sh / .ps1)

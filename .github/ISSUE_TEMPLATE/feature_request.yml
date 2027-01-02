@@ -45,7 +45,6 @@ body:
         - Sensors (LiDAR / IMU / GPS / GSS / camera / new sensor)
         - Vehicle / physics
         - ROS 2 bridge
-        - Mission Control (frontend)
         - Mission Control (backend / scoring / referee)
         - Track system
         - Shipping pipeline / CI

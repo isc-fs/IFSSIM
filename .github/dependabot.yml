@@ -20,28 +20,6 @@ version: 2
 
 updates:
   # ---------------------------------------------------------------
-  # Mission Control frontend (Vite + React 19 + TypeScript).
-  # Group minor/patch updates into a single PR so reviewers don't
-  # see five "bump @types/react" PRs every week. Major updates land
-  # one-per-PR — those genuinely warrant individual review.
-  # ---------------------------------------------------------------
-  - package-ecosystem: "npm"
-    directory: "/tools/mission_control/frontend"
-    target-branch: "dev"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    open-pull-requests-limit: 5
-    labels:
-      - "deps"
-      - "frontend"
-    groups:
-      frontend-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  # ---------------------------------------------------------------
   # Mission Control backend (FastAPI + uvicorn + scoring + matplotlib).
   # ---------------------------------------------------------------
   - package-ecosystem: "pip"

@@ -34,7 +34,7 @@ venv/
 __pycache__/
 *.pyc
 
-# Frontend build / dev-server caches (Mission Control is Vite)
+# Node installs and build output (left over in older clones)
 node_modules/
 .vite/
 dist/

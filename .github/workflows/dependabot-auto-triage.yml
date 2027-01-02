@@ -31,7 +31,7 @@ name: Dependabot auto-triage
 #
 #   • Gate on major-vs-minor bumps. The repo has been treating all
 #     green Dependabot PRs as safe-to-merge in practice; if a major
-#     version is ABI-incompatible, CI catches it (frontend tsc errors,
+#     version is ABI-incompatible, CI catches it (bridge build errors,
 #     backend pytest failures, etc.) and the "any check FAIL → close"
 #     branch fires. The closed PR is also the signal that a major
 #     bump needs manual review — Dependabot will keep re-opening it

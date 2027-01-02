@@ -47,10 +47,9 @@ calls ``cone_detection``). Needs ``--stack own`` on the bench PC, and a pipeline
 
 The sim and Mission Control must already be up: the sim on ``--sim`` (default 127.0.0.1:41451;
 from WSL in its default NAT mode, where 127.0.0.1 isn't Windows, WSL's gateway, which is),
-Mission Control on ``--mc-url`` (default http://127.0.0.1:3000, ``--mc-key`` if it has an API key):
-the UI's address, whose ``/api`` reaches the backend on every OS (its own port 8000 is not
-published on Docker Desktop for Windows). This script itself needs no ROS: it's HTTP, the sim's
-line protocol and ``docker``.
+Mission Control's backend on ``--mc-url`` (default http://127.0.0.1:8000, ``--mc-key`` if it has an
+API key; Docker Desktop publishes that port only with host networking enabled). This script itself
+needs no ROS: it's HTTP, the sim's line protocol and ``docker``.
 
 Progress (mission, track, lap) goes to ``$BENCH_PROGRESS_FILE`` when the launcher's worker sets it.
 
@@ -118,9 +117,8 @@ SAMPLE_S = 0.1
 # both in /api/event/state as as_state / dv_status.
 AS_EMERGENCY, AS_DRIVING = 1, 3
 DV_EMERGENCY = 5
-# the UI; see the docstring. $IFSSIM_MC_URL names the backend directly (http://127.0.0.1:8000)
-# where the UI's container isn't up.
-MC_URL = os.environ.get("IFSSIM_MC_URL", "http://127.0.0.1:3000")
+# Mission Control's backend. $IFSSIM_MC_URL names another one.
+MC_URL = os.environ.get("IFSSIM_MC_URL", "http://127.0.0.1:8000")
 # timeout_s counts SIM time when the sim reports it (getSimStatus "sim_time"): a slow
 # sim (an editor build at 15 fps runs at 0.25x real time) must not fail a run it would
 # finish. This many times timeout_s of real time still ends the run, in case the sim
@@ -1921,7 +1919,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--mc-url",
         default=MC_URL,
-        help="Mission Control: its UI's address, whose /api reaches the backend",
+        help="Mission Control's backend address",
     )
     ap.add_argument("--mc-key", help="Mission Control's API key (default $MC_API_KEY)")
     ap.add_argument(

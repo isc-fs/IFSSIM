@@ -23,7 +23,7 @@ doesn't make obvious.
 
 ## Checklist
 
-- [ ] CI gate is green (Bridge build / Frontend / Backend / Tracks all passing)
+- [ ] CI gate is green (Bridge build / Backend / Tracks all passing)
 - [ ] PR targets `dev`, not `main`
 - [ ] If user-visible: a one-liner is added under `## [Unreleased]` in `CHANGELOG.md`
 - [ ] If touching `Plugins/`, `Config/`, `Content/`, `IFSSIM.uproject`, or `package_*.{sh,ps1}`: I cooked locally and the staged sim runs (UE5 dev side has no GitHub-hosted CI gate)

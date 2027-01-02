@@ -26,7 +26,7 @@ def test_local_launch_queues_the_spec_and_says_when_no_worker_runs_it(results):
     assert j["id"] == out["id"] and j["state"] == "queued"
     assert j["requested_by"] == "Alberto-cd" and j["trigger"] == "mission_control"
     assert j["name"] == "accel"
-    # the mission benchmark is pointed at this backend, not the web UI's :3000
+    # the mission benchmark is pointed at this backend
     assert j["spec"]["benchmarks"]["missions"]["settings"] == {
         "missions": "acceleration",
         "mc_url": "http://127.0.0.1:8000",

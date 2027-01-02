@@ -4,7 +4,7 @@ End-to-end overview of the autonomy stack: from raw LiDAR/IMU coming out of UE5 
 
 For sim-side topics (sensors, vehicle physics, RPC) see [`REFERENCE.md`](REFERENCE.md). For container layout and how to launch the stack see [`SETUP.md`](SETUP.md) (first-time) and [`OPERATING.md`](OPERATING.md) (daily ops).
 
-The DV pipeline (perception, SLAM, path planning, control, mission management) lives in a separate repo and is attached here as a submodule. The point of the split is that **the same code runs on the real car and in sim** — IFSSIM owns everything that fakes the real-car environment for it (sim, sim ↔ ROS bridge, Mission Control web, visualisation, Docker glue), and the autonomy submodule sees the same ROS interface either way. This is the central organising principle of the architecture and shows up in every section below.
+The DV pipeline (perception, SLAM, path planning, control, mission management) lives in a separate repo and is attached here as a submodule. The point of the split is that **the same code runs on the real car and in sim** — IFSSIM owns everything that fakes the real-car environment for it (sim, sim ↔ ROS bridge, Mission Control backend, visualisation, Docker glue), and the autonomy submodule sees the same ROS interface either way. This is the central organising principle of the architecture and shows up in every section below.
 
 ## Component ownership
 
@@ -12,7 +12,7 @@ The DV pipeline (perception, SLAM, path planning, control, mission management) l
 |---|---|---|
 | Sim (UE5 + FSDSPlugin) | IFSSIM | this repo, `Plugins/FSDSPlugin/` |
 | Sim ↔ ROS bridge | IFSSIM | this repo, `ros2/src/ifssim_bridge/` |
-| Mission Control web (frontend + backend) | IFSSIM | this repo, `tools/mission_control/` |
+| Mission Control backend | IFSSIM | this repo, `tools/mission_control/` |
 | Visualisation (Lichtblick + layouts) | IFSSIM | this repo, `lichtblick/`, container `lichtblick` |
 | Mission management (`sim_supervisor`, `mission_control`, `mode_manager`, `node_base`) | DV pipeline | submodule |
 | Autonomy lifecycle nodes (`cone_detection`, `slam`, `path_planning`, `control`, `odometry_filter_node`) | DV pipeline | submodule |
@@ -57,11 +57,10 @@ flowchart TB
     end
     class bridge bridge
 
-    subgraph MCWeb["🐳 mission_control_(frontend|backend) — owned by this repo"]
-        mc_frontend["<b>frontend</b> (React)"]
+    subgraph MC["🐳 mission_control_backend — owned by this repo"]
         mc_backend["<b>backend</b> (FastAPI)"]
     end
-    class mc_frontend,mc_backend mc
+    class mc_backend mc
 
     subgraph VizContainer["🐳 lichtblick — owned by this repo"]
         fox["<b>foxglove_bridge</b><br/>ws://:8765"]
@@ -146,9 +145,8 @@ flowchart TB
     bridge -- "JSON-RPC :41451<br/>(throttle/regen/steer + EBS<br/>+ loadTrack/setMode/...)" --> plugin
 
     %% =====================================================================
-    %% MISSION CONTROL WEB ↔ MISSION MANAGEMENT
+    %% MISSION CONTROL ↔ MISSION MANAGEMENT
     %% =====================================================================
-    mc_frontend -- "REST" --> mc_backend
     mc_backend -- "<b>SetMission [Action]</b><br/>Phase 1 — prepare/configure<br/>(rclpy client)" --> mcn
     mc_backend -- "<b>RuntimeControl [Action]</b><br/>Phase 2 — activate+run<br/>(rclpy client)" --> mcn
     mc_backend -- "JSON-RPC<br/>(track load, sim pause, RES)" --> bridge
@@ -166,7 +164,7 @@ flowchart TB
 
 Solid arrows are ROS topics, RPC, or Action exchanges; dashed arrows are TF, services, or visualisation side-channels. Bidirectional `<-->` arrows represent ROS Actions (request + heartbeats + result).
 
-Colour key: blue = sim, purple = bridge, orange = Mission Control web, magenta = mission management ROS nodes, green = autonomy lifecycle nodes, grey = infrastructure / viz.
+Colour key: blue = sim, purple = bridge, orange = Mission Control, magenta = mission management ROS nodes, green = autonomy lifecycle nodes, grey = infrastructure / viz.
 
 ## The integration contract
 
@@ -211,7 +209,7 @@ These topics live inside the autonomy submodule and exist to drive the RuntimeCo
 
 ### Runtime action protocol (client → mission_control_node)
 
-The control loop is a two-phase ROS Action protocol, both served by `mission_control_node`. The client is `mission_control_backend` (web UI) or `supervisor_cli` (terminal); the supervisor passively relays runtime feedback to the bridge.
+The control loop is a two-phase ROS Action protocol, both served by `mission_control_node`. The client is `mission_control_backend` or `supervisor_cli` (terminal); the supervisor passively relays runtime feedback to the bridge.
 
 **Phase 1 — `SetMission` (prepare).** Client sends an `int32 mission_id` from `MODE_REGISTRY` (1=trackdrive, 2=autocross, 3=accel, 4=skidpad, 5=scruti, 0=tear down). `mission_control_node` resolves the registry entry and calls `mode_manager.activate_mode(mission=<name>, activate=false)`. For each `(node, behavior)` tuple in registry order, `mode_manager` calls the node's `~/setup` service with `(mode_name, behavior)` then drives the `configure` transition. The `~/setup` call is what tells each `BaseLifecycleNode` which strategy to instantiate inside `on_configure` (`control_node` picks `pure_pursuit` vs `stanley`; `slam_node` / `path_planning_node` pick their mission-specific tunings).
 
@@ -225,11 +223,11 @@ If the operator changes the mission during this window (e.g. switches accel → 
 - `emergency` — latched `/ctrl/emergency` (`std_msgs/Bool`) from `control_node` (any node detecting an unrecoverable state would publish here).
 - `finished` — latched `/slam/finished` (`std_msgs/Bool`) from `slam_node` (e.g. on big-orange detection past the lap-min-distance gate).
 
-`sim_supervisor_node` subscribes to the `RuntimeControl` feedback topic (`/mission_control_node/runtime_control/_action/feedback`) and republishes each frame onto `/fsds/control_command` for the bridge to forward to FSDS, latching `/signal/ebs` on the rising edge of `Feedback.emergency`. The action terminates with `outcome="finished"` / `"emergency"` / `"cancelled"` / `"error"`; the cancelled path runs when the operator presses Stop Session in Mission Control (the web backend cancels the `RuntimeControl` goal and the backend's `/api/pipeline/stop` issues `SetMission(mission_id=0)` to tear down). On the real car, the same actions run between `mission_control_node` and the physical uDV via microROS over USB CDC, and `sim_supervisor_node` doesn't run.
+`sim_supervisor_node` subscribes to the `RuntimeControl` feedback topic (`/mission_control_node/runtime_control/_action/feedback`) and republishes each frame onto `/fsds/control_command` for the bridge to forward to FSDS, latching `/signal/ebs` on the rising edge of `Feedback.emergency`. The action terminates with `outcome="finished"` / `"emergency"` / `"cancelled"` / `"error"`; the cancelled path runs when the operator presses Stop Session in Mission Control (the backend cancels the `RuntimeControl` goal and the backend's `/api/pipeline/stop` issues `SetMission(mission_id=0)` to tear down). On the real car, the same actions run between `mission_control_node` and the physical uDV via microROS over USB CDC, and `sim_supervisor_node` doesn't run.
 
 ### Manual mission control: `supervisor_cli`
 
-`pipeline/sim_supervisor/sim_supervisor/supervisor_cli.py` is a terminal client that mirrors the web backend's two-phase flow, useful for autonomy bring-up without Mission Control (e.g. while developing a new mission/behavior):
+`pipeline/sim_supervisor/sim_supervisor/supervisor_cli.py` is a terminal client that mirrors the backend's two-phase flow, useful for autonomy bring-up without Mission Control (e.g. while developing a new mission/behavior):
 
 ```bash
 ros2 run sim_supervisor supervisor_cli set_mission 1          # prepare trackdrive
@@ -238,9 +236,9 @@ ros2 run sim_supervisor supervisor_cli run --wait 1           # set_mission + st
 ros2 run sim_supervisor supervisor_cli set_mission 0          # tear down
 ```
 
-`set_mission` is the `SetMission` action client; `start_mission` is the `RuntimeControl` action client. The CLI is the canonical way to reproduce the production lifecycle from a shell — replays a session-startup bug without needing the web stack up.
+`set_mission` is the `SetMission` action client; `start_mission` is the `RuntimeControl` action client. The CLI is the canonical way to reproduce the production lifecycle from a shell — replays a session-startup bug without needing the backend up.
 
-### Mission-control-web → mission management
+### Mission Control → mission management
 
 The Mission Control FastAPI backend is an `rclpy` Action client against `mission_control_node` for the lifecycle, plus a JSON-RPC client against the bridge for sim-side actions:
 
@@ -253,7 +251,7 @@ The Mission Control FastAPI backend is an `rclpy` Action client against `mission
 
 Bridge JSON-RPC (track load, sim pause/resume, sim-side RES, sensor probe) stays on the IFSSIM side. Sim-only commands belong on the IFSSIM side; mission state belongs on the submodule side via `mission_control_node`.
 
-**Lifecycle orchestration mechanism.** The submodule's nodes start in the standard ROS 2 `unconfigured` lifecycle state — `docker compose up` brings the autonomy launch up (via the `bringup` package — `sim_pipeline.launch.py` includes the autonomy nodes + `mode_manager` + `mission_control_node` + the sim-only `sim_supervisor_node`), no flag-file watcher, no `subprocess.Popen` from the backend. `mission_control_backend` never spawns or kills processes; all transitions are driven by `SetMission` / `RuntimeControl` Action calls into `mission_control_node`, which fans out `~/setup` + `change_state` services through `mode_manager_node` to each `BaseLifecycleNode`. This mirrors how the real car works (processes always running under systemd-equivalent; the physical uDV — a microROS endpoint over USB CDC — opens the same actions against `mission_control_node` over the USB transport that the web backend uses over loopback in sim). Stopping a session is `deactivate` + `cleanup`, not `kill`.
+**Lifecycle orchestration mechanism.** The submodule's nodes start in the standard ROS 2 `unconfigured` lifecycle state — `docker compose up` brings the autonomy launch up (via the `bringup` package — `sim_pipeline.launch.py` includes the autonomy nodes + `mode_manager` + `mission_control_node` + the sim-only `sim_supervisor_node`), no flag-file watcher, no `subprocess.Popen` from the backend. `mission_control_backend` never spawns or kills processes; all transitions are driven by `SetMission` / `RuntimeControl` Action calls into `mission_control_node`, which fans out `~/setup` + `change_state` services through `mode_manager_node` to each `BaseLifecycleNode`. This mirrors how the real car works (processes always running under systemd-equivalent; the physical uDV — a microROS endpoint over USB CDC — opens the same actions against `mission_control_node` over the USB transport that the backend uses over loopback in sim). Stopping a session is `deactivate` + `cleanup`, not `kill`.
 
 ## TF tree
 

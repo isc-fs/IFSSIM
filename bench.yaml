@@ -432,4 +432,4 @@ benchmarks:
       mc_url:
         type: string
         flag: --mc-url
-        help: "Mission Control's address. Empty: http://127.0.0.1:3000; queued from Mission Control, its backend on :8000"
+        help: "Mission Control's address. Empty: http://127.0.0.1:8000"

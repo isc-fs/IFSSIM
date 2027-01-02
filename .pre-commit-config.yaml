@@ -60,24 +60,8 @@ repos:
       - id: ruff-format
         files: '^(tools/|tests/)'
 
-  # ---------------------------------------------------------------
-  # Frontend — local mirror of the CI lint job. We use a `local`
-  # repo so pre-commit invokes the project's own ESLint installed
-  # via package-lock.json (matches CI exactly), rather than a
-  # separately versioned ESLint that might disagree.
-  # ---------------------------------------------------------------
   - repo: local
     hooks:
-      - id: eslint-frontend
-        name: ESLint (Mission Control frontend)
-        language: system
-        entry: bash -c 'cd tools/mission_control/frontend && npx --no-install eslint "$@"' --
-        files: '^tools/mission_control/frontend/src/.*\.(ts|tsx|js|jsx)$'
-        # Skip if frontend deps haven't been installed — pre-commit
-        # shouldn't fail just because someone's never run npm ci yet.
-        # The CI gate catches it on push.
-        require_serial: true
-
       - id: track-csv-validator
         name: Track CSV validator
         language: system

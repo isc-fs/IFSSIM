@@ -103,10 +103,10 @@ SIM_PORT = int(os.environ.get("IFSSIM_PORT", os.environ.get("SIM_PORT", "41451")
 # not for track day on untrusted wifi.
 MC_API_KEY = os.environ.get("IFSSIM_MC_API_KEY", "").strip()
 
-# CORS origins. Comma-separated list; default restricts to the frontend's
-# docker-compose-published address. Use the old wildcard `*` explicitly
+# CORS origins. Comma-separated list; default restricts to the backend's
+# own address. Use the old wildcard `*` explicitly
 # if an external tool needs it — never silently anymore.
-_DEFAULT_CORS = "http://localhost:3000,http://127.0.0.1:3000"
+_DEFAULT_CORS = "http://localhost:8000,http://127.0.0.1:8000"
 MC_CORS_ORIGINS = [o.strip() for o in
     os.environ.get("IFSSIM_MC_CORS_ORIGINS", _DEFAULT_CORS).split(",")
     if o.strip()]

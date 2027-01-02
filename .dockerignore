@@ -72,10 +72,9 @@ Plugins/*/Saved
 *.swp
 *~
 
-# ---- Node / frontend ----
-# mc_frontend's Dockerfile installs node_modules INSIDE the image
-# from package.json — host node_modules is wasted context. Same for
-# any random-track-generator dev installs.
+# ---- Node ----
+# Host node_modules is wasted context (random-track-generator dev
+# installs, leftovers in older clones).
 node_modules
 npm-debug.log
 .next

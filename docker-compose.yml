@@ -388,12 +388,8 @@ services:
     # client (ros_bridge.py) lives on the same DDS domain as
     # sim_supervisor_node and reaches it directly. Side effects:
     #   • `ports:` is ignored under host networking; backend listens
-    #     on host port 8000 directly. The frontend's nginx now
-    #     proxies to its network's gateway on port 8000 instead of
-    #     the compose-network DNS name (mc-backend.envsh). On Docker
-    #     Desktop for Windows that port is not published on the
-    #     Windows host itself: reach the API through the frontend,
-    #     http://127.0.0.1:3000/api/.
+    #     on host port 8000 directly. Docker Desktop reaches it from
+    #     Windows / Mac only with "Enable host networking" ticked.
     #   • extra_hosts still writes /etc/hosts under host networking:
     #     it is what makes IFSSIM_HOST's default (host.docker.internal)
     #     resolve on Linux, as on dv_pipeline_stack. Without it the
@@ -435,7 +431,7 @@ services:
       # before `docker compose up` to require X-API-Key on mutating
       # endpoints and the telemetry WebSocket.
       - IFSSIM_MC_API_KEY=${IFSSIM_MC_API_KEY:-}
-      - IFSSIM_MC_CORS_ORIGINS=${IFSSIM_MC_CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      - IFSSIM_MC_CORS_ORIGINS=${IFSSIM_MC_CORS_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
       # #498 — auto-pull bag to host on session stop. When true the
       # mc_backend StopBag handler shells out to `docker cp` to copy
       # the bag from the dv_pipeline_stack container's `/bags` volume
@@ -573,28 +569,6 @@ services:
     # foxglove_bridge already does on the same host network.
     ports:
       - "0.0.0.0:8080:8080"
-    restart: unless-stopped
-
-  # Mission Control frontend — React/Tailwind dashboard
-  mission_control_frontend:
-    build:
-      context: .
-      dockerfile: docker/mission_control_frontend/Dockerfile
-    ports:
-      - "127.0.0.1:3000:80"
-    # Backend is on host networking now; nginx proxies to this
-    # network's gateway on port 8000 instead of the compose DNS name:
-    # the host on Linux, Docker's Linux VM on Docker Desktop, which is
-    # where host-network containers listen. host.docker.internal is the
-    # Windows host on Docker Desktop for Windows, where that port isn't
-    # published (the "disconnected" UI). See mc-backend.envsh;
-    # extra_hosts is only its fallback, when no gateway is found.
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    depends_on:
-      - mission_control_backend
-    mem_limit: 64m
-    memswap_limit: 64m
     restart: unless-stopped
 
 
