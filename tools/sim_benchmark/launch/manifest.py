@@ -1,8 +1,7 @@
 """The manifest: what ``run_spec.py`` can launch (``bench.yaml`` at the repository root).
 
-Brought over from IFS-DV-BENCHWEB's launcher (``bench_tracking/launch``), whose
-queue and worker are frozen: here a spec runs on this checkout, from the command
-line, the bench PC's workflow or Mission Control. The manifest says:
+A spec runs on this checkout, from the command line, the benchweb's runner agent
+or Mission Control. The manifest says:
 
 * where results go, where the preset specs are, which folders hold bags;
 * which repositories a spec's ``code:`` can pin (the repo itself, submodules);
@@ -135,7 +134,7 @@ class ReportDef:
 @dataclass(frozen=True)
 class CheckDef:
     """What a launch starts from: a run spec (``spec``, or ``preset`` by name), the metrics that
-    decide it (names; IFS-DV-BENCHWEB's metrics.yaml defines them) and its reports."""
+    decide it (names; IFS-DV-BENCHWEB's benchweb/metrics.yaml defines them) and its reports."""
 
     name: str
     title: str

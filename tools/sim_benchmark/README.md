@@ -200,9 +200,8 @@ results/sim_bag/<bag>_<ts>/
   session is then marked `partial`.
 - It refuses a bag with no `/testing_only/track` and `/testing_only/odom`: that is a bag from
   the car, which has no ground truth.
-- When a tracking server is configured, the session is uploaded once, at the end (the two
-  benchmarks do not upload on their own). `bench-view` shows it as one report under
-  **Simulator bag benchmarks** ([IFS-DV-BENCHWEB](https://github.com/isc-fs/IFS-DV-BENCHWEB)).
+- The script itself uploads nothing. To get the session to the benchweb, launch it from the sim's
+  Benchmarks page (see [Uploading to the team server](#uploading-to-the-team-server)).
 
 ## Which code produced a run
 
@@ -273,7 +272,7 @@ a container can reach the sim there.
 
 Each run is a folder under `results/mission/<mission>_<track>/<commit>/seed<k>/` (`manifest.json`
 with the referee state, `results.json`, `laps.csv`, `events.csv` (a `dnf` row, and one `doo` row per cone hit: `key=value` detail, `t` in sim seconds), a coarse `telemetry.csv`), the
-layout the tracker's simulator pages read.
+files `results.html` takes its numbers and maps from.
 
 Each run is also recorded: `bag/` in its folder has every topic the metrics of a driving check need (time per stage,
 SLAM, odometry, planning, control and the sim's truth; `BAG_TOPICS` in `run_mission_benchmark.py`) and no point

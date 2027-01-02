@@ -49,7 +49,7 @@ from typing import Any
 
 SCHEMA = 1
 ENV_DIR = "IFSSIM_PROVENANCE_DIR"
-# the run spec bench-run launched this with (a JSON file); copied into the run as spec.json
+# the run spec run_spec.py launched this with (a JSON file); copied into the run as spec.json
 ENV_SPEC = "BENCH_SPEC"
 SPEC_FILE = "spec.json"
 FILE = "provenance.json"
