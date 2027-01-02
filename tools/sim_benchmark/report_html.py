@@ -266,32 +266,3 @@ def write_run_report(
     out.write_text(html, encoding="utf-8")
     summary["report"] = str(out)
     return out
-
-
-def render_index_html(rows: list[dict[str, Any]], results_root: Path) -> str:
-    sections = []
-    for r in rows:
-        module = r.get("module", "unknown")
-        run_dir = Path(r["report"]).parent if r.get("report") else None
-        csv_path = resolve_csv_path(r.get("csv"), results_root, run_dir)
-        sections.append(
-            f"<section style='margin-bottom:2rem;padding-bottom:1rem;border-bottom:1px solid #ddd'>"
-            f"<h2>{module} — {r.get('strategy', 'n/a')}</h2>"
-            f"{_stats_grid(r)}"
-            f"{_render_charts_for_module(module, csv_path)}"
-            f"</section>"
-        )
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>IFSSIM Sim Benchmark Report</title>
-  <style>{_PAGE_STYLE}</style>
-</head>
-<body>
-  <h1>IFSSIM Sim Benchmark Report</h1>
-  <p class="subtitle">{len(rows)} run(s)</p>
-  {"".join(sections)}
-</body>
-</html>
-"""
