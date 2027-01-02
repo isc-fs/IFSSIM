@@ -545,8 +545,8 @@ def render_perception_html(summary: dict[str, Any], run_dir: Path) -> str:
     elif summary.get("gt_hfov_deg") is None or summary.get("gt_scan_period_ms") is None:
         warn = (
             "<div class='warn'><strong>This run predates GT alignment fixes.</strong> "
-            "Re-run <code>run_perception_benchmark.py</code> on the bag (not only "
-            "<code>generate_report.py</code>). New reports use end-of-scan GT odom "
+            "Re-run <code>run_perception_benchmark.py</code> on the bag. "
+            "New reports use end-of-scan GT odom "
             "(LiDAR motion), ±60° FOV, and 0.5 m blind-spot gate.</div>"
         )
     else:
