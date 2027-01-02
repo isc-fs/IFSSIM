@@ -11,9 +11,9 @@ on the bag and puts both results in one folder:
         perception/base_<ts>/   the perception benchmark's usual output (report.html, ...)
         slam/<strategy>_<ts>/   the SLAM benchmark's usual output
 
-Each benchmark still writes its own ``report.html``. Once uploaded
-(``bench-track sync``, in IFS-DV-BENCHWEB), ``bench-view`` shows the session as
-one report under "Simulator bag benchmarks".
+Each benchmark still writes its own ``report.html``. The reports of ``run_reports.py``
+(made by the benchweb's runner and for a local run's ``results.html``) are beside it,
+not instead of it: they don't have all its numbers.
 
     python tools/sim_benchmark/run_sim_bag_benchmark.py results/capture/<bag>
     python tools/sim_benchmark/run_sim_bag_benchmark.py <bag> --only slam --motion-model imu

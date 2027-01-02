@@ -12,7 +12,7 @@ For each mission, track and repeat (in that order), one run:
   5. follow the referee (``/api/event/state``) until it says finished, the car goes to AS Emergency, or the timeout;
   6. write the run: ``<results>/mission/<mission>_<track>/<code>/seed<k>/`` with ``manifest.json``
      (code, scenario, referee state), ``results.json`` (race metrics), ``laps.csv``,
-     ``events.csv``, ``telemetry.csv`` (the layout bench-view's Sim pages read) and
+     ``events.csv``, ``telemetry.csv`` (results.html draws its maps from these) and
      ``cones.csv`` (the track's cones, in telemetry's frame).
 
 WHERE THE PIPELINE RUNS (``--pipeline-on``):

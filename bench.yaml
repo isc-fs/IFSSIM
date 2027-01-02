@@ -1,11 +1,11 @@
-# What the benchmark launcher (bench-run, and later the web page and the
-# central machine) can run in this repository. The launcher reads only this
+# What the benchmark launcher (run_spec.py, and through it the sim's Benchmarks
+# page and the benchweb) can run in this repository. The launcher reads only this
 # file, so it doesn't depend on how the benchmarks are laid out here.
-# Format: bench_tracking/launch/manifest.py in IFS-DV-BENCHWEB (the launcher's repository)
+# Format: tools/sim_benchmark/launch/manifest.py
 # Run specs: tools/sim_benchmark/specs/ and docs/history/2026-09-28_benchmark-launcher-design.md
 schema: 1
 
-results: tools/sim_benchmark/results # where runs are written; bench-track sync reads it
+results: tools/sim_benchmark/results # where runs are written
 presets: tools/sim_benchmark/specs # starting points for a spec
 
 repos: # what a spec's `code:` can pin; `default` is where the web form starts
@@ -50,8 +50,7 @@ image:
   build: [docker, build, -f, docker/dv_pipeline_stack/Dockerfile, -t, "{tag}", .]
 
 bags:
-  # Folders of bag directories. capture_benchmark_bag.py records here; the
-  # central machine points this at its own bag folder (bench-worker --bags).
+  # Folders of bag directories. capture_benchmark_bag.py records here.
   simulator: tools/sim_benchmark/results/capture
   # Bags recorded on the real car (no ground truth), apart from the simulator's: sim_bag needs ground truth
   # and `bags: all` there must not pick these up. Each is a folder with its .mcap and metadata.yaml.
@@ -109,7 +108,7 @@ reports:
 # Checks: a launch starts from one (plan "Benchweb v1", tab "Checks and reports"). Each is the run spec
 # (`spec`, or `preset`: a file of `presets`), the metrics that decide it and the reports that explain
 # it. `run_spec.py --print-schema` exports them as x-checks. Metrics are names only: unit, direction
-# and tolerance have one definition each, in IFS-DV-BENCHWEB's bench_tracking/metrics.yaml. A metric a
+# and tolerance have one definition each, in IFS-DV-BENCHWEB's benchweb/metrics.yaml. A metric a
 # run doesn't have shows as "not measured". The bag of a check is picked at launch.
 checks:
   perception:

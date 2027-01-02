@@ -6,7 +6,7 @@ parameter name to value::
     {"cone_detection": {"residual_gate_mse": 0.05},
      "slam_node": {"motion_model": "imu"}}
 
-``bench-run`` writes it from the ``pipeline:`` section of a run spec
+``run_spec.py`` writes it from the ``pipeline:`` section of a run spec
 (``bench.yaml`` at the repo root lists which benchmark takes which component).
 Each benchmark applies the sections it uses and rejects the rest, so a typo
 fails the run before it starts instead of silently measuring the defaults:
