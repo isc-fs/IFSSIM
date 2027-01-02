@@ -160,7 +160,7 @@ _SESSION_LOG_MAX = 5000
 session_log: deque = deque(maxlen=_SESSION_LOG_MAX)
 res_active = False
 home_pose = {"x": 0.0, "y": 0.0, "z": 0.3, "qw": 1.0, "qx": 0.0, "qy": 0.0, "qz": 0.0}  # ENU spawn pose
-_home_pose_captured = False  # set once we snapshot the pawn's map placement (or user pins a home)
+_home_pose_captured = False  # set once we snapshot the pawn's map placement
 _sim_was_connected = False   # tracks connect/disconnect transitions so we re-capture after a UE5 restart
 # Idempotency guard for `event_start`. Pre-#327 a double-click on
 # Start Session would block 4.5 s on `_state_lock`, then immediately
@@ -577,20 +577,6 @@ def event_state():
     except Exception:
         pass
     return state
-
-@app.post("/api/event/set", dependencies=[Depends(require_api_key)])
-def event_set(setup: EventSetup):
-    global current_event
-    spec = _resolve_mission_spec(setup)
-    sim_event = spec.sim_event_type
-    try:
-        result = sim.set_event(sim_event, setup.num_laps)
-    except Exception as e:
-        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
-    current_event = sim_event
-    _save_state({"event": current_event})
-    log_event("event_set", f"{spec.name} / {sim_event} ({setup.num_laps} laps)")
-    return result
 
 @app.post("/api/event/start", dependencies=[Depends(require_api_key)])
 def event_start(setup: EventSetup):
@@ -1084,69 +1070,6 @@ def res_status():
 
 # === Pipeline ===
 
-@app.post("/api/pipeline/start", dependencies=[Depends(require_api_key)])
-def pipeline_start():
-    """Bring the autonomy pipeline to `active` via StartMission.
-
-    Calls sim_supervisor_node.StartMission with the current event's
-    mission. The supervisor relays to mission_control_node, which
-    calls mode_manager.activate_mode, which fans out change_state
-    across every autonomy LifecycleNode. Blocks until the supervisor
-    reports ready/failed (typically 10–25 s, dominated by Numba JIT
-    in cone_detection_node's on_configure).
-
-    Mode_manager's _drive_transition is idempotent post-#379 — calling
-    /api/pipeline/start when autonomy is already active is a no-op
-    that returns success immediately.
-
-    Mission selection: derived from `current_event` via
-    ``mission_catalog.mission_for_sim_event``.
-
-    Pre-#381 a flag-file fallback existed for envs without rclpy;
-    that path was retired alongside entrypoint.sh's polling loop.
-    """
-    if not _ros_bridge_available:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "ros_bridge not initialised — autonomy bring-up requires "
-                "the StartMission action chain (the flag-file path was "
-                "retired in #381)"
-            ),
-        )
-
-    with _state_lock:
-        event_snap = current_event
-    mission = _missions.mission_for_sim_event(event_snap)
-    spec = _missions.get_mission(mission)
-    if spec is None or spec.kind != "pipeline":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"pipeline start not valid for mission {mission!r}",
-        )
-
-    log_event(
-        "pipeline",
-        f"SetMission(mission={mission!r}) — prepare only (10–25 s)",
-    )
-    outcome = RosBridge.get().set_mission(mission)
-
-    if not outcome.success:
-        log_event("pipeline", f"SetMission failed: {outcome.message}")
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=outcome.message,
-        )
-
-    log_event("pipeline", f"SetMission ready (mission={mission!r})")
-    return {
-        "ok": True,
-        "pipeline": "started",
-        "mission": mission,
-        "via": "ros_action",
-        "message": outcome.message,
-    }
-
 # Car copies being made on demand (the sim's Bags page): bag name -> state,
 # "making" until done, then "done" or "error: ...". Under _car_parity_lock.
 _car_parity_jobs: dict = {}
@@ -1577,31 +1500,6 @@ def track_load(name: str, body: Optional[TrackLoadBody] = None):
                       f"autonomy teardown failed (track loaded anyway): {ex}")
     return {"result": result, "track": name, "event_type": event_type, "source": source, "sha256": sha}
 
-
-@app.post("/api/vehicle/capture_home", dependencies=[Depends(require_api_key)])
-def capture_home():
-    """Capture current vehicle pose as the home/reset position."""
-    global home_pose, _home_pose_captured
-    pose = sim.get_vehicle_pose()
-    if not pose:
-        return JSONResponse({"ok": False, "error": "sim not connected"}, status_code=503)
-    new_home = {
-        "x": pose.get("x", 0.0),
-        "y": pose.get("y", 0.0),
-        "z": 0.3,
-        "qw": pose.get("qw", 1.0),
-        "qx": pose.get("qx", 0.0),
-        "qy": pose.get("qy", 0.0),
-        "qz": pose.get("qz", 0.0),
-    }
-    # Atomic publish under `_home_lock` (#327 B5). Pre-fix this did
-    # the dict assignment and flag write lock-free, so a concurrent
-    # `_ensure_home_pose_captured` could see the dict half-updated.
-    with _home_lock:
-        home_pose = new_home
-        _home_pose_captured = True
-        snapshot = dict(home_pose)
-    return {"ok": True, "home_pose": snapshot}
 
 @app.delete("/api/track/{name}", dependencies=[Depends(require_api_key)])
 def track_delete(name: str):
@@ -2352,7 +2250,7 @@ def generate_track_plot(cones):
 # Whether the rclpy-backed RosBridge initialised successfully. The
 # backend tolerates a missing rclpy install (e.g. when running unit
 # tests outside Docker) by gracefully falling back to the legacy
-# flag-file-driven /api/pipeline/start path. In production
+# flag-file path. In production
 # (mission_control_backend container, ROS 2 base image) this should
 # always be True.
 _ros_bridge_available = False
@@ -2366,17 +2264,15 @@ def startup():
     print(f"Tracks: {TRACKS_DIR}")
     print(f"Docs: http://localhost:8000/docs")
 
-    # Spin up the rclpy bridge so /api/pipeline/start can call
-    # sim_supervisor_node.StartMission. Failure is non-fatal — we
-    # log and fall back to the flag-file path in pipeline_start().
+    # Spin up the rclpy bridge so event start/stop can drive the
+    # mission actions. Failure is non-fatal — we log it.
     try:
         RosBridge.start()
         _ros_bridge_available = True
         print("ros_bridge: ready (StartMission action client active)")
     except Exception as ex:
         _ros_bridge_available = False
-        print(f"ros_bridge: NOT available ({ex.__class__.__name__}: {ex}); "
-              "/api/pipeline/start will use the legacy flag-file path")
+        print(f"ros_bridge: NOT available ({ex.__class__.__name__}: {ex})")
 
     # local benchmark runs waiting for the benchweb to be reachable
     _benchweb.start_retries()

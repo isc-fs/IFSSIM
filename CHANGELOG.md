@@ -14,6 +14,8 @@ shipping pipeline, documentation.
 
 ### Removed
 
+- **Unused Mission Control endpoints** `POST /api/event/set`, `/api/pipeline/start`
+  and `/api/vehicle/capture_home`. Start a session with `POST /api/event/start`.
 - **Files that did something another way already does:** `start_session.sh` and `ros2/launch_bridge.sh` (use the sim's
   menu), `package_windows.ps1` (use `package_windows.sh`), the two Lichtblick rebuild scripts
   (`docker compose build --no-cache lichtblick && docker compose up -d --force-recreate lichtblick`), the old Flask

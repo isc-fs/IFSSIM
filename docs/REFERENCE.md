@@ -955,7 +955,6 @@ The frontend stores the key in `localStorage` under `mc_api_key`; on the first 4
 | Endpoint | Method | Description |
 |---|---|---|
 | `/api/event/state` | GET | Full referee state |
-| `/api/event/set` | POST | Set event type and lap count |
 | `/api/event/start` | POST | Start a session — drives the two-phase mission protocol (`SetMission` → `RuntimeControl`) on `mission_control_node`. Refuses with HTTP 400 if no track loaded (cones=0). |
 | `/api/pipeline/stop` | POST | Stop the autonomy pipeline — cancels the active `RuntimeControl` and issues `SetMission(mission_id=0)` to tear down. |
 
