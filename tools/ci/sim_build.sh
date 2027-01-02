@@ -12,7 +12,7 @@
 # Content/tracks), so track edits never need a new build.
 #
 # Env:
-#   UE5_ROOT  the engine (required to package)
+#   UE_ROOT   the engine (required to package; UE5_ROOT is still accepted)
 #   STAGE     where a new build is staged (required)
 #   CI_HOME   the box's CI folder (default /build/ifssim-ci)
 #   SHARED    the shared builds (default $CI_HOME/builds)
@@ -51,8 +51,9 @@ package() {
   local info
   info="$(tools/build_info.sh)" || info=""
   rm -f "$STAGE/Linux/build.json"
+  local UE_ROOT="${UE_ROOT:-${UE5_ROOT:?set UE_ROOT}}"
   # Lowest CPU priority: the build shares the box with Flamenco renders.
-  nice -n 19 "$UE5_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
+  nice -n 19 "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
     -project="$PWD/IFSSIM.uproject" -platform=Linux \
     -configuration=Development -clientconfig=Development \
     -build -cook -iterate -stage -pak -iostore -compressed -noeditor \

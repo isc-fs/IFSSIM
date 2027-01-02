@@ -300,7 +300,6 @@ done
 if [ -n "$UE_FOUND" ]; then
     ok "Unreal Engine — $UE_FOUND"
     export UE_ROOT="$UE_FOUND"
-    export UE5_ROOT="$UE_FOUND"     # package_linux.sh reads this name
 else
     bad "Unreal Engine $WANT_UE not found"
     info "Looked in:"

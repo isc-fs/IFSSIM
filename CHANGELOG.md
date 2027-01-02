@@ -12,6 +12,15 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Removed
+
+- **One engine variable, `UE_ROOT`:** every build and CI script reads it; `UE5_ROOT` is still accepted.
+- **`tools/list-bags.sh`:** run `tools/pull-bag.sh` with no name to list the bags.
+- **`tools/compose-up-and-watch.{sh,ps1}`:** START and Rebuild pipeline pick up edits (`docker compose watch` still
+  works by hand).
+- **Terminal keyboard teleop** (`teleop.sh`, `teleop_keyboard.py` in the stack image): drive with Manual (keyboard)
+  in the sim's menu.
+
 ### Fixed
 
 - **The results' track map no longer shows the path over cones it cleared:** a mission benchmark reads the car's

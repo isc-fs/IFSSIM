@@ -117,7 +117,7 @@ jobs:
     env:
       # CI's own copy of the box's engine, owned by the runner's user: a build
       # writes into the engine tree, and the box's own engine stays read-only.
-      UE5_ROOT: /build/ifssim-ci/UE_5.8
+      UE_ROOT: /build/ifssim-ci/UE_5.8
       STAGE: ${{ github.workspace }}/Saved/StagedBuildsCI
       COMPOSE_PROJECT_NAME: ifssim-ci
       DV_IMAGE: ifssim-ci-dv_pipeline_stack:latest

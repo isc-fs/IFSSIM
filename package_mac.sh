@@ -22,9 +22,9 @@ fi
 
 # Engine location. Defaults to the standard Epic Games Launcher install
 # path; override with UE_ROOT if the engine lives elsewhere. Matches the
-# knob package_windows.sh (UE_ROOT) and package_linux.sh (UE5_ROOT)
+# knob of package_windows.sh and package_linux.sh (UE5_ROOT, the old name, works too)
 # already expose, and the one docs/SETUP.md documents.
-UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
+UE_ROOT="${UE_ROOT:-${UE5_ROOT:-/Users/Shared/Epic Games/UE_5.8}}"
 RUN_UAT="$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh"
 if [ ! -f "$RUN_UAT" ]; then
     echo "ERROR: RunUAT.sh not found at $RUN_UAT" >&2

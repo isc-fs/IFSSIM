@@ -116,7 +116,7 @@ RUN rm -rf build install log && \
     . /opt/ros/humble/setup.sh && \
     colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
 
-# Copy launch files, teleop, entrypoint, and DDS profile.
+# Copy launch files, entrypoint, and DDS profile.
 # fastdds_profile.xml used to be bind-mounted at runtime so we could
 # tweak DDS settings without rebuilding the image; #490 moved it into
 # the image to eliminate one more bind mount (Docker Desktop's
@@ -127,10 +127,8 @@ COPY docker/dv_pipeline_stack/bridge.launch.py        /dv_pipeline_stack_ws/brid
 COPY docker/dv_pipeline_stack/pipeline.launch.py      /dv_pipeline_stack_ws/pipeline.launch.py
 COPY docker/dv_pipeline_stack/pipeline_only.launch.py /dv_pipeline_stack_ws/pipeline_only.launch.py
 COPY docker/dv_pipeline_stack/warmup_numba.py    /dv_pipeline_stack_ws/warmup_numba.py
-COPY docker/dv_pipeline_stack/teleop_keyboard.py /dv_pipeline_stack_ws/teleop_keyboard.py
-COPY docker/dv_pipeline_stack/teleop.sh          /dv_pipeline_stack_ws/teleop.sh
 COPY docker/dv_pipeline_stack/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh /dv_pipeline_stack_ws/teleop.sh
+RUN chmod +x /entrypoint.sh
 
 # UDP sensor ports (UE5 pushes to these)
 EXPOSE 41452/udp
