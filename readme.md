@@ -5,7 +5,7 @@
 A Formula Student Driverless simulator. Unreal Engine 5.8 provides
 the world — terrain, a Hesai-class LiDAR, cones, a full
 FS-Rules-2026 referee — and the vehicle dynamics are a separate,
-swappable plant. A ROS 2 bridge and a Mission Control UI sit on top.
+swappable plant. A ROS 2 bridge and the Mission Control backend sit on top.
 Developed by ISC Racing Team as the test bench for the autonomy stack
 that runs on their IFS-08 race car.
 

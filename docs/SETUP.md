@@ -23,8 +23,8 @@ When you finish you'll have, on **one machine**:
 
 - **UE 5.8** running the sim natively (the Windows / Mac `IFSSIM.exe` /
   `.app` binary), publishing sensor data over loopback TCP/UDP
-- **Docker Desktop** hosting four containers — bridge, mission-control
-  backend, mission-control frontend, Lichtblick visualiser
+- **Docker Desktop** hosting three containers — bridge, mission-control
+  backend, Lichtblick visualiser
 - **The sim's menu** driving the session (pick the track and the
   mission, record, START, stop)
 
@@ -193,14 +193,13 @@ stacks).
 **If you ARE editing bridge or pipeline code, do not use the override.**
 A pulled image would silently mask your changes.
 
-After ~10 s, `docker compose ps` should show all four `Up (healthy)`:
+After ~10 s, `docker compose ps` should show all three up:
 
 ```
 NAME                                  STATUS
 ifssim-dv_pipeline_stack-1            Up (healthy)
 ifssim-lichtblick-1                   Up
 ifssim-mission_control_backend-1      Up (healthy)
-ifssim-mission_control_frontend-1     Up
 ```
 
 If `dv_pipeline_stack` is stuck on "starting": that's the bridge
@@ -238,9 +237,6 @@ In the sim's menu, on the **Drive** page:
 3. *(Optional)* **Record a bag**. See
    [OPERATING.md § Recording bags](OPERATING.md#recording-and-retrieving-mcap-bags).
 4. Press **START**.
-
-The web page at <http://localhost:3000> does the same through the same
-backend; use it only to drive the sim from another PC.
 
 When an autonomous run starts you'll see (in the session log):
 
@@ -369,18 +365,18 @@ docker compose build mission_control_backend
 docker compose up -d --force-recreate mission_control_backend
 ```
 
-### Mission Control shows "Disconnected"
+### The backend says the sim is disconnected
 
 Backend can't reach the bridge's RPC port. Same root cause as the
 bridge-connection-failed loop above — make sure the sim is running
 on port 41451.
 
-### Mission Control loads but every API call returns 502 (Windows)
+### The menu can't reach the backend (Windows)
 
-Docker Desktop **host networking is off**. The host-networked
-`mission_control_backend` isn't reachable from the frontend / Windows.
-Enable it (Settings → Resources → Network → "Enable host networking" →
-Apply & restart), then `docker compose up -d --force-recreate`. See
+Docker Desktop **host networking is off**, so the host-networked
+`mission_control_backend` isn't reachable from Windows. Enable it
+(Settings → Resources → Network → "Enable host networking" → Apply &
+restart), then `docker compose up -d --force-recreate`. See
 [§4](#4-bring-up-the-docker-stack).
 
 ---

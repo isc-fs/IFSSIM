@@ -14,6 +14,10 @@ shipping pipeline, documentation.
 
 ### Removed
 
+- Mission Control's web page on port 3000 (`tools/mission_control/frontend`, the
+  `mission_control_frontend` service and its CI job). Use the sim's menu; the
+  backend on :8000 stays, and the mission benchmark now talks to it by default.
+  Run `docker compose up -d --remove-orphans` once to stop the old container.
 - **Unused Mission Control endpoints** `POST /api/event/set`, `/api/pipeline/start`
   and `/api/vehicle/capture_home`. Start a session with `POST /api/event/start`.
 - **Files that did something another way already does:** `start_session.sh` and `ros2/launch_bridge.sh` (use the sim's

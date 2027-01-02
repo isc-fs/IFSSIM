@@ -765,8 +765,8 @@ class LaunchError(ValueError):
 
 
 def _for_this_backend(spec: dict[str, Any]) -> dict[str, Any]:
-    """The spec with the mission benchmark pointed at this backend: its default is the
-    web UI (:3000), which the in-sim panel doesn't need running."""
+    """The spec with the mission benchmark pointed at this backend, whatever
+    $IFSSIM_MC_URL says."""
     spec = copy.deepcopy(spec)
     missions = (spec.get("benchmarks") or {}).get("missions")
     if isinstance(missions, dict):

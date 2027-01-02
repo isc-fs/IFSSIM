@@ -32,7 +32,7 @@ IFSSIM is a Formula Student Driverless simulator built on Unreal Engine 5.8. It 
 ```
 ┌────────────────────────────────────────────────────────────────┐
 │  MISSION CONTROL          tools/mission_control/               │
-│  FastAPI backend :8000    ·    React frontend :3000            │
+│  FastAPI backend :8000                                         │
 ├────────────────────────────────────────────────────────────────┤
 │  AUTONOMY                 pipeline/   (git submodule)          │
 │  cone detection · SLAM · path planning · control               │
@@ -91,7 +91,6 @@ design and its open questions in
 | UDP Sensor Stream | UDP binary push | 41452 |
 | UDP LiDAR Stream | UDP binary push | 41453 |
 | Mission Control API | HTTP/WebSocket | 8000 |
-| Mission Control UI | HTTP | 3000 |
 
 ---
 
@@ -927,7 +926,7 @@ Score = max(0, MaxPoints × (1.5 × T_best / T_corrected − 0.5))
 
 ## 11. Mission Control
 
-Mission Control is a web-based operator interface split into a **FastAPI backend** and a **React/TypeScript frontend**.
+Mission Control is the **FastAPI backend** that the sim's menu and the scripts drive over HTTP.
 
 ### Backend (FastAPI, port 8000)
 
@@ -935,9 +934,7 @@ Mission Control is a web-based operator interface split into a **FastAPI backend
 
 When the backend process has `IFSSIM_MC_API_KEY` set in its environment, every mutating REST call must include the header `X-API-Key: <value>`, and the WebSocket handshake must include `?api_key=<value>` as a query parameter. Calls without a valid key get HTTP 401 (or a 1008 close on the WS).
 
-When the env var is **unset**, no key is required — convenient for solo dev. CORS is similarly env-driven via `IFSSIM_MC_CORS_ORIGINS` (defaults to `http://localhost:3000`).
-
-The frontend stores the key in `localStorage` under `mc_api_key`; on the first 401 it prompts for the value and retries the call.
+When the env var is **unset**, no key is required — convenient for solo dev. CORS is similarly env-driven via `IFSSIM_MC_CORS_ORIGINS` (defaults to `http://localhost:8000`).
 
 #### REST API
 
@@ -1035,23 +1032,6 @@ Pushes JSON at **5 Hz** (200 ms loop):
 The five `regen_*` fields surface live brake-energy-recovery telemetry (motor-side, pre-gearbox) — `*_avail_torque` is the cap at the current motor ω, `*_max_torque/power` are the hardware ceilings from `settings.json`. `pipeline_enabled` is `true` while `mission_control_node` has an active `RuntimeControl` goal (i.e. the autonomy stack is `active` and feeding the bridge); pre-#381 it mirrored a `/pipeline_ctrl/enable` flag file that the bridge polled, retired with the action-chain bring-up.
 
 If the backend can't talk to the sim, the loop emits `{"error": "sim_disconnected"}` instead of the schema above.
-
-### Frontend (React + TypeScript + Tailwind, port 3000)
-
-Dark-themed (background `#0a0a0a`, accent `#ffb81c` — ISC Racing gold).
-
-**Six tabs:**
-
-| Tab | Contents |
-|---|---|
-| **Dashboard** | Sim status, quick controls (pause/resume/reset), RES button |
-| **Event** | Event type selector, lap count, start/stop |
-| **Tracks** | Track list, cone breakdown, preview image, load/delete, random generate |
-| **Telemetry** | Real-time gauges: speed, RPM, throttle bar, brake bar, steering indicator, ENU position, referee state |
-| **Scoring** | Live FSG 2024 score computation with penalty breakdown |
-| **Log** | Timestamped session event log with JSON export |
-
-**RES button:** Pulsing red animation when active, prominent in the top bar. Cannot be accidentally dismissed.
 
 ---
 

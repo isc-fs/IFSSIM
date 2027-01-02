@@ -34,7 +34,7 @@ IFSSIM/
 │                           isc-fs/IFS09-DV-PIPELINE
 ├── ros2/src/ifssim_bridge/ the bridge between sim and ROS 2
 │
-├── tools/mission_control/  session orchestration (FastAPI + React)
+├── tools/mission_control/  session orchestration (FastAPI)
 ├── tools/                  operator scripts, benchmarks, FMU utilities
 ├── docker/                 the dv_pipeline_stack image
 └── docs/                   what you are reading
@@ -109,14 +109,13 @@ number in the title.
 
 ## Continuous integration
 
-Every PR to `dev` or `main` runs through a 4-job CI suite
+Every PR to `dev` or `main` runs through a CI suite
 (`.github/workflows/ci.yml`) on free GitHub-hosted Linux runners.
 Total wall time < 4 min. PRs **cannot merge with a red status**.
 
 | Job | What it checks |
 |---|---|
 | **Bridge — colcon build** | `ifssim_bridge` + `fs_msgs` compile cleanly on ROS 2 Humble |
-| **Mission Control — frontend** | ESLint clean, `tsc --noEmit` clean, `npm run build` succeeds |
 | **Mission Control — backend** | `compileall` syntax check, `pytest` for `track_validators` + `scoring` (~70 cases) |
 | **Tracks — CSV validator** | every `Content/tracks/*.csv` parses (field count, known cone types, numeric coords within ±500 m) |
 
@@ -128,9 +127,6 @@ docker compose exec dv_pipeline_stack bash -lc \
   'cd /dv_pipeline_stack_ws && source /opt/ros/humble/setup.bash && \
    colcon build --packages-select ifssim_bridge'
 
-# Frontend
-cd tools/mission_control/frontend && npx eslint src && npx tsc --noEmit && npm run build
-
 # Backend
 cd tools/mission_control/backend && pytest tests/ -v
 
@@ -141,7 +137,7 @@ python3 tools/validate_tracks.py
 npx lychee --offline ./readme.md ./CHANGELOG.md ./docs/**/*.md
 ```
 
-If all five pass locally, the CI gate will pass too.
+If all four pass locally, the CI gate will pass too.
 
 ### Pre-commit hooks (optional)
 
@@ -153,8 +149,8 @@ pip install pre-commit
 pre-commit install     # in the repo root — installs the git hook
 ```
 
-Every commit then runs ruff (Python), ESLint (frontend), the track
-CSV validator (when CSVs change), plus hygiene (trailing whitespace,
+Every commit then runs ruff (Python), the track CSV validator
+(when CSVs change), plus hygiene (trailing whitespace,
 EOL, large-file guard). Skip in an emergency with `git commit -n`;
 the push-time CI still catches it. After a rebase:
 `pre-commit run --all-files`.
@@ -262,7 +258,7 @@ issue closes automatically when the PR merges.
 
 Before requesting review, check:
 
-- The CI gate is green (Bridge / Frontend / Backend / Tracks)
+- The CI gate is green (Bridge / Backend / Tracks)
 - You have tested the change if applicable
 - The PR targets `dev`, not `main`
 - If user-visible, **`CHANGELOG.md` has a one-liner under
