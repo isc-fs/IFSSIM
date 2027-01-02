@@ -904,10 +904,6 @@ def queue(limit: int = 50) -> dict[str, Any]:
         # an uploaded local run is listed once, as the local one (it links to the benchweb)
         uploaded = {k["job"] for k in kept.values()}
         remote = [j for j in remote if j["benchweb_job"] not in uploaded]
-        for j in remote:
-            fox = _bw.foxglove_state(j["id"])
-            if fox is not None:
-                j["foxglove"] = fox
         out["jobs"] = sorted(out["jobs"] + remote, key=lambda j: str(j.get("created") or ""), reverse=True)
     return out
 

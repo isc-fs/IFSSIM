@@ -484,10 +484,10 @@ on this machine (mode 600, git-ignored). Backend: `tools/mission_control/backend
   failures are retried less and less often, eight times at most.
   *Upload to benchweb* on a finished local run uploads it by hand. Needs a benchweb with
   `POST /api/imports`.
-- **Foxglove** on a *running* job: the button makes the backend serve `ws://localhost:8767`
-  (`IFSSIM_FOXGLOVE_RELAY_PORT`) through the benchweb's relay to the runner's `foxglove_bridge`;
-  *Copy address*, then Foxglove/Lichtblick → Open connection → Foxglove WebSocket. One job at a
-  time; it stops with *Stop Foxglove* or when the job ends. Needs a benchweb v0.3.0 and a runner on
-  ifs-runner 0.1.6 or newer. `/lidar_points/ground` is hidden by default (1.8 MB/s on its own).
+- **Foxglove** on a *running* job: *Foxglove* (web) or *Foxglove app* (desktop) opens it connected
+  to the job through the benchweb's relay. The link is read-only, for that job, and stops working
+  when the job ends. Sign in to Foxglove the first time. Needs a benchweb with
+  `POST /api/jobs/{id}/foxglove-link` and a runner on ifs-runner 0.1.6 or newer.
+  `/lidar_points/ground` is hidden (1.8 MB/s on its own). For all topics: `ifsbench foxglove`.
 
 `tools/ifsbench/` is the benchweb's client library, vendored (see its `VENDORED.md`).

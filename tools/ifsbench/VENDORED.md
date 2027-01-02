@@ -11,7 +11,7 @@ A verbatim copy of what the sim's Benchmarks page needs from the benchweb's clie
 | `bundle.py`   | `agent/ifs_runner/bundle.py`       | the results bundle a runner uploads (keep in benchweb) |
 | `naming.py`   | `cli/ifsbench/naming.py`           | the job name that writes itself (`POST /api/bench/name`) |
 | `name_cases.json` | `cli/tests/name_cases.json`    | its test cases, which the benchweb and `ifsbench` run too |
-| `foxglove.py` | `cli/ifsbench/foxglove.py`         | the Foxglove button: `serve_foxglove`, ws://localhost:8767 to a running job (needs `websockets`) |
+| `foxglove.py` | `cli/ifsbench/foxglove.py`         | unused by the sim (its button opens the benchweb's link); here because `__init__.py` imports it |
 
 Mission Control's backend imports it (`/ifssim_tools/ifsbench`); `snapshot.py` needs only the
 standard library, so `run_spec.py --snapshot` runs it on the host, where the working copy and

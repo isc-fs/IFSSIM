@@ -12,6 +12,12 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Changed
+
+- **Foxglove on a team job opens by itself:** on the Jobs page, *Foxglove* (web) or *Foxglove app* (desktop) opens it
+  already connected to the running job, read-only. The local relay on `ws://localhost:8767`, its *Stop Foxglove*
+  button and typing the address are gone. Needs the benchweb with one-click Foxglove.
+
 ### Fixed
 
 - **Job names for car timing runs** say so: the sim's copy of the benchweb's `naming.py` was behind.
