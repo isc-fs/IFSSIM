@@ -35,10 +35,11 @@ and what still has to be true before the FMU takes over.
 Install Docker Desktop, run the sim, pick Autonomous and press START: it
 gets the team's code, builds and starts the stack for you.
 
+## I want to work on the sim
+
 → **[`docs/SETUP.md`](docs/SETUP.md)** — 20–45 min, end-to-end first
 time setup. Windows and macOS in parallel. Covers prereqs, clone,
-sim build (or pre-built download), Docker stack, first session in
-Mission Control, troubleshooting.
+sim build, Docker stack, first session, troubleshooting.
 
 → **[`docs/BUILD_FROM_SOURCE.md`](docs/BUILD_FROM_SOURCE.md)** — no
 prebuilt binary for your platform, or new to all of this? One command
@@ -46,8 +47,8 @@ prebuilt binary for your platform, or new to all of this? One command
 builds the sim. Written for people who have never used Unreal.
 
 Once you've finished SETUP, **[`docs/OPERATING.md`](docs/OPERATING.md)**
-is the daily-ops reference: recording MCAP bags, refreshing the bridge
-after a source edit, switching tracks, common-failure fixes.
+is the daily-ops reference: recording MCAP bags, picking up a source
+edit, switching tracks, common-failure fixes.
 
 To run it with no window, unattended (benchmark runs on repeat, on a
 GPU machine), see **[`docs/HEADLESS.md`](docs/HEADLESS.md)**.

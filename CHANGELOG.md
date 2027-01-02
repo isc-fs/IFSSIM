@@ -12,6 +12,12 @@ shipping pipeline, documentation.
 
 ## [Unreleased]
 
+### Changed
+
+- **Docs describe one way to do each thing:** use the sim with TEAM_SETUP, develop it with SETUP; build with
+  `tools/build_sim.sh`; drive from the sim's menu; pick up pipeline edits with START or Rebuild pipeline; UE 5.8
+  throughout.
+
 ### Fixed
 
 - **The results' track map no longer shows the path over cones it cleared:** a mission benchmark reads the car's

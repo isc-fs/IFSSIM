@@ -1,7 +1,8 @@
 # Setup
 
-The full first-time-user path from a clean machine to a driving sim
-with the autonomy stack ready. **Windows and macOS** in parallel —
+For developing the sim: the path from a clean machine to a driving sim
+with the autonomy stack ready. To only use the sim, follow
+[TEAM_SETUP.md](TEAM_SETUP.md) instead. **Windows and macOS** in parallel —
 follow the column for your OS at each step. Linux is supported but
 not first-class; see [Linux](#linux) at the bottom.
 
@@ -24,8 +25,8 @@ When you finish you'll have, on **one machine**:
   `.app` binary), publishing sensor data over loopback TCP/UDP
 - **Docker Desktop** hosting four containers — bridge, mission-control
   backend, mission-control frontend, Lichtblick visualiser
-- **Mission Control web UI** at `http://localhost:3000` driving the
-  session lifecycle (load track, pick mission, start, stop, record)
+- **The sim's menu** driving the session (pick the track and the
+  mission, record, START, stop)
 
 That's the whole stack. Everything else (autonomy nodes, recorder
 node, foxglove bridge) lives inside `dv_pipeline_stack`.
@@ -109,68 +110,21 @@ should be on.
 
 ---
 
-## 2. Build (or download) the sim
+## 2. Build the sim
 
-Two ways. **Pick one.**
-
-### Option A — download a release binary (faster, recommended)
-
-Go to [Releases](https://github.com/isc-fs/IFSSIM/releases/latest),
-download the platform zip:
-
-- Windows: `IFSSIM-v0.1.1-Windows-x64.zip`
-- macOS: `IFSSIM-v0.1.1-Mac.zip`
-
-Unzip into the repo root. The contents must end up at:
-
-- Windows: `Saved/StagedBuilds/Windows/IFSSIM.exe` (+ a `tracks/`
-  sibling directory + a `settings.json` next to the exe + a
-  `UECommandLine.txt`)
-- macOS: `Saved/StagedBuilds/Mac/IFSSIM-Mac-Shipping.app` (+ same
-  siblings)
-
-That's it; skip to step 3.
-
-### Option B — build from source
-
-> **New to this?** `./tools/build_sim.sh` does everything in this
-> section for you — checks prerequisites, installs what it can, repairs
-> LFS and submodules, then builds. See
-> [BUILD_FROM_SOURCE.md](BUILD_FROM_SOURCE.md). The manual steps below
-> are the same thing, by hand.
-
-You'll need UE 5.8 installed (see prerequisites). From the repo root:
+You need UE 5.8 installed (see prerequisites). From the repo root (Git
+Bash on Windows):
 
 ```bash
-# Windows (in Git Bash, not PowerShell — package_windows.sh is bash):
-bash package_windows.sh
-
-# macOS:
-./package_mac.sh
+./tools/build_sim.sh
 ```
 
-The script does a clean `BuildCookRun` then stages the result. ~5 min
-cold, ~1 min on a re-cook. Output lands at
-`Saved/StagedBuilds/{Windows,Mac}/...` — same layout as Option A.
+It checks the prerequisites, repairs LFS and submodules, then builds
+into `Saved/StagedBuilds/`. Its options, and what to do when it fails,
+are in [BUILD_FROM_SOURCE.md](BUILD_FROM_SOURCE.md).
 
-If `UE_5.8` is somewhere unusual, override:
-
-```bash
-# Windows:
-UE_ROOT="/c/path/to/UE_5.8" bash package_windows.sh
-
-# macOS:
-UE_ROOT="/path/to/UE_5.8" ./package_mac.sh
-```
-
-To skip producing the distribution zip (the last step), set
-`SKIP_ARCHIVE=1`. Saves ~30 s during dev iterations.
-
-#### "Access to the path 'IFSSIM.exe' is denied"
-
-A previous sim instance is holding the exe. Close it
-(`Stop-Process -Name IFSSIM*` in PowerShell, or close the window).
-Then re-run.
+To drive a release instead of your own build, see
+[TEAM_SETUP.md](TEAM_SETUP.md).
 
 ---
 
@@ -187,8 +141,7 @@ sandbox/entitlements package_mac.sh applies covers this.
 
 A windowed UE5 client opens at 1280×720 (configurable via env vars
 in `package_*.sh`). You'll see a flat training map with no track —
-that's expected; the track gets loaded from Mission Control in
-step 5.
+that's expected; you pick the track in the menu in step 5.
 
 The sim binds:
 
@@ -238,8 +191,7 @@ Pin an exact build with `PIPELINE_IMAGE_TAG` (`dev`, `latest`, or an immutable
 stacks).
 
 **If you ARE editing bridge or pipeline code, do not use the override.**
-`tools/refresh-bridge.sh` rebuilds from your working tree, and a pulled image
-would silently mask your changes.
+A pulled image would silently mask your changes.
 
 After ~10 s, `docker compose ps` should show all four `Up (healthy)`:
 
@@ -274,23 +226,23 @@ complementary filter calibrated and publishing `/odom` at 100 Hz.
 
 ---
 
-## 5. First session in Mission Control
+## 5. First session
 
-Open <http://localhost:3000> in a browser.
+In the sim's menu, on the **Drive** page:
 
-1. **Track Manager** tab → pick a track (e.g. `skidpad.csv`) → click
-   **Load**. The cones spawn in the sim window.
-2. **Event** tab → pick a mission matching the track:
-   - `acceleration.csv` → Acceleration
-   - `skidpad.csv` → Skidpad
-   - any random track → Autocross or Trackdrive
-3. *(Optional)* Tick **Record bag (mcap)**. This captures the full
-   sensor + autonomy state to an MCAP bag inside the bridge container.
-   See [OPERATING.md § Recording bags](OPERATING.md#recording-and-retrieving-mcap-bags)
-   for the retrieve step.
-4. Click **Configure Event**, then **Start Session**.
+1. Pick an event and a track that matches it (`acceleration.csv` for
+   Acceleration, `skidpad.csv` for Skidpad, any random track for
+   Autocross or Trackdrive). New tracks: **Draw a track**.
+2. Pick **Autonomous**, or **Manual (keyboard)** to drive with **WASD**
+   and **Space**.
+3. *(Optional)* **Record a bag**. See
+   [OPERATING.md § Recording bags](OPERATING.md#recording-and-retrieving-mcap-bags).
+4. Press **START**.
 
-When you click Start Session you'll see (in the session log):
+The web page at <http://localhost:3000> does the same through the same
+backend; use it only to drive the sim from another PC.
+
+When an autonomous run starts you'll see (in the session log):
 
 ```
 SetMission: setup odometry_filter_node (mode=trackdrive, behavior=base)
@@ -316,10 +268,7 @@ The bring-up is two phases: `SetMission` configures every
 autonomy `BaseLifecycleNode` with the right `(mode, behavior)`
 strategy; `RuntimeControl` activates them and starts streaming
 control feedback. Once all five are `active`, the backend
-releases EBS and the car starts driving (if an autonomy stack is
-wired up) or sits still (if not — in which case you can **drive
-manually** by focusing the sim window and using **WASD** +
-**Space** for handbrake).
+releases EBS and the car starts driving.
 
 ---
 
@@ -383,9 +332,9 @@ Then re-launch.
 
 ### `BuildCookRun ... Access to the path 'IFSSIM.exe' is denied`
 
-A previous sim is holding `IFSSIM.exe`. See the
-[Option B troubleshooting note](#access-to-the-path-ifssimexe-is-denied)
-above.
+A previous sim instance is holding the exe. Close it
+(`Stop-Process -Name IFSSIM*` in PowerShell, or close the window),
+then build again.
 
 ### Docker build is extremely slow on Windows
 
@@ -407,7 +356,7 @@ dv_pipeline_stack`. The two common causes:
 2. **Stale Fast DDS shared-memory droppings** — usually self-heals
    on entrypoint (which `rm -f /dev/shm/fastrtps_*`) but if the
    container exited mid-init you can wipe Docker's tmpfs by
-   recreating: `tools/refresh-bridge.sh`.
+   recreating it: `docker compose up -d --force-recreate dv_pipeline_stack`.
 
 ### Track generation returns 500
 
@@ -438,8 +387,8 @@ Apply & restart), then `docker compose up -d --force-recreate`. See
 
 ## What's next
 
-- **[OPERATING.md](OPERATING.md)** — daily ops: refreshing the bridge
-  after a source edit, recording and retrieving MCAP bags, switching
+- **[OPERATING.md](OPERATING.md)** — daily ops: picking up a source
+  edit, recording and retrieving MCAP bags, switching
   tracks, picking missions.
 - **[AUTONOMY.md](AUTONOMY.md)** — wiring your own autonomy code in:
   the topics IFSSIM publishes, the runtime action contract,
@@ -453,8 +402,8 @@ Apply & restart), then `docker compose up -d --force-recreate`. See
 ## Linux
 
 Linux is supported (we ship a Linux package script, the Docker stack
-runs natively, all the ROS deps are Linux-first) but not first-class —
-no pre-built release zip, no self-hosted CI runner. Setup is the same
+runs natively, all the ROS deps are Linux-first) but not first-class:
+there may be no pre-built release zip. Setup is the same
 as macOS / Windows except:
 
 - UE 5.8 has to be built from source on Linux. Clone
@@ -463,7 +412,7 @@ as macOS / Windows except:
   `./Setup.sh && ./GenerateProjectFiles.sh && make` (~1 hour on a
   16-core box).
 - Set `UE_ROOT=/opt/UE_5.8` (or wherever you built it) before running
-  `./package_linux.sh`.
+  `./tools/build_sim.sh`.
 - Docker Engine + Compose plugin instead of Docker Desktop. Add your
   user to the `docker` group. `host.docker.internal` is mapped via
   `extra_hosts` in `docker-compose.yml`.

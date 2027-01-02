@@ -73,7 +73,7 @@ Ranked from synthetic runs of the real `cone_detection` code. P0 re-measures eac
 - **The floor is finite.** It is about 200 m × 250 m (`track_centering.py:4`), while MC generates tracks with `max_bound` up to 150 m (`main.py:356`).
 - **Cone mass is uniform.** `FSDSReferee.cpp:216` sets 1.0 kg for every cone. DS 2026 Table 1 gives 0.45 kg (small) and 1.05 kg (big orange).
 - **Suspension travel is ±3.5 cm** (`FSDSWheelFront.cpp:58-59`, `FSDSWheelRear.cpp:35-36`).
-- **Packaging copies only `*.csv`:** `package_windows.sh:114`, `package_windows.ps1:75`, `.github/workflows/package-windows.yml:65` and `package-linux.yml:73`.
+- **Packaging copies only `*.csv`:** `package_windows.sh:114`, `.github/workflows/package-windows.yml:65` and `package-linux.yml:73`.
 - **No CI job builds the UE plugin.** `ci.yml:5-6` refers to a `plugin-cook.yml` that does not exist. Self-hosted runners for Windows, Linux and macOS do exist (`package-*.yml`).
 - **`tools/sim_benchmark/tests` is not in CI.**
 - **`FSDSPlugin.Build.cs`** has no Landscape, ProceduralMeshComponent or GeometryFramework dependency.
@@ -247,7 +247,6 @@ Effort is given as base effort and as effort with 1.5–2× contingency. Calenda
   - `validate_tracks.py` validates sidecars against the schema.
 - **Packaging:** `*.env.json` and the venue `LICENSE` files are copied next to `*.csv` everywhere tracks are staged:
   - `package_{windows,linux,mac}.sh`;
-  - `package_windows.ps1:75`;
   - `.github/workflows/package-{windows,linux,mac}.yml` (Windows :60-65, Linux :73).
 
   A packaging check fails if any `Content/tracks/**/*.env.json` or venue `LICENSE` is missing from the staged output.

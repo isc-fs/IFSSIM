@@ -4,8 +4,10 @@
 You do not need to understand any of it. You need to install one big
 program, then run one command.
 
-There are no prebuilt downloads for v0.2.0, so this is currently the
-only way to get the sim running.
+If you only want to drive the sim, you may not need to build it: download
+the zip for your system from
+[Releases](https://github.com/isc-fs/IFSSIM/releases) and follow
+[TEAM_SETUP.md](TEAM_SETUP.md). Not every release has every system.
 
 | | |
 |---|---|
@@ -17,7 +19,7 @@ only way to get the sim running.
 
 ## The short version
 
-If you already have Unreal Engine 5.7, Git and a compiler:
+If you already have Unreal Engine 5.8, Git and a compiler:
 
 ```bash
 ./tools/build_sim.sh
@@ -28,7 +30,7 @@ already true, or when it goes wrong.
 
 ---
 
-## Step 1 — Install Unreal Engine 5.7
+## Step 1 — Install Unreal Engine 5.8
 
 **This is the only step you have to do by hand, and it is the slow one.**
 
@@ -43,10 +45,10 @@ licence agreement that only you can accept.
 2. Install it, then sign in (create a free account if you need one).
 3. Click the **Unreal Engine** tab on the left, then **Library**.
 4. Click the **`+`** next to ENGINE VERSIONS.
-5. Change the version dropdown to **5.7**, click **Install**.
+5. Change the version dropdown to **5.8**, click **Install**.
 6. Accept the defaults. Go and do something else for ~20 minutes.
 
-> **Do not install 5.6 or 5.8.** The project is pinned to 5.7
+> **Do not install another version.** The project is pinned to 5.8
 > (`IFSSIM.uproject`). A different engine will not open it.
 
 ### Linux
@@ -55,7 +57,7 @@ Epic ships no Linux binary — the engine has to be compiled:
 
 1. Link your GitHub account to Epic: <https://www.unrealengine.com/ue-on-github>
 2. ```bash
-   git clone -b 5.7 https://github.com/EpicGames/UnrealEngine
+   git clone -b 5.8 https://github.com/EpicGames/UnrealEngine
    cd UnrealEngine && ./Setup.sh && ./GenerateProjectFiles.sh && make
    ```
    (~1 hour on 16 cores.)
@@ -135,7 +137,10 @@ It walks six steps and prints `OK` / `WARN` / `MISSING` for each:
 3. **Build tools** — checks git, git-lfs, and your compiler; installs what it can
 4. **Unreal Engine** — searches every standard install location
 5. **Repository** — downloads the LFS assets and initialises the submodules
-6. **Build** — runs the right `package_*.sh` for your platform
+6. **Build** — packages the sim for your platform
+
+`build_sim.sh` is the one command to build with. The `package_*.sh`
+scripts are what it runs underneath.
 
 Anything it can fix, it fixes. Anything it cannot, it explains — with
 the exact link or command you need.
@@ -152,7 +157,7 @@ the exact link or command you need.
 Installed Unreal somewhere unusual? Point at it:
 
 ```bash
-UE_ROOT="/path/to/UE_5.7" ./tools/build_sim.sh
+UE_ROOT="/path/to/UE_5.8" ./tools/build_sim.sh
 ```
 
 ---
@@ -172,8 +177,8 @@ click **Allow**. The sim talks to the autonomy stack over that port; if
 you block it, nothing will connect.
 
 **The sim opens on an empty map with no track. That is correct.** Tracks
-are loaded from Mission Control, not from the sim. To bring that up, see
-[SETUP.md](SETUP.md) step 4 — it needs Docker.
+are picked in the sim's menu. The autonomy stack needs Docker: see
+[SETUP.md](SETUP.md).
 
 ---
 
@@ -181,7 +186,7 @@ are loaded from Mission Control, not from the sim. To bring that up, see
 
 | What you see | What it means |
 |---|---|
-| `MISSING Unreal Engine 5.7 not found` | Step 1 is not done, or it went somewhere odd. The script prints every path it looked in — if yours is not listed, pass `UE_ROOT=...`. |
+| `MISSING Unreal Engine 5.8 not found` | Step 1 is not done, or it went somewhere odd. The script prints every path it looked in — if yours is not listed, pass `UE_ROOT=...`. |
 | `Only the Command Line Tools are installed` | macOS. Unreal needs the full Xcode from the App Store, not just `xcode-select --install`. After installing: `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` |
 | `Visual Studio 2022 ... was not found` | Windows. Say yes when the script offers to install it, or install VS 2022 Community by hand with the **"Game development with C++"** workload ticked. |
 | `Access to the path 'IFSSIM.exe' is denied` | The sim is still running from last time. Close it, or `Stop-Process -Name IFSSIM*` in PowerShell. |
@@ -207,6 +212,6 @@ This guide gets you a **driving simulator you can steer with a
 keyboard**. That is a complete, useful thing on its own.
 
 Wiring up the driverless pipeline — cone detection, SLAM, planning,
-control, and the Mission Control UI — is a separate job involving
-Docker. It is covered in [SETUP.md](SETUP.md) from step 3 onward, and
+control — is a separate job involving
+Docker. It is covered in [SETUP.md](SETUP.md), and
 the architecture is in [AUTONOMY.md](AUTONOMY.md).
