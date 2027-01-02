@@ -1986,14 +1986,8 @@ def benchweb_keep(job_id: str):
 
 @app.post("/api/bench/benchweb/foxglove/{job_id}", dependencies=[Depends(require_api_key)])
 def benchweb_foxglove(job_id: str):
-    """Foxglove on a running benchweb job: serves ws://localhost:8767 through the benchweb's relay
-    (one job at a time; the sim's own bridge keeps 8765). The queue entry's ``foxglove`` follows it."""
-    return _benchweb_call(_benchweb.foxglove_start, job_id)
-
-
-@app.post("/api/bench/benchweb/foxglove-stop", dependencies=[Depends(require_api_key)])
-def benchweb_foxglove_stop():
-    return _benchweb.foxglove_stop()
+    """``{web, desktop}``: links that open Foxglove on a running benchweb job, for the sim to open."""
+    return _benchweb_call(_benchweb.foxglove_link, job_id)
 
 
 class LibraryOpen(BaseModel):
